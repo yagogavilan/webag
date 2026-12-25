@@ -10,14 +10,39 @@ import k from '@/components/panel/kit.module.css';
 import { ImageCropper } from '@/features/lojista/image-cropper';
 import { adminApi, keys, type City } from '@/lib/api/admin';
 import { adminStoresApi } from '@/lib/api/admin-stores';
+import { adminDirectApi, adminDirectKeys } from '@/lib/api/admin-direct';
+import { ApiError } from '@/lib/api/errors';
 import { marketingApi, marketingKeys, type AdminBanner, type CreateBannerRequest, type Highlight } from '@/lib/api/admin-marketing';
 import { saveErrorMessage } from '@/lib/api/messages';
 import { formatDateTime, formatPct, fromLocalInput, toLocalInput } from '@/lib/format';
+import { decodeImage } from '@/lib/image/prepare';
 import { tid } from '@/lib/testid';
+import { useNow } from '@/lib/use-now';
+import { PhonePreview } from './banner-preview';
+import m from './marketing.module.css';
 
 const T = (id: string) => tid('banners', id);
 type DestType = CreateBannerRequest['destinationType'];
 const DEST_LABEL: Record<DestType, string> = { store: 'Loja', category: 'Categoria', product: 'Produto', coupon: 'Cupom', none: 'Sem destino' };
+/** RN-T12: usado só se o parâmetro `banners_ativos_max` não puder ser lido. */
+const DEFAULT_MAX_LIVE = 6;
+const limitText = (max: number): string => `Já há ${max} banners no ar nesta cidade. Pause um para publicar outro.`;
+const bannerError = (error: unknown, max: number, fallback?: string): string => (error instanceof ApiError && error.code === 'BANNER_LIMIT_REACHED' ? limitText(max) : saveErrorMessage(error, fallback));
+function useMaxLive(enabled: boolean): number {
+  const query = useQuery({ queryKey: keys.parameters, queryFn: adminApi.parameters, enabled });
+  const value = Number(query.data?.data.find((p) => p.key === 'banners_ativos_max')?.value);
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_LIVE;
+}
+
+/** Nova ordem e só as posições que precisam mudar (banners criados sem posição vêm todos com 0: trocar os dois não bastaria). */
+export function reorderChanges<B extends { id: string; position: number }>(list: B[], index: number, delta: -1 | 1): { id: string; position: number }[] {
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  if (!moved || index + delta < 0 || index + delta > list.length - 1) return [];
+  next.splice(index + delta, 0, moved);
+  return next.flatMap((banner, position) => (banner.position === position ? [] : [{ id: banner.id, position }]));
+}
+
 const smallest = (urls: Record<string, string>): string | null => Object.keys(urls).sort((a, b) => Number(a) - Number(b)).map((w) => urls[w]).find(Boolean) ?? null;
 
 export type BannerStatus = 'inactive' | 'scheduled' | 'live' | 'ended' | 'unavailable';
@@ -43,6 +68,8 @@ export function StatusBadge({ status, testId }: { status: BannerStatus; testId?:
     </Badge>
   );
 }
+
+const biggestImage = (urls: Record<string, string>): string | null => Object.keys(urls).sort((a, b) => Number(b) - Number(a)).map((w) => urls[w]).find(Boolean) ?? null;
 
 function Thumb({ url }: { url: string | null }) {
   if (!url) return <span className={k.thumb} aria-hidden="true" />;
@@ -89,6 +116,8 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
   const query = useQuery({ queryKey: marketingKeys.banners, queryFn: marketingApi.banners });
   const [deleting, setDeleting] = useState<AdminBanner | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const max = useMaxLive(editable);
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Parameters<typeof marketingApi.updateBanner>[1] }) => marketingApi.updateBanner(id, body),
     onSuccess: () => client.invalidateQueries({ queryKey: marketingKeys.banners }),
@@ -101,19 +130,19 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
       await patch.mutateAsync({ id: b.id, body: { active: !b.active } });
       toast.show(b.active ? 'Banner pausado.' : 'Banner ativado.');
     } catch (error) {
-      setRowError(saveErrorMessage(error));
+      setRowError(bannerError(error, max));
     }
   }
   async function move(list: AdminBanner[], index: number, delta: -1 | 1) {
-    const other = list[index + delta];
+    const changes = reorderChanges(list, index, delta);
     const me = list[index];
-    if (!other || !me) return;
+    if (!me || changes.length === 0) return;
     setRowError(null);
     try {
-      await patch.mutateAsync({ id: me.id, body: { position: other.position } });
-      await patch.mutateAsync({ id: other.id, body: { position: me.position } });
+      for (const change of changes) await patch.mutateAsync({ id: change.id, body: { position: change.position } });
+      toast.show(`Ordem salva. ${me.title} é o ${index + delta + 1}º.`);
     } catch (error) {
-      setRowError(saveErrorMessage(error));
+      setRowError(bannerError(error, max));
     }
   }
 
@@ -121,11 +150,18 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
     <QueryBoundary query={query} skeletonLabel="Carregando banners" empty={(data) => (data.data.length === 0 ? <EmptyState icon={ImageIcon} title="Nenhum banner" text="Banners aparecem no topo da Início do app." actionLabel={editable ? 'Novo banner' : undefined} onAction={onNew} testId={T('empty')} /> : null)}>
       {(data) => {
         const sorted = [...data.data].sort((a, b) => a.position - b.position);
-        const anyLive = sorted.some((b) => bannerStatus(b) === 'live');
+        const live = sorted.filter((b) => bannerStatus(b) === 'live');
+        const anyLive = live.length > 0;
         return (
           <>
             {!anyLive ? <Banner tone="warning" testId={T('none-live')}>Nenhum banner no ar agora. O app oculta o bloco de banners.</Banner> : null}
             {rowError ? <Banner tone="danger" testId={T('row-error')}>{rowError}</Banner> : null}
+            <div className={m.toolbar}>
+              <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('live-count')}>
+                O app mostra nesta ordem. Use as setas para mudar. {live.length} de {max} no ar.
+              </p>
+              <Button variant="secondary" onClick={() => setPreviewing(true)} disabled={!anyLive} data-testid={T('phone-preview')}>Ver no celular</Button>
+            </div>
             <div className={ui.tableWrap}>
               <table className={ui.table}>
                 <caption className="wb-text-caption">Banners, na ordem em que aparecem</caption>
@@ -144,6 +180,7 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
                       <tr key={b.id} data-testid={T(`row-${b.id}`)}>
                         <td data-primary>
                           <span className={k.start}>
+                            <span className="wb-text-caption" data-testid={T(`row-${b.id}-position`)}>{index + 1}º</span>
                             <Thumb url={thumb} />
                             <span className="wb-text-body-strong">{b.title}</span>
                           </span>
@@ -176,17 +213,22 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
             </div>
             {deleting ? (
               <Dialog
-                title={`Excluir o banner "${deleting.title}"?`}
+                title="Excluir este banner?"
                 onClose={() => setDeleting(null)}
                 testId={T('delete-dialog')}
                 actions={
                   <>
                     <Button variant="destructive" loading={remove.isPending} loadingLabel="Excluindo…" onClick={() => void remove.mutateAsync(deleting.id).then(() => { toast.show('Banner excluído.'); setDeleting(null); }, (e) => setRowError(saveErrorMessage(e)))} data-testid={T('delete-confirm')}>Excluir banner</Button>
-                    <Button variant="text" onClick={() => setDeleting(null)}>Cancelar</Button>
+                    <Button variant="text" onClick={() => setDeleting(null)}>Manter</Button>
                   </>
                 }
               >
-                <p className="wb-text-body" style={{ margin: 0 }}>Ele sai do app na hora. Para só parar de mostrar, pause em vez de excluir.</p>
+                <p className="wb-text-body" style={{ margin: 0 }}>{deleting.title} sai do app agora. Para só parar de mostrar, pause em vez de excluir.</p>
+              </Dialog>
+            ) : null}
+            {previewing ? (
+              <Dialog title="Como aparece no celular" onClose={() => setPreviewing(false)} testId={T('phone-dialog')} actions={<Button onClick={() => setPreviewing(false)}>Fechar</Button>}>
+                <PhonePreview slides={live.map((b) => ({ id: b.id, title: b.title, url: biggestImage(b.image.urls) }))} />
               </Dialog>
             ) : null}
           </>
@@ -217,12 +259,17 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
   const toast = useToast();
   const [title, setTitle] = useState(banner?.title ?? '');
   const [destType, setDestType] = useState<DestType>(banner?.destination.type ?? 'store');
+  const max = useMaxLive(true);
+  const paymentMode = useQuery({ queryKey: adminDirectKeys.paymentMode, queryFn: adminDirectApi.paymentMode });
+  const existingBanners = useQuery({ queryKey: marketingKeys.banners, queryFn: marketingApi.banners });
+  const [discarding, setDiscarding] = useState(false);
+  // No teste não há cupom (RN-T06): o destino some, salvo num banner que já o usa.
+  const destTypes = (Object.keys(DEST_LABEL) as DestType[]).filter((t) => t !== 'coupon' || paymentMode.data?.inApp !== false || banner?.destination.type === 'coupon');
   const [destId, setDestId] = useState(banner?.destination.id ?? '');
   const [destCode, setDestCode] = useState(banner?.destination.code ?? '');
   const [cityId, setCityId] = useState(banner?.cityId ?? '');
   const [startsAt, setStartsAt] = useState(banner ? toLocalInput(banner.startsAt) : '');
   const [endsAt, setEndsAt] = useState(banner ? toLocalInput(banner.endsAt) : '');
-  const [active, setActive] = useState(banner?.active ?? true);
   const [picked, setPicked] = useState<File | null>(null);
   const [image, setImage] = useState<{ assetId: string; preview: string } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -233,6 +280,23 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
   const existing = banner ? smallest(banner.image.urls) : null;
   const preview = image?.preview ?? existing;
 
+  const dirty = Boolean(image) || title !== (banner?.title ?? '') || destType !== (banner?.destination.type ?? 'store') || destId !== (banner?.destination.id ?? '') || destCode !== (banner?.destination.code ?? '') || cityId !== (banner?.cityId ?? '') || startsAt !== (banner ? toLocalInput(banner.startsAt) : '') || endsAt !== (banner ? toLocalInput(banner.endsAt) : '');
+  const close = () => (dirty ? setDiscarding(true) : onClose());
+
+  async function choose(file: File) {
+    const fail = (message: string) => setErrors((x) => ({ ...x, image: message }));
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return fail('Use JPG, PNG ou WebP.');
+    if (file.size > 5 * 1024 * 1024) return fail(`A imagem tem ${(file.size / 1048576).toFixed(1).replace('.', ',')} MB. O máximo é 5 MB.`);
+    try {
+      const bitmap = await decodeImage(file);
+      if (bitmap.width < 800 || bitmap.height < 400) return fail(`A imagem tem ${bitmap.width} x ${bitmap.height}. Use pelo menos 800 x 400 para não ficar borrada.`);
+    } catch {
+      // Sem como medir aqui: o recorte abre e diz se não conseguir ler o arquivo.
+    }
+    setErrors((x) => ({ ...x, image: '' }));
+    setPicked(file);
+  }
+
   async function accept(prepared: { blob: Blob }) {
     setPicked(null);
     setUploading(true);
@@ -242,7 +306,7 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
       setImage({ assetId, preview: URL.createObjectURL(prepared.blob) });
       setErrors((e) => ({ ...e, image: '' }));
     } catch (error) {
-      setFormError(error instanceof Error && !('status' in error) ? error.message : saveErrorMessage(error, 'Não foi possível enviar a imagem. Tente de novo.'));
+      setFormError(error instanceof Error && !('status' in error) ? error.message : 'A imagem não subiu. O que você preencheu continua aqui.');
     } finally {
       setUploading(false);
     }
@@ -254,16 +318,16 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
     if (title.trim().length < 1) next.title = 'Escreva o título do banner.';
     if ((destType === 'store' || destType === 'category' || destType === 'product') && !destId) next.dest = 'Escolha onde o banner leva.';
     if (destType === 'coupon' && !destCode) next.dest = 'Escolha onde o banner leva.';
-    const s = fromLocalInput(startsAt);
+    const s = startsAt ? fromLocalInput(startsAt) : new Date().toISOString();
     const e = fromLocalInput(endsAt);
-    if (!s) next.startsAt = 'Informe quando começa.';
+    if (!s) next.startsAt = 'Confira a data de início.';
     if (!e) next.endsAt = 'Informe quando termina.';
-    if (s && e && Date.parse(e) <= Date.parse(s)) next.endsAt = 'O fim precisa ser depois do início.';
+    if (s && e && Date.parse(e) <= Date.parse(s)) next.endsAt = 'O fim precisa ser depois do começo.';
     setErrors(next);
     return Object.keys(next).length === 0;
   }
 
-  async function save() {
+  async function save(active: boolean) {
     setBusy(true);
     setFormError(null);
     const common = {
@@ -272,29 +336,37 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
       destinationType: destType,
       destinationId: destType === 'store' || destType === 'category' || destType === 'product' ? destId : null,
       destinationCode: destType === 'coupon' ? destCode : null,
-      startsAt: fromLocalInput(startsAt)!,
+      // "Começa em" vazio = agora.
+      startsAt: startsAt ? fromLocalInput(startsAt)! : new Date().toISOString(),
       endsAt: fromLocalInput(endsAt)!,
       active,
     };
     try {
       if (banner) await marketingApi.updateBanner(banner.id, { ...common, ...(image ? { imageAssetId: image.assetId } : {}) });
-      else await marketingApi.createBanner({ ...common, imageAssetId: image!.assetId });
+      else {
+        // Banner novo entra no fim da fila.
+        const position = Math.min(999, Math.max(-1, ...(existingBanners.data?.data ?? []).map((b) => b.position)) + 1);
+        await marketingApi.createBanner({ ...common, imageAssetId: image!.assetId, position });
+      }
       await client.invalidateQueries({ queryKey: marketingKeys.banners });
-      toast.show(!active ? 'Banner salvo, pausado.' : Date.parse(common.startsAt) > Date.now() ? 'Banner agendado.' : 'Banner publicado.');
+      toast.show(!active ? 'Banner salvo, pausado.' : Date.parse(common.startsAt) > Date.now() ? 'Banner agendado.' : 'Banner publicado. Aparece no app em até 5 minutos.');
       onClose();
     } catch (error) {
-      const message = saveErrorMessage(error);
-      setFormError(error instanceof Error && 'status' in error && (error as { status: number }).status === 422 ? 'Esse destino está inativo. Escolha outro.' : message);
+      setFormError(error instanceof ApiError && error.status === 422 && error.code !== 'BANNER_LIMIT_REACHED' ? 'Esse destino está inativo. Escolha outro.' : bannerError(error, max));
       setConfirming(false);
       setBusy(false);
     }
   }
 
+  const now = useNow(30_000);
+  const scheduled = Boolean(startsAt) && Date.parse(fromLocalInput(startsAt) ?? '') > now;
   function submit() {
     if (!validate()) return;
-    const goesLive = active && Date.parse(fromLocalInput(startsAt) ?? '') <= Date.now();
-    if (goesLive) setConfirming(true);
-    else void save();
+    if (scheduled) void save(true);
+    else setConfirming(true);
+  }
+  function savePaused() {
+    if (validate()) void save(false);
   }
 
   return (
@@ -302,38 +374,38 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
       <Dialog
         title={banner ? 'Editar banner' : 'Novo banner'}
         wide
-        onClose={onClose}
+        onClose={close}
         locked={busy || uploading}
         testId={T('form')}
         actions={
           <>
-            <Button onClick={submit} loading={busy} loadingLabel="Salvando…" data-testid={T('submit')}>{banner ? 'Salvar banner' : 'Criar banner'}</Button>
-            <Button variant="text" onClick={onClose} disabled={busy}>Cancelar</Button>
+            <Button onClick={submit} loading={busy} loadingLabel="Salvando…" data-testid={T('submit')}>{scheduled ? 'Agendar banner' : 'Publicar banner'}</Button>
+            <Button variant="secondary" onClick={savePaused} disabled={busy || uploading} data-testid={T('save-paused')}>Salvar pausado</Button>
+            <Button variant="text" onClick={close} disabled={busy}>Cancelar</Button>
           </>
         }
       >
         <div className={k.form}>
           {formError ? <Banner tone="danger" testId={T('form-error')}>{formError}</Banner> : null}
           <div>
-            <p className="wb-text-label" style={{ margin: '0 0 8px' }}>Imagem (proporção 2 por 1)</p>
+            <p className="wb-text-label" style={{ margin: '0 0 4px' }}>Imagem (proporção 2 por 1)</p>
+            <p className={cx('wb-text-caption', k.muted)} style={{ margin: '0 0 8px' }}>1200 x 600 px. JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas.</p>
             {preview ? (
-              <div className={k.preview} data-testid={T('preview')}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- prévia local ou imagem pública */}
-                <img src={preview} alt={title ? `Banner: ${title}` : 'Prévia do banner'} />
-                {title ? <span className={cx('wb-text-body-strong', k.previewTitle)}>{title}</span> : null}
+              <div data-testid={T('preview')}>
+                <PhonePreview slides={[{ id: 'new', title, url: preview }]} />
               </div>
             ) : null}
             <label className={cx(ui.button, ui.secondary)} style={{ marginTop: 8, cursor: 'pointer' }}>
               {uploading ? 'Enviando…' : preview ? 'Trocar imagem' : 'Escolher imagem'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" className={ui.srOnly} data-testid={T('image-upload')} onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > 5 * 1024 * 1024) setErrors((x) => ({ ...x, image: `Esse arquivo tem ${(f.size / 1048576).toFixed(0)} MB. O máximo é 5 MB.` })); else setPicked(f); } e.target.value = ''; }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" className={ui.srOnly} data-testid={T('image-upload')} onChange={(e) => { const f = e.target.files?.[0]; if (f) void choose(f); e.target.value = ''; }} />
             </label>
             {errors.image ? <p role="alert" className="wb-text-caption" style={{ color: 'var(--wb-color-text-danger)', margin: '4px 0 0' }}>{errors.image}</p> : null}
           </div>
-          <TextField label="Título" value={title} onChange={(e) => setTitle(e.target.value.slice(0, 40))} counter={{ value: title.length, max: 40 }} error={errors.title} data-testid={T('title-input')} />
+          <TextField label="Título" hint="Não vai escrito na imagem: é o que o leitor de tela fala e o que aparece se a imagem falhar." value={title} onChange={(e) => setTitle(e.target.value.slice(0, 40))} counter={{ value: title.length, max: 40 }} error={errors.title} data-testid={T('title-input')} />
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <legend className="wb-text-label">Onde o banner leva</legend>
             <div className={ui.row}>
-              {(Object.keys(DEST_LABEL) as DestType[]).map((t) => (
+              {destTypes.map((t) => (
                 <label key={t} className={cx(ui.chip, 'wb-text-body')} style={{ cursor: 'pointer' }}>
                   <input type="radio" name="dest" value={t} checked={destType === t} onChange={() => { setDestType(t); setDestId(''); setDestCode(''); }} className={ui.srOnly} data-testid={T(`dest-${t}`)} />
                   <span aria-hidden="true">{destType === t ? '● ' : '○ '}</span>{DEST_LABEL[t]}
@@ -347,12 +419,27 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
             {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </SelectField>
           <div className={k.grid2}>
-            <TextField label="Começa em" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} error={errors.startsAt} data-testid={T('start-input')} />
+            <TextField label="Começa em" hint="Em branco = agora." type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} error={errors.startsAt} data-testid={T('start-input')} />
             <TextField label="Termina em" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} error={errors.endsAt} data-testid={T('end-input')} />
           </div>
-          <Switch checked={active} onChange={setActive} label="Ativo" onText="Ativo" offText="Pausado" testId={T('active-switch')} />
+          <p className={cx('wb-text-caption', k.muted)} style={{ margin: 0 }}>Só anuncie desconto, prazo ou frete que o app cumpre.</p>
         </div>
       </Dialog>
+      {discarding ? (
+        <Dialog
+          title="Descartar o que você preencheu?"
+          onClose={() => setDiscarding(false)}
+          testId={T('discard-dialog')}
+          actions={
+            <>
+              <Button variant="destructive" onClick={onClose} data-testid={T('discard-confirm')}>Descartar</Button>
+              <Button variant="text" onClick={() => setDiscarding(false)}>Continuar editando</Button>
+            </>
+          }
+        >
+          <p className="wb-text-body" style={{ margin: 0 }}>O banner não foi salvo.</p>
+        </Dialog>
+      ) : null}
       {picked ? <ImageCropper source={picked} aspect={2} maxSide={1280} maxBytes={300_000} title="Recortar o banner (2 por 1)" onAccept={(r) => void accept(r)} onCancel={() => setPicked(null)} /> : null}
       {confirming ? (
         <Dialog
@@ -362,7 +449,7 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
           testId={T('publish-dialog')}
           actions={
             <>
-              <Button onClick={() => void save()} loading={busy} loadingLabel="Publicando…" data-testid={T('publish-confirm')}>Publicar banner</Button>
+              <Button onClick={() => void save(true)} loading={busy} loadingLabel="Publicando…" data-testid={T('publish-confirm')}>Publicar banner</Button>
               <Button variant="text" onClick={() => setConfirming(false)} disabled={busy}>Cancelar</Button>
             </>
           }

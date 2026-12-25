@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
+import { useReauth } from '@/components/panel/reauth';
 import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
 import { useSession } from '@/components/panel/session-context';
 import { Banner, Button, ErrorState, NoAccessState, SkeletonRows, TextField, cx, ui, useToast } from '@/components/ui';
@@ -51,6 +52,7 @@ export function releaseErrors(min: string, latest: string, url: string): Release
 function EditDialog({ release, onClose }: { release: AppRelease; onClose: () => void }) {
   const toast = useToast();
   const client = useQueryClient();
+  const reauth = useReauth();
   const [min, setMin] = useState(release.minVersion ?? '');
   const [latest, setLatest] = useState(release.latestVersion ?? '');
   const [url, setUrl] = useState(release.downloadUrl ?? '');
@@ -78,9 +80,10 @@ function EditDialog({ release, onClose }: { release: AppRelease; onClose: () => 
       }}
       onConfirm={async (reason) => {
         try {
-          await adminDirectApi.setAppRelease(release.platform, { minVersion: min.trim() || null, latestVersion: latest.trim() || null, downloadUrl: url.trim() || null, reason });
+          // SEC-236: a rota pode pedir o segundo fator de novo; o diálogo de reautenticação repete a ação.
+          await reauth.guard(() => adminDirectApi.setAppRelease(release.platform, { minVersion: min.trim() || null, latestVersion: latest.trim() || null, downloadUrl: url.trim() || null, reason }), 'Essa mudança pode travar o app de todos os clientes. Confirme com o código do app autenticador.');
         } catch (caught) {
-          if (caught instanceof ApiError && caught.status === 400) throw new UserMessageError(caught.fields[0]?.message ?? 'Confira as versões e o link.');
+          if (caught instanceof ApiError && (caught.status === 400 || caught.status === 422)) throw new UserMessageError(caught.fields[0]?.message ?? caught.detail ?? 'Confira as versões e o link.');
           throw new UserMessageError(saveErrorMessage(caught));
         }
         await client.invalidateQueries({ queryKey: adminDirectKeys.appReleases });

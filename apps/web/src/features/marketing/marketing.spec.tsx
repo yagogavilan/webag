@@ -62,7 +62,7 @@ describe('BannersPage (MK1)', () => {
     expect(await screen.findByText('Escolha uma imagem.')).toBeInTheDocument();
     expect(screen.getByText('Escreva o título do banner.')).toBeInTheDocument();
     expect(screen.getByText('Escolha onde o banner leva.')).toBeInTheDocument();
-    expect(screen.getByText('Informe quando começa.')).toBeInTheDocument();
+    expect(screen.queryByText('Informe quando começa.')).not.toBeInTheDocument();
     expect(calls.some((c) => c.init.method === 'POST')).toBe(false);
   });
 
