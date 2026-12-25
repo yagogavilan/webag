@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { ledgerTransactions, paymentAttempts } from '../src/platform/database/schema.js';
 import { bearer, createTestApp, uniqueTag, type TestContext } from './helpers/app.js';
 import { isolatedPoint, makeStore, northOf, variantOf, type TestStoreOptions } from './helpers/discovery.js';
-import { createAdmin, ensureCity, ensureLegalDocs, type RegisteredUser, type TestAdmin } from './helpers/fixtures.js';
+import { createAdmin, ensureCity, ensureLegalDocs, uploadBannerImage, type RegisteredUser, type TestAdmin } from './helpers/fixtures.js';
 import { addToCart, approve, attemptOf, cartView, customerAt, orderRow, placeOrder, type Shop } from './helpers/orders.js';
 
 /** WB-401 C4/C5 e WB-417 C8 ("prova da virada"): ligar o pagamento é só parâmetro e configuração, sem migração, script nem app novo. */
@@ -109,5 +109,23 @@ describe('v1.2: virar o pagamento no app (fake) sem tocar nos pedidos diretos', 
       const csv = (await ctx.http.get(`/v1/admin/reports/finance/revenue.csv?${base}`).set(auth(finance)).expect(200)).text;
       expect(csv.trim().split('\r\n')).toHaveLength(2);
     }
+  });
+
+  it('banner de produto ou de loja só aparece se a loja pode vender no modo atual, sem esperar o cache (review v1.2 R4)', async () => {
+    const without = await shop({ payment: false });
+    await setInApp(false).expect(200);
+    const imageAssetId = await uploadBannerImage(ctx, superAdmin);
+    const window = { startsAt: new Date(Date.now() - 60_000).toISOString(), endsAt: new Date(Date.now() + 86_400_000).toISOString() };
+    const banner = async (destinationType: 'product' | 'store', destinationId: string) =>
+      (await ctx.http.post('/v1/admin/banners').set(auth(superAdmin)).send({ title: 'Banner', imageAssetId, destinationType, destinationId, ...window }).expect(201)).body.id as string;
+    const ids = [await banner('product', without.store.productIds[0]!), await banner('store', without.store.id)];
+    const live = async () => ((await ctx.http.get('/v1/banners').expect(200)).body.data as { id: string }[]).map((b) => b.id).filter((id) => ids.includes(id));
+
+    expect((await live()).sort()).toEqual([...ids].sort());
+    await setInApp(true, true).expect(200);
+    expect(await live()).toEqual([]); // loja sem conta de recebimento não vende com o pagamento ligado
+    await setInApp(false).expect(200);
+    expect((await live()).sort()).toEqual([...ids].sort());
+    for (const id of ids) await ctx.http.patch(`/v1/admin/banners/${id}`).set(auth(superAdmin)).send({ active: false }).expect(200);
   });
 });

@@ -60,7 +60,9 @@ export class BannersService {
 
   /** Vigentes agora, da cidade pedida ou de todas. Sem dado pessoal: cache compartilhado de 60 s. */
   async listPublic(cityId: string | undefined) {
-    return this.cache.wrap('banners', cityId ?? 'all', PUBLIC_TTL_SECONDS, async () => {
+    // O modo de pagamento faz parte da chave: virar o pagamento não pode deixar no carrossel, por 60 s, loja que não vende no modo novo.
+    const inApp = await this.flags.paymentInApp();
+    return this.cache.wrap('banners', `${inApp ? 'app' : 'direct'}:${cityId ?? 'all'}`, PUBLIC_TTL_SECONDS, async () => {
       const now = new Date();
       const rows = await this.db
         .select({ banner: banners, asset: mediaAssets })
@@ -69,20 +71,19 @@ export class BannersService {
         .where(and(eq(banners.active, true), lte(banners.startsAt, now), gt(banners.endsAt, now), cityId ? or(isNull(banners.cityId), eq(banners.cityId, cityId)) : isNull(banners.cityId)))
         .orderBy(asc(banners.position), asc(banners.createdAt))
         .limit(MAX_ACTIVE_PER_SCOPE);
-      const dead = await this.deadDestinations(rows.map((r) => r.banner), cityId);
+      const dead = await this.deadDestinations(rows.map((r) => r.banner), cityId, inApp);
       return rows.filter((row) => !dead.has(row.banner.id)).map((row) => this.present(row.banner, row.asset));
     });
   }
 
   /** WB-410 C4 / WB-412 C4: banner cujo destino acabou (loja indisponível, produto fora, promoção encerrada ou vazia) sai do carrossel. */
-  private async deadDestinations(rows: Banner[], cityId: string | undefined): Promise<Set<string>> {
+  private async deadDestinations(rows: Banner[], cityId: string | undefined, inApp: boolean): Promise<Set<string>> {
     const ids = (type: BannerDestination) => rows.filter((b) => b.destinationType === type && b.destinationId).map((b) => b.destinationId!);
-    const inApp = await this.flags.paymentInApp();
     const [storeIds, productIds, promoIds] = [ids('store'), ids('product'), ids('promo')];
     const [okStores, okProducts, okPromos] = await Promise.all([
       storeIds.length ? this.db.select({ id: stores.id }).from(stores).where(and(inArray(stores.id, storeIds), eq(stores.status, 'approved'), paymentReady(sql`${stores.id}`, inApp))) : [],
       productIds.length
-        ? this.db.select({ id: products.id }).from(products).innerJoin(stores, eq(stores.id, products.storeId)).where(and(inArray(products.id, productIds), eq(products.status, 'active'), inArray(products.moderationStatus, ['ok', 'review']), eq(stores.status, 'approved')))
+        ? this.db.select({ id: products.id }).from(products).innerJoin(stores, eq(stores.id, products.storeId)).where(and(inArray(products.id, productIds), eq(products.status, 'active'), inArray(products.moderationStatus, ['ok', 'review']), eq(stores.status, 'approved'), paymentReady(sql`${stores.id}`, inApp)))
         : [],
       this.promos.liveWithItems(promoIds, cityId),
     ]);
