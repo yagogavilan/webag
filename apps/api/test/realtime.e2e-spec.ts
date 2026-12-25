@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { io, type Socket } from 'socket.io-client';
 import { eq } from 'drizzle-orm';
 import { orders } from '../src/platform/database/schema.js';
@@ -64,6 +65,23 @@ describe('Tempo real Socket.IO (DT-044, WB-192, WB-230 C4)', () => {
     // sessão revogada (logout): o mesmo token deixa de valer
     await ctx.http.post('/v1/auth/logout').set(bearer(user.accessToken)).send({ refreshToken: user.refreshToken }).expect(204);
     expect(await rejected(user.accessToken)).toBe('unauthenticated');
+  });
+
+  it('SEC-244: o transporte padrão (polling com upgrade para WebSocket) continua funcionando e um upgrade malformado não derruba o processo', async () => {
+    const user = await createCustomer(ctx);
+    const socket = io(url, { auth: { token: user.accessToken }, reconnection: false, forceNew: true });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', () => resolve());
+      socket.once('connect_error', (e) => reject(e));
+    });
+    await vi.waitFor(() => expect(socket.io.engine.transport.name).toBe('websocket'), { timeout: 5_000 });
+    // Upgrade com sid inventado: o servidor recusa e segue de pé.
+    const bad = io(url, { transports: ['websocket'], query: { sid: 'sid-que-nao-existe' }, reconnection: false, forceNew: true });
+    sockets.push(bad);
+    await new Promise<void>((resolve) => bad.once('connect_error', () => resolve()));
+    await ctx.http.get('/health').expect(200);
+    expect(socket.connected).toBe(true);
   });
 
   it('cliente recebe só o estado do SEU pedido; a loja recebe pedido novo; a operação recebe delivery_ready; ninguém recebe o que não é seu', async () => {

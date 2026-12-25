@@ -2,6 +2,12 @@ packages:
   - apps/*
   - packages/*
 
+# SEC-244: DoS do gateway Socket.IO (GHSA-v775-f652-7rv6, GHSA-c8pq-854x-25q2, GHSA-37g9-w4hg-h9qr). Remover quando o socket.io já trouxer estas versões.
+# `ws` 7.x (Metro/React Native, só em desenvolvimento) fica como está.
+overrides:
+  'engine.io@<6.6.13': '>=6.6.13 <7'
+  'ws@>=8.0.0 <8.23.0': '>=8.23.0 <9'
+
 auditConfig:
   ignoreCves:
     - CVE-2026-112366
