@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Webag API
-  version: 0.10.0
+  version: 0.10.1
   description: |
     Contrato da API do Webag (fonte da verdade, ver skill `contrato-api` e ADR-007).
     Recursos de negócio ficam sob `/v1`. Endpoints operacionais (`/health`) ficam fora do versionamento.
@@ -21,6 +21,8 @@ info:
     Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
     Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
     Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
+
+    Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
     Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
 servers:
   - url: http://localhost:3000
@@ -337,7 +339,7 @@ paths:
       tags: [auth]
       operationId: correctEmail
       summary: Corrigir o e-mail ainda não confirmado
-      description: "Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241)."
+      description: "Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241). No teste fechado, o endereço novo precisa de convite livre, como no cadastro: senão 403 `NOT_INVITED` e nada muda (SEC-245)."
       requestBody:
         required: true
         content:
@@ -352,7 +354,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: "Senha incorreta, `EMAIL_ALREADY_VERIFIED` ou `NOT_INVITED` (teste fechado: o e-mail novo não tem convite livre; o e-mail e o código anteriores continuam valendo)."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -7301,7 +7306,7 @@ paths:
       tags: [finance]
       operationId: getStoreStatementCsv
       summary: Extrato exportável em CSV (WB-077)
-      description: "Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. A exportação é auditada (`store.finance.export`). Limite de 20 por hora."
+      description: "Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. Colunas: pedido, pago_em, status_pedido, vendas, comissao, taxa_provedor, estornos, liquido, situacao, comissao_tipo, entrega. Em linha `simulada` (teste), `vendas + entrega - estornos - comissao = liquido` e pedido cancelado ou recusado sai com vendas e entrega 0,00; em linha `real` a taxa de entrega é da Webag e `entrega` sai 0,00. A exportação é auditada (`store.finance.export`). Limite de 20 por hora."
       parameters:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
@@ -12794,7 +12799,7 @@ components:
       additionalProperties: false
       required: [reason]
       properties:
-        reason: { type: string, minLength: 5, maxLength: 300 }
+        reason: { type: string, minLength: 5, maxLength: 300, description: 'Motivo do desbloqueio: vai para a auditoria e aparece na lista de desbloqueados. Não escreva dados pessoais.' }
     TestGuest:
       type: object
       required: [id, name, email, phone, claimedByUserId, claimedAt, createdAt]

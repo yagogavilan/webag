@@ -20,9 +20,11 @@
  * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
  * Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
+ *
+ * Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.10.0
+ * OpenAPI spec version: 0.10.1
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -988,6 +990,7 @@ export interface DirectOrderStanding {
 
 export interface UnblockDirectOrdersRequest {
   /**
+     * Motivo do desbloqueio: vai para a auditoria e aparece na lista de desbloqueados. Não escreva dados pessoais.
      * @minLength 5
      * @maxLength 300
      */
@@ -15532,7 +15535,7 @@ export type correctEmailResponse401 = {
 }
 
 export type correctEmailResponse403 = {
-  data: ForbiddenResponse
+  data: Problem
   status: 403
 }
 
@@ -15564,7 +15567,7 @@ export const getCorrectEmailUrl = () => {
 }
 
 /**
- * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241).
+ * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241). No teste fechado, o endereço novo precisa de convite livre, como no cadastro: senão 403 `NOT_INVITED` e nada muda (SEC-245).
  * @summary Corrigir o e-mail ainda não confirmado
  */
 export const correctEmail = async (correctEmailRequest: CorrectEmailRequest, options?: Parameters<typeof apiFetch>[1]): Promise<correctEmailResponse> => {
@@ -30667,7 +30670,7 @@ export const getGetStoreStatementCsvUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
+ * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. Colunas: pedido, pago_em, status_pedido, vendas, comissao, taxa_provedor, estornos, liquido, situacao, comissao_tipo, entrega. Em linha `simulada` (teste), `vendas + entrega - estornos - comissao = liquido` e pedido cancelado ou recusado sai com vendas e entrega 0,00; em linha `real` a taxa de entrega é da Webag e `entrega` sai 0,00. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
  * @summary Extrato exportável em CSV (WB-077)
  */
 export const getStoreStatementCsv = async (storeId: string,
