@@ -66,6 +66,8 @@ describe('composição de produção (BUG-051, 052, 053; DEC-168). A prova de ve
     expect(sites).toContain('limit_except GET HEAD POST OPTIONS {');
     expect(infra('docker-compose.prod.yml')).toContain('S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-}');
     expect(infra('env.prod.example')).toContain('\nS3_INTERNAL_ENDPOINT=http://storage:9000\n');
+    // A API só consegue recusar `storage-local` sem o endereço interno se o compose repassar o perfil (revisão v1.2 §9.7-2).
+    expect(infra('docker-compose.prod.yml')).toContain('COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}');
   });
 
   it('BUG-052: o init-tls termina subindo todos os serviços, também no modo autoassinado', () => {

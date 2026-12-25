@@ -182,6 +182,8 @@ export const envSchema = z
      * (`S3_ENDPOINT`) recusa PUT e DELETE e só serve aos links assinados. VAZIO = usa `S3_ENDPOINT` (R2/S3).
      */
     S3_INTERNAL_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+    /** Perfis do compose de produção, repassados pelo compose só para o boot conferir o armazenamento (`storage-local`). */
+    COMPOSE_PROFILES: z.string().optional(),
     S3_REGION: z.string().default('us-east-1'),
     S3_ACCESS_KEY: z.string().default('webag-dev'),
     S3_SECRET_KEY: z.string().default('webag-dev-secret-only'),
@@ -280,6 +282,11 @@ export const envSchema = z
     if (env.PAYMENT_TOKEN_ENC_KEY === DEV_PAYMENT_TOKEN_ENC_KEY || Buffer.from(env.PAYMENT_TOKEN_ENC_KEY, 'base64').length !== 32)
       fail('PAYMENT_TOKEN_ENC_KEY', 'obrigatória em produção, diferente da de desenvolvimento: 32 bytes em base64');
     if (env.STORAGE_DRIVER === 'memory') fail('STORAGE_DRIVER', 'o armazenamento em memória não sobe em produção');
+    // Revisão v1.2 §9.7-2 (BUG-051): com o armazenamento do próprio servidor, o endereço público recusa PUT e DELETE (DEC-168). Sem o
+    // endereço interno, a falha só apareceria no primeiro envio de foto ou na exclusão de arquivo de uma conta.
+    const localStorage = (env.COMPOSE_PROFILES ?? '').split(',').some((profile) => profile.trim() === 'storage-local');
+    if (env.STORAGE_DRIVER === 's3' && localStorage && !env.S3_INTERNAL_ENDPOINT)
+      fail('S3_INTERNAL_ENDPOINT', 'obrigatório com COMPOSE_PROFILES=storage-local (use http://storage:9000); com R2/S3, apague COMPOSE_PROFILES no .env');
     if (env.S3_ACCESS_KEY === 'webag-dev' || env.S3_SECRET_KEY === 'webag-dev-secret-only')
       fail('S3_SECRET_KEY', 'credencial de desenvolvimento não é aceita em produção');
     if (env.GEOCODER_URL) {

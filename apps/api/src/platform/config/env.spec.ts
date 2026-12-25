@@ -104,6 +104,14 @@ describe('validateEnv', () => {
       for (const nodeEnv of ['development', 'test']) expect(validateEnv({ ...base, NODE_ENV: nodeEnv, DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: '1000' }).DB_IDLE_IN_TRANSACTION_TIMEOUT_MS).toBe(1000);
     });
 
+    it('revisão v1.2 §9.7-2: armazenamento do próprio servidor (perfil storage-local) exige S3_INTERNAL_ENDPOINT; R2/S3 sobe sem ele', () => {
+      const local = { ...prod, STORAGE_DRIVER: 's3', COMPOSE_PROFILES: 'storage-local' };
+      for (const value of [undefined, '']) expect(() => validateEnv({ ...local, S3_INTERNAL_ENDPOINT: value })).toThrow(/S3_INTERNAL_ENDPOINT: .*storage-local/);
+      expect(() => validateEnv({ ...local, COMPOSE_PROFILES: 'tools,storage-local' })).toThrow(/S3_INTERNAL_ENDPOINT/);
+      expect(() => validateEnv({ ...local, S3_INTERNAL_ENDPOINT: 'http://storage:9000' })).not.toThrow();
+      for (const profiles of [undefined, '', 'tools']) expect(() => validateEnv({ ...prod, COMPOSE_PROFILES: profiles })).not.toThrow();
+    });
+
     it.each([
       ['JWT_ACCESS_SECRET igual ao de desenvolvimento', { JWT_ACCESS_SECRET: DEV_JWT_ACCESS_SECRET }, /JWT_ACCESS_SECRET/],
       ['JWT_ACCESS_SECRET curto', { JWT_ACCESS_SECRET: 'curto' }, /JWT_ACCESS_SECRET/],
