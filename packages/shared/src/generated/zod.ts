@@ -23,9 +23,10 @@
  *
  * Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
  * Patch 0.10.2 (DEC-168, review v1.2 R1 e R4, BUG-054 e 055): documenta os códigos que a API já devolvia (`OPEN_ORDER_LIMIT` e `ORDERS_BLOCKED` com `orderId`, `DIRECT_ORDER_LIMIT`, `DELIVERY_UNAVAILABLE`, `PICKUP_NOT_AVAILABLE`, `PAYMENT_UNAVAILABLE`); no modo direto o extrato (JSON e CSV) e o CSV de faturamento do admin zeram o pedido que não foi entregue, `total_pago` sai 0,00 e o CSV do admin ganha a coluna final `situacao`; banner com destino produto some se a loja não puder vender no modo atual. Sem campo removido nem renomeado.
+ * Patch 0.10.3 (DEC-169, sem mudança de schema): no modo direto a lista e o CSV de pedidos dos relatórios do admin (`/v1/admin/reports/orders` e `orders.csv`) zeram a comissão do pedido que não foi entregue, e o CSV ganha a coluna final `situacao`. Sem campo removido nem renomeado.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.10.2
+ * OpenAPI spec version: 0.10.3
  */
 import * as zod from 'zod';
 
@@ -15668,7 +15669,7 @@ export const ExportOperationsReportCsvResponse = zod.unknown()
 
 
 /**
- * Os mesmos filtros do relatório, paginado, mais recentes primeiro; os totais do relatório conferem com esta lista. Sem dado do cliente.
+ * Os mesmos filtros do relatório, paginado, mais recentes primeiro; os totais do relatório conferem com esta lista. No teste (`settlement=direct`), `commission` é a comissão simulada menos as devoluções e só o pedido entregue a tem (aberto, recusado ou cancelado: 0). Sem dado do cliente.
  * @summary Pedidos do filtro (o "Ver os N pedidos")
  */
 export const listReportOrdersQueryLimitMax = 100;
@@ -15717,7 +15718,7 @@ export const ListReportOrdersResponse = zod.object({
 
 
 /**
- * Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` (reduza o período ou filtre por loja; o envio por e-mail do link fica para depois). Fórmulas de planilha são neutralizadas.
+ * Colunas: pedido, loja, status, modo, pago_em, entregue_em, subtotal, taxa_entrega, taxa_servico, desconto, total, comissao, comissao_tipo, cancelado_por, motivo, situacao. Linha `simulada` (teste): `pago_em` é a data de recebimento; `comissao` é a simulada menos as devoluções e só o pedido entregue a tem (aberto, recusado ou cancelado: 0,00); `situacao` é `sem repasse (simulado)`, `ainda não conta` ou `não conta`, como no CSV de faturamento; os valores do pedido (subtotal a total) não mudam. Linha `real`: `situacao` vazia. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` (reduza o período ou filtre por loja; o envio por e-mail do link fica para depois). Fórmulas de planilha são neutralizadas.
  * @summary Pedidos do filtro em CSV (até 10.000 linhas; auditado)
  */
 export const ExportReportOrdersCsvQueryParams = zod.object({

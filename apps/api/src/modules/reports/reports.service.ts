@@ -353,7 +353,8 @@ export class ReportsService {
     }>(sql`
       select o.id, o.number, o.store_id, s.name as store_name, o.status, o.mode, o.total_cents as total, o.subtotal_cents as subtotal, o.delivery_fee_cents as delivery_fee, o.service_fee_cents as service_fee,
         o.discount_cents as discount, o.settlement,
-        case when o.settlement = 'in_app' then o.commission_cents when o.status in ('cancelled', 'refused') then 0 else o.commission_cents - o.commission_returned_cents end as commission,
+        -- RN-T04: no teste, só o pedido entregue conta comissão (aberto, recusado ou cancelado sai zerado, BUG-054).
+        case when o.settlement = 'in_app' then o.commission_cents when o.status = 'delivered' then o.commission_cents - o.commission_returned_cents else 0 end as commission,
         o.paid_at, o.delivered_at, o.cancelled_by, o.cancel_reason
       from orders o join stores s on s.id = o.store_id
       where o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}
@@ -383,8 +384,8 @@ export class ReportsService {
     const rows = (await this.orderRows(f, f.status, null, CSV_MAX_ROWS + 1)).rows;
     if (rows.length > CSV_MAX_ROWS) throw errors.unprocessable('EXPORT_TOO_LARGE', 'A exportação é grande demais', { detail: `Mais de ${CSV_MAX_ROWS} pedidos neste filtro. Reduza o período ou filtre por loja.` });
     const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-    const header = ['pedido', 'loja', 'status', 'modo', 'pago_em', 'entregue_em', 'subtotal', 'taxa_entrega', 'taxa_servico', 'desconto', 'total', 'comissao', 'comissao_tipo', 'cancelado_por', 'motivo'];
-    const lines = rows.map((r) => [csvCell(r.number), csvCell(r.store_name ?? ''), csvCell(r.status), csvCell(r.mode), new Date(r.paid_at).toISOString(), r.delivered_at ? new Date(r.delivered_at).toISOString() : '', reais(r.subtotal), reais(r.delivery_fee), reais(r.service_fee), reais(r.discount), reais(r.total), reais(r.commission), r.settlement === 'direct' ? 'simulada' : 'real', csvCell(r.cancelled_by ?? ''), csvCell(r.cancel_reason ?? '')].join(';'));
+    const header = ['pedido', 'loja', 'status', 'modo', 'pago_em', 'entregue_em', 'subtotal', 'taxa_entrega', 'taxa_servico', 'desconto', 'total', 'comissao', 'comissao_tipo', 'cancelado_por', 'motivo', 'situacao'];
+    const lines = rows.map((r) => [csvCell(r.number), csvCell(r.store_name ?? ''), csvCell(r.status), csvCell(r.mode), new Date(r.paid_at).toISOString(), r.delivered_at ? new Date(r.delivered_at).toISOString() : '', reais(r.subtotal), reais(r.delivery_fee), reais(r.service_fee), reais(r.discount), reais(r.total), reais(r.commission), r.settlement === 'direct' ? 'simulada' : 'real', csvCell(r.cancelled_by ?? ''), csvCell(r.cancel_reason ?? ''), r.settlement === 'direct' ? DIRECT_SITUATION_LABEL[directSituation(r.status)] : ''].join(';'));
     return { csv: `${String.fromCharCode(0xfeff)}${[header.join(';'), ...lines].join('\r\n')}\r\n`, rows: rows.length };
   }
 

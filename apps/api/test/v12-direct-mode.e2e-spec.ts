@@ -568,6 +568,18 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
         for (const column of ['cupom_loja', 'cupom_plataforma', 'taxa_servico', 'application_fee', 'taxa_provedor', 'total_pago']) expect(row[column], column).toBe('0,00');
         if (row.status !== 'delivered') for (const column of ['bruto', 'taxa_entrega', 'estornos', 'comissao', 'liquido_lojista']) expect(row[column], `${row.status}.${column}`).toBe('0,00');
       }
+
+      // Relatório de pedidos (lista e CSV): a mesma regra para a comissão; o valor do pedido (subtotal, total) não muda.
+      const ordersCsv = parse((await get(`/v1/admin/reports/orders.csv?${period()}&storeId=${shop.store.id}`, finance)).text);
+      expect(Object.keys(ordersCsv[0]!).at(-1)).toBe('situacao');
+      expect(sum(ordersCsv, 'comissao')).toBe(1_000);
+      expect(sum(ordersCsv, 'total')).toBe(25_000);
+      expect(ordersCsv.map((r) => r.situacao).sort()).toEqual(['ainda não conta', 'ainda não conta', 'não conta', 'sem repasse (simulado)', 'sem repasse (simulado)']);
+      for (const row of ordersCsv.filter((r) => r.status !== 'delivered')) expect(row.comissao, row.status).toBe('0,00');
+
+      const list = (await get(`/v1/admin/reports/orders?${period()}&storeId=${shop.store.id}`, finance)).body.data as { status: string; commission: { amount: number } }[];
+      expect(list.reduce((a, l) => a + l.commission.amount, 0)).toBe(1_000);
+      for (const line of list.filter((l) => l.status !== 'delivered')) expect(line.commission.amount, line.status).toBe(0);
     });
 
     it('devolução de um entre dois itens: sai o valor do item, volta só a comissão dele', async () => {

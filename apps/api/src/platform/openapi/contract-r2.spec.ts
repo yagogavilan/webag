@@ -83,7 +83,7 @@ const R2_SCHEMA_NAMES = Object.keys(schemas).filter((n) => /^(Campaign|Coupon|Ac
 
 describe('contrato OpenAPI da v1.1 R2', () => {
   it('a versão do contrato subiu e há operações da R2, todas com id, resumo, descrição e autenticação', () => {
-    expect(contract.info.version).toBe('0.10.2');
+    expect(contract.info.version).toBe('0.10.3');
     expect(r2.length).toBe(37); // 36 da R2 + o funil, que espera a R1.4
     for (const { key, op } of r2) {
       expect(op.operationId, key).toBeTruthy();
