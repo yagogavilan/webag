@@ -20,6 +20,8 @@ const ALLOWED: Record<SessionArea, RegExp> = {
 /** Importação de produtos: o corpo é a planilha (`text/csv`, até 1 MB na API; aqui um pouco mais para a API dar o erro certo). */
 const CSV_IMPORT = /^stores\/[0-9a-f-]{36}\/products\/import$/;
 const CSV_MAX_CHARS = 1_200_000;
+/** Extrato em CSV (WB-077): única leitura do lojista com ponto no caminho. Rota exata: abrir ponto em geral abriria `..`. */
+const STATEMENT_CSV = /^stores\/[0-9a-f-]{36}\/finance\/statement\.csv$/;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 /** `If-Match` do catálogo: só a versão inteira, com ou sem aspas (`"7"`). Qualquer outra coisa não passa. */
 const IF_MATCH = /^"?(\d{1,9})"?$/;
@@ -33,7 +35,8 @@ async function handle(request: NextRequest, context: { params: Promise<{ area: s
   if (!isSessionArea(area)) return problem(404, 'NOT_FOUND', 'Não encontrado');
   if (!areaAllowedOnHost(area, request.headers)) return problem(404, 'NOT_FOUND', 'Não encontrado');
   const joined = path.join('/');
-  if (path.some((s) => s === '..' || s === '.' || s === '') || !ALLOWED[area].test(joined)) {
+  const statementCsv = area === 'lojista' && request.method === 'GET' && STATEMENT_CSV.test(joined);
+  if (path.some((s) => s === '..' || s === '.' || s === '') || !(ALLOWED[area].test(joined) || statementCsv)) {
     return problem(404, 'NOT_FOUND', 'Não encontrado');
   }
   if (csrfProblem(request)) return problem(403, 'CSRF', 'Requisição recusada');
