@@ -2,7 +2,7 @@ import type { SearchProductsParams, SearchStoresParams } from '@webag/shared';
 import { t } from '../../i18n';
 import { formatMoney } from '../../lib/format';
 
-/** Filtros do design (D7): categoria, preço, distância, avaliação, entrega grátis e aceita troca. */
+/** Filtros (D7, spec v1.2 §2): categoria, preço, desconto, distância, avaliação, abertas agora, entrega grátis e aceita troca. */
 export interface Filters {
   /** A API aceita UMA categoria por busca (o design previa várias: pendência registrada). */
   categoryId: string | null;
@@ -12,6 +12,10 @@ export interface Filters {
   minRating: number | null;
   freeShipping: boolean;
   acceptsExchange: boolean;
+  /** Só produtos com promoção vigente. `minDiscountPct` já implica isto na API. */
+  promoOnly: boolean;
+  minDiscountPct: number | null;
+  openNow: boolean;
 }
 
 export const NO_FILTERS: Filters = {
@@ -22,15 +26,26 @@ export const NO_FILTERS: Filters = {
   minRating: null,
   freeShipping: false,
   acceptsExchange: false,
+  promoOnly: false,
+  minDiscountPct: null,
+  openNow: false,
 };
 
 export const DISTANCES_KM = [1, 3, 5, 10] as const;
 export const RATINGS = [3, 4] as const;
+export const DISCOUNTS = [10, 20, 30] as const;
+/** Faixas prontas de preço (centavos); os campos Mínimo e Máximo continuam para o resto. */
+export const PRICE_PRESETS: readonly { id: string; min: number | null; max: number | null }[] = [
+  { id: 'upto-50', min: null, max: 5_000 },
+  { id: '50-100', min: 5_000, max: 10_000 },
+  { id: '100-200', min: 10_000, max: 20_000 },
+  { id: 'over-200', min: 20_000, max: null },
+];
 
 export type ProductSort = NonNullable<SearchProductsParams['sort']>;
 export type StoreSort = NonNullable<SearchStoresParams['sort']>;
 
-export const PRODUCT_SORTS: readonly ProductSort[] = ['relevance', 'price_asc', 'distance', 'rating'];
+export const PRODUCT_SORTS: readonly ProductSort[] = ['relevance', 'discount', 'price_asc', 'rating', 'distance'];
 export const STORE_SORTS: readonly StoreSort[] = ['relevance', 'distance', 'rating', 'fee'];
 
 export function sortLabel(sort: ProductSort | StoreSort): string {
@@ -52,11 +67,19 @@ export function sortLabel(sort: ProductSort | StoreSort): string {
 
 export const hasFilters = (f: Filters): boolean => activeFilterCount(f) > 0;
 
-export function activeFilterCount(f: Filters, opts: { withCategory?: boolean } = {}): number {
-  const { withCategory = true } = opts;
+export interface CountOptions {
+  withCategory?: boolean;
+  /** Falso na aba Lojas: preço e desconto são filtros de produto e não contam ali. */
+  withProductFilters?: boolean;
+}
+
+export function activeFilterCount(f: Filters, opts: CountOptions = {}): number {
+  const { withCategory = true, withProductFilters = true } = opts;
   return [
     withCategory && f.categoryId !== null,
-    f.minPriceCents !== null || f.maxPriceCents !== null,
+    withProductFilters && (f.minPriceCents !== null || f.maxPriceCents !== null),
+    withProductFilters && (f.promoOnly || f.minDiscountPct !== null),
+    f.openNow,
     f.maxDistanceKm !== null,
     f.minRating !== null,
     f.freeShipping,
@@ -69,7 +92,7 @@ interface Position {
   lng: number;
 }
 
-type Common = { q?: string; categoryId?: string; maxDistanceKm?: number; minRating?: number; freeShipping?: 'true'; acceptsExchange?: 'true' };
+type Common = { q?: string; categoryId?: string; maxDistanceKm?: number; minRating?: number; freeShipping?: 'true'; acceptsExchange?: 'true'; openNow?: 'true' };
 
 function common(f: Filters, q: string | undefined): Common {
   return {
@@ -79,6 +102,7 @@ function common(f: Filters, q: string | undefined): Common {
     ...(f.minRating !== null ? { minRating: f.minRating } : {}),
     ...(f.freeShipping ? { freeShipping: 'true' as const } : {}),
     ...(f.acceptsExchange ? { acceptsExchange: 'true' as const } : {}),
+    ...(f.openNow ? { openNow: 'true' as const } : {}),
   };
 }
 
@@ -89,13 +113,15 @@ export function toProductParams(p: Position, f: Filters, q: string | undefined, 
     ...common(f, q),
     ...(f.minPriceCents !== null ? { minPriceCents: f.minPriceCents } : {}),
     ...(f.maxPriceCents !== null ? { maxPriceCents: f.maxPriceCents } : {}),
+    ...(f.promoOnly ? { promoOnly: 'true' as const } : {}),
+    ...(f.minDiscountPct !== null ? { minDiscountPct: f.minDiscountPct } : {}),
     sort,
     limit: 20,
     ...(cursor ? { cursor } : {}),
   };
 }
 
-/** Loja não filtra por preço de produto: só os demais critérios. */
+/** Loja não filtra por preço nem desconto de produto (a API não aceita): só os demais critérios. */
 export function toStoreParams(p: Position, f: Filters, q: string | undefined, sort: StoreSort, cursor?: string): SearchStoresParams {
   return { lat: p.lat, lng: p.lng, ...common(f, q), sort, limit: 20, ...(cursor ? { cursor } : {}) };
 }
@@ -121,13 +147,18 @@ export interface FilterChip {
 }
 
 /** Chips dos filtros ativos, cada um com o "x" que o remove. A categoria vira chip só fora da tela de categoria. */
-export function activeChips(f: Filters, categoryName: (id: string) => string | undefined, opts: { withCategory?: boolean } = {}): FilterChip[] {
+export function activeChips(f: Filters, categoryName: (id: string) => string | undefined, opts: CountOptions = {}): FilterChip[] {
   const chips: FilterChip[] = [];
   if (opts.withCategory !== false && f.categoryId) chips.push({ id: 'category', label: categoryName(f.categoryId) ?? t('filters.category'), remove: (x) => ({ ...x, categoryId: null }) });
-  if (f.minPriceCents !== null || f.maxPriceCents !== null) {
+  if (opts.withProductFilters !== false && (f.minPriceCents !== null || f.maxPriceCents !== null)) {
     const range = f.minPriceCents !== null && f.maxPriceCents !== null ? `${formatMoney(f.minPriceCents)} a ${formatMoney(f.maxPriceCents)}` : f.minPriceCents !== null ? `a partir de ${formatMoney(f.minPriceCents)}` : `até ${formatMoney(f.maxPriceCents ?? 0)}`;
     chips.push({ id: 'price', label: t('filters.chipPrice', { range }), remove: (x) => ({ ...x, minPriceCents: null, maxPriceCents: null }) });
   }
+  if (opts.withProductFilters !== false && (f.promoOnly || f.minDiscountPct !== null)) {
+    const label = f.minDiscountPct !== null ? t('filters.chipDiscountMin', { pct: f.minDiscountPct }) : t('filters.chipDiscount');
+    chips.push({ id: 'discount', label, remove: (x) => ({ ...x, promoOnly: false, minDiscountPct: null }) });
+  }
+  if (f.openNow) chips.push({ id: 'open', label: t('filters.openNow'), remove: (x) => ({ ...x, openNow: false }) });
   if (f.maxDistanceKm !== null) chips.push({ id: 'distance', label: t('filters.chipDistance', { km: f.maxDistanceKm }), remove: (x) => ({ ...x, maxDistanceKm: null }) });
   if (f.minRating !== null) chips.push({ id: 'rating', label: t('filters.chipRating', { n: f.minRating }), remove: (x) => ({ ...x, minRating: null }) });
   if (f.freeShipping) chips.push({ id: 'free', label: t('filters.freeDelivery'), remove: (x) => ({ ...x, freeShipping: false }) });

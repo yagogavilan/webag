@@ -174,7 +174,7 @@ describe('Busca (D6)', () => {
 describe('Resultados e filtros (D7)', () => {
   beforeEach(() => expoRouter.useLocalSearchParams.mockReturnValue({ q: 'tênis' }));
 
-  it('skeleton, depois produtos em grade com a loja; aba Lojas lista as lojas', async () => {
+  it('skeleton, depois produtos em lista com a loja; aba Lojas lista as lojas', async () => {
     let release: (v: unknown) => void = () => undefined;
     mockProducts.mockReturnValue(new Promise((r) => (release = r)));
     await renderScreen(<ResultsScreen />);
@@ -253,15 +253,22 @@ describe('Resultados e filtros (D7)', () => {
     await fireEvent.press(screen.getByTestId('results.filters'));
     await fireEvent.press(await screen.findByTestId('filters.rating-4'));
     await fireEvent.press(screen.getByTestId('filters.apply'));
-    expect(await screen.findByText('Nenhum resultado com esses filtros.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(await screen.findByText('Ainda sem avaliações suficientes.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver sem esse filtro' }));
     await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ minRating: 4 }), expect.anything()));
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await fireEvent.press(await screen.findByTestId('filters.distance-1'));
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    expect(await screen.findByText('Nada com esses filtros.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ maxDistanceKm: 1 }), expect.anything()));
   });
 
   it('erro com tentar de novo e offline com a mensagem da busca', async () => {
     mockProducts.mockRejectedValue(new ApiError({ kind: 'server', status: 500 }));
     await renderScreen(<ResultsScreen />);
-    expect(await screen.findByText('Não conseguimos carregar agora.')).toBeOnTheScreen();
+    expect(await screen.findByText('Não conseguimos carregar os resultados.')).toBeOnTheScreen();
+    expect(screen.getByText('Os filtros continuam marcados.')).toBeOnTheScreen();
     mockProducts.mockResolvedValue({ data: [productCard()], nextCursor: null });
     await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
     expect(await screen.findByTestId('results.product-p1')).toBeOnTheScreen();
@@ -283,5 +290,67 @@ describe('Resultados e filtros (D7)', () => {
     expect(tile.props.accessibilityLabel).toContain('Fechada');
     await fireEvent.press(tile);
     expect(router.push).toHaveBeenCalledWith('/product/p1');
+  });
+
+  it('atalho "Maiores descontos": pede só promoção, ordena por desconto e o filtro fica visível e removível', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ promo: '1', sort: 'discount', title: 'Maiores descontos' });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ promoOnly: 'true', sort: 'discount' });
+    expect(screen.getByText('Ordenar: Maiores descontos')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Remover filtro Com desconto'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ promoOnly: 'true' }), expect.anything()));
+  });
+
+  it('atalho "Maiores descontos" sem oferta: "Nenhuma oferta agora."', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ promo: '1', sort: 'discount' });
+    mockProducts.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    expect(await screen.findByText('Nenhuma oferta agora.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver todos os produtos' }));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ promoOnly: 'true' }), expect.anything()));
+  });
+
+  it('atalho "Filtros": a folha já abre; desconto mínimo, abertas agora e faixa de preço vão à API', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ sheet: 'filters' });
+    await renderScreen(<ResultsScreen />);
+    await fireEvent.press(await screen.findByTestId('filters.discount-20'));
+    await fireEvent(screen.getByTestId('filters.open-now'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('filters.preset-50-100'));
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.objectContaining({ promoOnly: 'true', minDiscountPct: 20, openNow: 'true', minPriceCents: 5000, maxPriceCents: 10000 }), expect.anything()));
+    expect(await screen.findByLabelText('Filtros, 3 ativos')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Remover filtro 20% ou mais de desconto')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Remover filtro Abertas agora')).toBeOnTheScreen();
+
+    // na aba Lojas preço e desconto não se aplicam (a API não filtra loja por produto) e a tela diz isso
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    expect(await screen.findByTestId('results.product-filters-note')).toBeOnTheScreen();
+    await waitFor(() => expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ openNow: 'true' }), expect.anything()));
+    const lastStores = mockStores.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(lastStores).not.toHaveProperty('minDiscountPct');
+    expect(screen.getByLabelText('Filtros, 1 ativos')).toBeOnTheScreen();
+  });
+
+  it('sem loja com 3+ avaliações (nem frete grátis): o filtro de nota, a ordenação por nota e "Entrega grátis" somem', async () => {
+    mockStores.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await screen.findByTestId('filters.open-now');
+    expect(screen.queryByTestId('filters.rating-3')).toBeNull();
+    expect(screen.queryByTestId('filters.free-delivery')).toBeNull();
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await fireEvent.press(screen.getByTestId('results.sort'));
+    expect(await screen.findByTestId('sort.option-discount')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sort.option-rating')).toBeNull();
+  });
+
+  it('atalho "Melhor avaliação": abre na aba Lojas ordenada por nota', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ tab: 'stores', sort: 'rating' });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.store-s1');
+    expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ sort: 'rating', limit: 20 }), expect.anything());
+    expect(screen.getByText('Ordenar: Melhor avaliação')).toBeOnTheScreen();
   });
 });
