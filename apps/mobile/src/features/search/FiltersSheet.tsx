@@ -9,7 +9,7 @@ import { Text } from '../../components/Text';
 import { t, type MessageKey } from '../../i18n';
 import { haptic } from '../../lib/haptics';
 import { theme } from '../../theme';
-import { centsToField, DISCOUNTS, DISTANCES_KM, NO_FILTERS, parseMoneyToCents, PRICE_PRESETS, priceRangeInvalid, RATINGS, type Filters } from './filters';
+import { centsToField, DISCOUNTS, DISTANCES_KM, NO_FILTERS, parseMoneyToCents, PRICE_PRESETS, priceRangeInvalid, RATINGS, toggleCategory, type Filters } from './filters';
 
 export interface FiltersSheetProps {
   visible: boolean;
@@ -55,7 +55,7 @@ export function FiltersSheet({ visible, filters, categories, showRating = true, 
   };
 
   const clearAll = () => {
-    setDraft({ ...NO_FILTERS, categoryId: hideCategory ? filters.categoryId : null });
+    setDraft({ ...NO_FILTERS, categoryIds: hideCategory ? filters.categoryIds : [] });
     setMinText('');
     setMaxText('');
   };
@@ -74,16 +74,6 @@ export function FiltersSheet({ visible, filters, categories, showRating = true, 
       title={t('filters.title')}
       visible={visible}
     >
-      {!hideCategory && categories.length > 0 ? (
-        <Group title={t('filters.category')}>
-          <View style={styles.chips}>
-            {categories.map((c) => (
-              <Chip key={c.id} label={c.name} onPress={() => setDraft((d) => ({ ...d, categoryId: d.categoryId === c.id ? null : c.id }))} selected={draft.categoryId === c.id} testID={`filters.category-${c.id}`} />
-            ))}
-          </View>
-        </Group>
-      ) : null}
-
       <Group title={t('filters.price')}>
         <View style={styles.chips}>
           {PRICE_PRESETS.map((preset) => {
@@ -121,6 +111,16 @@ export function FiltersSheet({ visible, filters, categories, showRating = true, 
         </View>
       </Group>
 
+      {showRating || draft.minRating !== null ? (
+        <Group title={t('filters.rating')}>
+          <View style={styles.chips}>
+            {RATINGS.map((n) => (
+              <Chip key={n} label={t('filters.ratingN', { n })} onPress={() => setDraft((d) => ({ ...d, minRating: d.minRating === n ? null : n }))} selected={draft.minRating === n} testID={`filters.rating-${n}`} />
+            ))}
+          </View>
+        </Group>
+      ) : null}
+
       <Group title={t('filters.distance')}>
         <View style={styles.chips}>
           {DISTANCES_KM.map((km) => (
@@ -129,11 +129,11 @@ export function FiltersSheet({ visible, filters, categories, showRating = true, 
         </View>
       </Group>
 
-      {showRating || draft.minRating !== null ? (
-        <Group title={t('filters.rating')}>
+      {!hideCategory && categories.length > 0 ? (
+        <Group title={t('filters.category')}>
           <View style={styles.chips}>
-            {RATINGS.map((n) => (
-              <Chip key={n} label={t('filters.ratingN', { n })} onPress={() => setDraft((d) => ({ ...d, minRating: d.minRating === n ? null : n }))} selected={draft.minRating === n} testID={`filters.rating-${n}`} />
+            {categories.map((c) => (
+              <Chip key={c.id} label={c.name} onPress={() => setDraft((d) => ({ ...d, categoryIds: toggleCategory(d.categoryIds, c.id) }))} selected={draft.categoryIds.includes(c.id)} testID={`filters.category-${c.id}`} />
             ))}
           </View>
         </Group>

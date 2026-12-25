@@ -57,7 +57,7 @@ export default function ResultsScreen() {
   const heading = q ?? params.title ?? t('results.categoryTitle');
 
   const [tab, setTab] = useState<Tab>(params.tab === 'stores' ? 'stores' : 'products');
-  const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, categoryId: params.categoryId ?? null, promoOnly: params.promo === '1' });
+  const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, categoryIds: params.categoryId ? [params.categoryId] : [], promoOnly: params.promo === '1' });
   const [productSort, setProductSort] = useState<ProductSort>(() => sortFrom(PRODUCT_SORTS, params.sort) as ProductSort);
   const [storeSort, setStoreSort] = useState<StoreSort>(() => sortFrom(STORE_SORTS, params.sort) as StoreSort);
   const [sheet, setSheet] = useState<'filters' | 'sort' | null>(params.sheet === 'filters' ? 'filters' : null);
@@ -81,7 +81,7 @@ export default function ResultsScreen() {
   // Ordenar por nota só existe com loja avaliada (spec v1.2 §1.3); a ordem já escolhida continua na lista
   const sorts = (tab === 'products' ? PRODUCT_SORTS : STORE_SORTS).filter((s) => s !== 'rating' || hasRated || sortValue === 'rating');
 
-  const clearFilters = () => setFilters({ ...NO_FILTERS, categoryId: isCategory ? (params.categoryId ?? null) : null });
+  const clearFilters = () => setFilters({ ...NO_FILTERS, categoryIds: isCategory && params.categoryId ? [params.categoryId] : [] });
 
   const header = (
     <View style={styles.header}>

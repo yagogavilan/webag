@@ -1,12 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { getSearchStoresUrl } from '@webag/shared';
 import ResultsScreen from '../app/(customer)/results';
 import SearchScreen from '../app/(customer)/(tabs)/search';
 import { ApiError } from '../src/api/problem';
 import { sessionStore } from '../src/api/session';
 import { pushTerm, searchHistoryStore } from '../src/features/search/history';
 import {
-  activeChips, activeFilterCount, centsToField, NO_FILTERS, parseMoneyToCents, priceRangeInvalid, toProductParams, toStoreParams,
+  activeChips, activeFilterCount, centsToField, MAX_CATEGORIES, NO_FILTERS, parseMoneyToCents, priceRangeInvalid, toggleCategory, toProductParams, toStoreParams,
 } from '../src/features/search/filters';
 import { categories, productCard, seedAddress, storeCard, rating } from '../src/test/fixtures';
 import { renderScreen } from '../src/test/render';
@@ -64,12 +65,28 @@ describe('filtros (lógica)', () => {
   });
 
   it('conta filtros e gera chips removíveis', () => {
-    const f = { ...NO_FILTERS, categoryId: 'c', minRating: 4, acceptsExchange: true };
+    const f = { ...NO_FILTERS, categoryIds: ['c'], minRating: 4, acceptsExchange: true };
     expect(activeFilterCount(f)).toBe(3);
     expect(activeFilterCount(f, { withCategory: false })).toBe(2);
     const chips = activeChips(f, () => 'Calçados');
     expect(chips.map((c) => c.label)).toEqual(['Calçados', '4+ estrelas', 'Aceita troca']);
     expect(chips[1]?.remove(f).minRating).toBeNull();
+  });
+
+  it('várias categorias: um chip por categoria, `categoryIds` nas duas buscas e teto de 20', () => {
+    const f = { ...NO_FILTERS, categoryIds: ['a', 'b'] };
+    expect(activeFilterCount(f)).toBe(2);
+    const chips = activeChips(f, (id) => id.toUpperCase());
+    expect(chips.map((c) => [c.id, c.label])).toEqual([['category-a', 'A'], ['category-b', 'B']]);
+    expect(chips[0]?.remove(f).categoryIds).toEqual(['b']);
+    expect(toProductParams({ lat: 1, lng: 2 }, f, undefined, 'relevance')).toMatchObject({ categoryIds: ['a', 'b'] });
+    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'relevance')).toMatchObject({ categoryIds: ['a', 'b'] });
+    expect(toProductParams({ lat: 1, lng: 2 }, NO_FILTERS, undefined, 'relevance')).not.toHaveProperty('categoryIds');
+    const full = Array.from({ length: MAX_CATEGORIES }, (_, i) => `c${i}`);
+    expect(toggleCategory(full, 'x')).toEqual(full);
+    expect(toggleCategory(full, 'c0')).toHaveLength(MAX_CATEGORIES - 1);
+    // o cliente gerado manda a lista separada por vírgula (`explode: false`)
+    expect(getSearchStoresUrl({ lat: 1, lng: 2, categoryIds: ['a', 'b'] })).toContain('categoryIds=a%2Cb');
   });
 
   it('histórico: repetido (sem acento e caixa) só volta ao topo; máximo de 10', () => {
@@ -278,9 +295,27 @@ describe('Resultados e filtros (D7)', () => {
     expoRouter.useLocalSearchParams.mockReturnValue({ categoryId: 'cat-calcados', title: 'Calçados' });
     await renderScreen(<ResultsScreen />);
     await screen.findByTestId('results.product-p1');
-    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ categoryId: 'cat-calcados' });
-    expect(screen.queryByTestId('results.chip-category')).toBeNull();
+    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ categoryIds: ['cat-calcados'] });
+    expect(screen.queryByTestId('results.chip-category-cat-calcados')).toBeNull();
     expect(screen.getByText('Calçados')).toBeOnTheScreen();
+  });
+
+  it('WB-408: marca várias categorias, vai às duas abas com `categoryIds` e cada chip sai sozinho', async () => {
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await fireEvent.press(await screen.findByTestId('filters.category-cat-casa'));
+    await fireEvent.press(screen.getByTestId('filters.category-cat-calcados'));
+    expect(screen.getByTestId('filters.category-cat-casa').props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByTestId('filters.category-cat-calcados').props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-casa', 'cat-calcados'] }), expect.anything()));
+    expect(await screen.findByLabelText('Filtros, 2 ativos')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    await waitFor(() => expect(mockStores).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-casa', 'cat-calcados'] }), expect.anything()));
+    await fireEvent.press(screen.getByTestId('results.chip-category-cat-casa'));
+    await waitFor(() => expect(mockStores).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-calcados'] }), expect.anything()));
+    expect(screen.getByLabelText('Filtros, 1 ativos')).toBeOnTheScreen();
   });
 
   it('produto de loja fechada abre, com o selo "Fechada"', async () => {

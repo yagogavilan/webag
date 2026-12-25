@@ -225,6 +225,118 @@ describe('X2b. Acompanhar a troca', () => {
   });
 });
 
+/** Tudo o que a tela escreve ou fala (texto e rótulos de acessibilidade), para provar o que NÃO aparece. */
+const visibleText = (): string => {
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (node === null || node === undefined) return;
+    if (typeof node === 'string') {
+      out.push(node);
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const { props, children } = node as { props?: { accessibilityLabel?: unknown }; children?: unknown };
+    if (typeof props?.accessibilityLabel === 'string') out.push(props.accessibilityLabel);
+    walk(children);
+  };
+  walk(screen.toJSON());
+  return out.join(' | ');
+};
+
+/** Dinheiro pelo app: reembolso, PIX, cartão, taxa ou coleta paga. */
+const MONEY_WORDS = /reembols|PIX|cartão|estorn|taxa|Coleta em casa|R\$|você paga|falta pagar/i;
+
+const directOrder = () => {
+  const base = orderFixture();
+  return orderFixture({ status: 'delivered', settlement: 'direct', payment: { ...base.payment, method: 'on_delivery' } });
+};
+
+/** Troca com tudo o que a tela paga mostraria, para o caso de o pedido dizer outra coisa (ou nada). */
+const refundExchange = () => exchangeFixture({ status: 'completed', type: 'withdrawal', resolution: 'refund', refund: { amount: 8990, currency: 'BRL' }, difference: { amount: 1000, currency: 'BRL' } });
+
+describe('Troca no teste fechado (pedido sem pagamento no app)', () => {
+  it('pedir: sem coleta, taxa ou reembolso pelo app, inclusive ao desistir', async () => {
+    mockOrder.mockResolvedValue(directOrder());
+    mockOptions.mockResolvedValue(options({ options: [{ type: 'size_color', eligible: true, deadline: '2026-11-25T12:00:00Z' }, { type: 'defect', eligible: true }, { type: 'withdrawal', eligible: true, deadline: '2026-11-25T12:00:00Z' }] }));
+    mockPlace.mockResolvedValue(exchangeFixture({ type: 'withdrawal' }));
+    await renderScreen(<NewExchangeScreen />);
+    await fireEvent.press(await screen.findByTestId('exchange.reason-regret'));
+    expect(screen.queryByTestId('exchange.return-pickup')).toBeNull();
+    expect(screen.getByTestId('exchange.pay-today')).toHaveTextContent('Nada é cobrado pelo app.');
+    expect(screen.getByTestId('exchange.submit')).toHaveTextContent('Pedir devolução do valor');
+    expect(screen.getByTestId('exchange.policy-link')).toHaveTextContent('Ver a política de trocas');
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+    await fireEvent.press(screen.getByTestId('exchange.reason-defect'));
+    await fireEvent.press(screen.getByTestId('exchange.defect-prefer-refund'));
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+    await fireEvent.press(screen.getByTestId('exchange.reason-regret'));
+    await fireEvent.press(screen.getByTestId('exchange.submit'));
+    expect(await screen.findByText(/a loja|ela devolve o valor direto a você/)).toBeOnTheScreen();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('pedir: enquanto o pedido carrega não há formulário nem texto de dinheiro', async () => {
+    mockOrder.mockReturnValue(new Promise(() => undefined));
+    mockOptions.mockResolvedValue(options());
+    await renderScreen(<NewExchangeScreen />);
+    expect(await screen.findByTestId('exchange.skeleton')).toBeOnTheScreen();
+    await waitFor(() => expect(mockOptions).toHaveBeenCalled());
+    expect(screen.queryByTestId('exchange.pay-today')).toBeNull();
+    expect(screen.queryByTestId('exchange.submit')).toBeNull();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('pedir: se o pedido falha, mostra erro com "tentar de novo" e nenhum texto de dinheiro', async () => {
+    mockOrder.mockRejectedValue(new Error('boom'));
+    mockOptions.mockResolvedValue(options());
+    await renderScreen(<NewExchangeScreen />);
+    expect(await screen.findByTestId('exchange.error', {}, { timeout: 4000 })).toBeOnTheScreen();
+    expect(screen.queryByTestId('exchange.submit')).toBeNull();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+    mockOrder.mockResolvedValue(directOrder());
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByTestId('exchange.pay-today')).toHaveTextContent('Nada é cobrado pelo app.');
+  });
+
+  it('acompanhar: troca concluída com devolução não fala em reembolso nem em valor pelo app', async () => {
+    mockOrder.mockResolvedValue(directOrder());
+    mockFetchExchange.mockResolvedValue(refundExchange());
+    await renderScreen(<ExchangeDetail />);
+    expect(await screen.findByTestId('exchange.direct-refund')).toHaveTextContent('A loja devolve o valor direto a você.');
+    expect(screen.getByTestId('exchange.next-step')).toHaveTextContent(/a loja devolve direto a você/);
+    expect(screen.getByText('Devolução do valor')).toBeOnTheScreen();
+    expect(screen.getByText('Peça nova ou devolução')).toBeOnTheScreen();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('acompanhar: com o pedido carregando, a troca aparece sem nenhum texto de dinheiro', async () => {
+    mockOrder.mockReturnValue(new Promise(() => undefined));
+    mockFetchExchange.mockResolvedValue(refundExchange());
+    await renderScreen(<ExchangeDetail />);
+    expect(await screen.findByTestId('exchange.next-step')).toHaveTextContent(/Troca concluída\./);
+    expect(screen.queryByTestId('exchange.order-error')).toBeNull();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('acompanhar: se o pedido falha, avisa, não mostra cobrança e "tentar de novo" libera o que for pago', async () => {
+    mockOrder.mockRejectedValue(new Error('boom'));
+    mockFetchExchange.mockResolvedValue(exchangeFixture({ status: 'awaiting_fee', method: 'pickup_at_home', fee: { amount: 500, currency: 'BRL' }, totalDue: { amount: 500, currency: 'BRL' }, feeDueAt: '2026-11-22T17:30:00Z' }));
+    await renderScreen(<ExchangeDetail />);
+    expect(await screen.findByTestId('exchange.order-error', {}, { timeout: 4000 })).toBeOnTheScreen();
+    expect(screen.queryByTestId('exchange.fee-statement')).toBeNull();
+    expect(screen.queryByTestId('exchange.pay')).toBeNull();
+    expect(screen.queryByTestId('exchange.drop-at-store')).toBeNull();
+    expect(screen.getByTestId('exchange.next-step')).toHaveTextContent(/Troca aprovada\./);
+    expect(screen.getByTestId('exchange.next-step')).not.toHaveTextContent(/R\$|Pague/);
+    mockOrder.mockResolvedValue(orderFixture({ status: 'delivered' }));
+    await fireEvent.press(screen.getByTestId('exchange.order-retry'));
+    expect(await screen.findByTestId('exchange.fee-statement')).toHaveTextContent(/R\$ 5,00/);
+  });
+});
+
 describe('S6. Pedido confirmado', () => {
   it('mostra número, previsão e leva ao acompanhamento; avisos são opcionais', async () => {
     await renderScreen(<ConfirmedScreen />);
