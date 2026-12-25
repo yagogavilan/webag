@@ -143,6 +143,17 @@ describe('Novidades da loja: ligar e desligar (WB-413)', () => {
     await waitFor(() => expect(mockPut).toHaveBeenCalledWith('s1', '1'));
   });
 
+  it('"Desfazer" envia a versão do texto já lida, não a que estiver no servidor depois', async () => {
+    mockState.mockResolvedValueOnce(state(true)).mockResolvedValue({ ...state(false), consentVersion: '2' });
+    await openStore();
+    await waitFor(() => expect(sw().props.value).toBe(true));
+    await toggle(false);
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('s1'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => expect(mockPut).toHaveBeenCalledWith('s1', '1'));
+    expect(mockPut).not.toHaveBeenCalledWith('s1', '2');
+  });
+
   it('visitante entra, volta e CONFIRMA: a chave não liga sozinha (C6)', async () => {
     await openStore(false);
     await toggle(true);

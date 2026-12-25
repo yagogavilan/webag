@@ -312,6 +312,34 @@ describe('Troca no teste fechado (pedido sem pagamento no app)', () => {
     expect(visibleText()).not.toMatch(MONEY_WORDS);
   });
 
+  it('acompanhar: o `settlement` da troca basta, mesmo com o pedido carregando (DEC-165)', async () => {
+    mockOrder.mockReturnValue(new Promise(() => undefined));
+    mockFetchExchange.mockResolvedValue({ ...refundExchange(), settlement: 'direct' });
+    await renderScreen(<ExchangeDetail />);
+    expect(await screen.findByTestId('exchange.direct-refund')).toHaveTextContent('A loja devolve o valor direto a você.');
+    expect(screen.getByTestId('exchange.next-step')).toHaveTextContent(/a loja devolve direto a você/);
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('acompanhar: o `settlement` da troca vale mais que o pedido', async () => {
+    mockOrder.mockResolvedValue(orderFixture({ status: 'delivered' }));
+    mockFetchExchange.mockResolvedValue({ ...refundExchange(), settlement: 'direct' });
+    await renderScreen(<ExchangeDetail />);
+    expect(await screen.findByTestId('exchange.direct-refund')).toBeOnTheScreen();
+    await waitFor(() => expect(mockOrder).toHaveBeenCalled());
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
+  it('pedir: o `settlement` das opções vale mais que o pedido', async () => {
+    mockOrder.mockResolvedValue(orderFixture({ status: 'delivered' }));
+    mockOptions.mockResolvedValue({ ...options(), settlement: 'direct' });
+    await renderScreen(<NewExchangeScreen />);
+    await fireEvent.press(await screen.findByTestId('exchange.reason-size'));
+    expect(screen.getByTestId('exchange.pay-today')).toHaveTextContent('Nada é cobrado pelo app.');
+    expect(screen.queryByTestId('exchange.return-pickup')).toBeNull();
+    expect(visibleText()).not.toMatch(MONEY_WORDS);
+  });
+
   it('acompanhar: com o pedido carregando, a troca aparece sem nenhum texto de dinheiro', async () => {
     mockOrder.mockReturnValue(new Promise(() => undefined));
     mockFetchExchange.mockResolvedValue(refundExchange());

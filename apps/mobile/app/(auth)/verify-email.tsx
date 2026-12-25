@@ -57,6 +57,7 @@ export default function VerifyEmailScreen() {
   return (
     <Screen header={<Header title={t('otp.verifyTitle')} />}>
       <OtpEntry
+        changeEmailLabel={t('email.correct')}
         key={cycle}
         onChangeEmail={() => setView('correct')}
         onDone={finish}
@@ -103,6 +104,12 @@ function CorrectEmail({ onBack, onDone }: { onBack: () => void; onDone: (email: 
         }
         if (error.code === 'EMAIL_ALREADY_REGISTERED') {
           setError('newEmail', { message: t('signup.emailTaken') });
+          setFocus('newEmail');
+          return;
+        }
+        // SEC-245: no teste fechado o novo endereço também precisa estar na lista de convidados
+        if (error.code === 'NOT_INVITED') {
+          setError('newEmail', { message: t('signup.notInvited') });
           setFocus('newEmail');
           return;
         }

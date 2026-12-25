@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { fetchMe } from '../../api/me-api';
-import { useSession } from '../../api/session';
+import { sessionStore, useSession } from '../../api/session';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Header } from '../../components/Header';
@@ -102,9 +102,20 @@ export function DirectCheckout({ cart, view, mode, onModeChange, address }: Dire
         toast.show(t('checkout.modeChanged'));
         cart.refetch();
         return;
+      case 'email-unverified':
+        // o servidor manda: a sessão do aparelho estava atrasada (ex.: e-mail corrigido em outro lugar)
+        void sessionStore.updateUser({ emailVerified: false });
+        setFailure(f);
+        return;
       default:
         setFailure(f);
     }
+  };
+
+  const verifyEmail = () => {
+    // limpa a recusa: ao voltar com o e-mail confirmado, o botão já é "Fazer pedido"
+    setFailure(null);
+    router.push('/verify-email');
   };
 
   const onSubmit = async () => {
@@ -114,7 +125,7 @@ export function DirectCheckout({ cart, view, mode, onModeChange, address }: Dire
     }
     if (gate.kind === 'back') return router.replace('/cart');
     if (gate.kind === 'closed') return;
-    if (needsEmail) return router.push('/verify-email');
+    if (needsEmail) return verifyEmail();
     if (!online) {
       toast.show(t('checkout.offlineOrder'));
       return;
@@ -179,7 +190,7 @@ export function DirectCheckout({ cart, view, mode, onModeChange, address }: Dire
           onOrder={(id) => router.push((id ? { pathname: '/order/[id]', params: { id } } : '/orders') as never)}
           onRetry={() => void onSubmit()}
           onSupport={() => void support()}
-          onVerify={() => router.push('/verify-email')}
+          onVerify={verifyEmail}
         />
       ) : null}
       <Text style={styles.center} testID="checkout.test-footer" variant="captionStrong">

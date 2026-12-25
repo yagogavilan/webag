@@ -121,6 +121,24 @@ describe('Loja (D8)', () => {
     expect(screen.getByText('Arrependimento: você pode desistir em até 7 dias depois de receber.')).toBeOnTheScreen();
   });
 
+  it('modo do teste (`paymentInApp: false`): sem taxa, sem "Coleta em casa" e sem reembolso pelo app (spec §6.6)', async () => {
+    mockStore.mockResolvedValue(browseStore({ paymentInApp: false }));
+    await renderScreen(<StoreScreen />);
+    await fireEvent.press(await screen.findByTestId('store.exchange-policy'));
+    expect(await screen.findByText('Essa loja aceita, em até 7 dias depois de receber. Leve o produto à loja.')).toBeOnTheScreen();
+    expect(screen.getByText('Arrependimento: você pode desistir em até 7 dias depois de receber. Leve o produto à loja: ela devolve o valor direto a você.')).toBeOnTheScreen();
+    expect(screen.getByText('Defeito: troca ou devolução do valor pela loja, direto a você.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Coleta em casa|custo de coleta|reembolso/i)).toBeNull();
+  });
+
+  it('modo do teste, loja sem troca voluntária: só o piso legal', async () => {
+    mockStore.mockResolvedValue(browseStore({ paymentInApp: false, exchangePolicy: { voluntaryDays: 0, collectionFeeCents: 500, version: 1 } }));
+    await renderScreen(<StoreScreen />);
+    await fireEvent.press(await screen.findByTestId('store.exchange-policy'));
+    expect(await screen.findByText('Essa loja não faz troca por tamanho ou cor.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Coleta em casa|reembolso/i)).toBeNull();
+  });
+
   it('sobre a loja traz o fornecedor com documento mascarado e o aviso de quem vende', async () => {
     await renderScreen(<StoreScreen />);
     await fireEvent.press(await screen.findByTestId('store.about'));

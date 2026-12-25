@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import type { StoreFollowState } from '@webag/shared';
 import { useState } from 'react';
 import { ApiError } from '../../api/problem';
 import { useToast } from '../../components/Toast';
@@ -7,7 +8,7 @@ import { haptic } from '../../lib/haptics';
 import { useOnline } from '../../lib/useOnline';
 import { enablePush, getPushStatus, syncPushRegistration, type PushStatus } from '../notifications/push';
 import { fetchFollowState } from '../../api/notices-api';
-import { followStateKey, useSetFollow } from './hooks';
+import { followReadKey, followStateKey, useSetFollow } from './hooks';
 
 /**
  * Ligar e desligar as novidades de UMA loja (loja, Favoritos e "Lojas que eu sigo"): conexão, consentimento, permissão do aparelho
@@ -43,6 +44,7 @@ export function useFollowToggle(store: { id: string; name: string }, onPushStatu
     try {
       const accepted = version ?? (await client.fetchQuery({ queryKey: followStateKey(store.id), queryFn: () => fetchFollowState(store.id) })).consentVersion;
       await mutation.mutateAsync({ storeId: store.id, version: accepted });
+      client.setQueryData(followReadKey(store.id), accepted);
     } catch (error) {
       void haptic('error');
       if (error instanceof ApiError && error.code === 'CONSENT_OUTDATED') {
@@ -55,12 +57,26 @@ export function useFollowToggle(store: { id: string; name: string }, onPushStatu
     await afterOn();
   };
 
+  /**
+   * Versão do texto que o cliente já leu: a que ele aceitou nesta sessão ou a que a tela da loja carregou. Sem nenhuma das duas
+   * (lista "Lojas que eu sigo" com o app recém-aberto), fixa a vigente na hora de desligar, nunca a da hora do "Desfazer".
+   */
+  const readVersion = (): Promise<string | undefined> => {
+    const known = client.getQueryData<string>(followReadKey(store.id)) ?? client.getQueryData<StoreFollowState>(followStateKey(store.id))?.consentVersion;
+    if (known) return Promise.resolve(known);
+    return client.fetchQuery({ queryKey: followStateKey(store.id), queryFn: () => fetchFollowState(store.id) }).then(
+      (s) => s.consentVersion,
+      () => undefined,
+    );
+  };
+
   const turnOff = async (opts: { undo?: boolean; onUndo?: () => void } = { undo: true }) => {
     if (mutation.isPending) return false;
     if (!online) {
       toast.show(t('notices.offlineOff'));
       return false;
     }
+    const read = opts.undo === false ? null : readVersion();
     try {
       await mutation.mutateAsync({ storeId: store.id, version: null });
     } catch {
@@ -71,13 +87,14 @@ export function useFollowToggle(store: { id: string; name: string }, onPushStatu
     void haptic('selection');
     toast.show(
       t('notices.turnedOff', { name: store.name }),
-      opts.undo === false
+      read === null
         ? undefined
         : {
             label: t('favorites.undo'),
             onPress: () => {
               opts.onUndo?.();
-              void turnOn();
+              // sem versão lida não há aceite a repetir: o cliente liga pela loja, lendo o texto
+              void read.then((version) => (version ? turnOn(version) : toast.show(t('notices.onError'))));
             },
           },
     );

@@ -104,7 +104,8 @@ describe('Criar conta (E1)', () => {
     await renderScreen(<SignupScreen />);
     await fillValid();
     await fireEvent.press(screen.getByTestId('auth.signup-submit'));
-    expect(await screen.findByText(/O teste é fechado\./)).toBeOnTheScreen();
+    expect(await screen.findByText('O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.')).toBeOnTheScreen();
+    expect(screen.queryByText(/ou o celular/)).toBeNull();
     expect(screen.getByTestId('auth.signup-email-input').props.value).toBe('maria@gmail.com');
   });
 

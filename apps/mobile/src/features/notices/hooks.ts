@@ -6,6 +6,8 @@ import { useSession } from '../../api/session';
 export const FOLLOWED_IDS_KEY = ['follows', 'ids'] as const;
 export const FOLLOWS_LIST_KEY = ['follows', 'list'] as const;
 export const followStateKey = (storeId: string) => ['follows', 'state', storeId] as const;
+/** Versão do texto de consentimento que o cliente aceitou nesta sessão (usada pelo "Desfazer"). */
+export const followReadKey = (storeId: string) => ['follows', 'read', storeId] as const;
 
 export function useFollowState(storeId: string) {
   const authed = useSession().status === 'authenticated';

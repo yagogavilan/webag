@@ -15,13 +15,13 @@ import { EmptyState, ErrorState } from '../../../src/components/StateViews';
 import { Text } from '../../../src/components/Text';
 import { useToast } from '../../../src/components/Toast';
 import { useOrder } from '../../../src/features/checkout/hooks';
-import { isDirectOrder } from '../../../src/features/orders/model';
 import { useExchangeOptions } from '../../../src/features/exchanges/hooks';
 import {
   REASON_ORDER,
   buildExchangeRequest,
   firstMissing,
   formatDay,
+  moneyMode,
   reasonState,
   type ExchangeDraft,
   type ReasonId,
@@ -86,7 +86,7 @@ export default function NewExchangeScreen() {
       </Screen>
     );
   }
-  // Sem o pedido não dá para saber se houve pagamento no app: não se mostra o formulário (nem textos de dinheiro) pela metade
+  // Sem o pedido faltam número, loja e endereço: não se mostra o formulário pela metade
   const orderData = order.data;
   if (options.isError || !options.data || !item || !orderData) {
     const retry = () => {
@@ -107,6 +107,8 @@ export default function NewExchangeScreen() {
     );
   }
 
+  // Pedido sem pagamento no app: sem coleta paga, sem estorno; só "Levar à loja" (WB-403 C3)
+  const direct = moneyMode(options.data.settlement, orderData) === 'direct';
   const states = Object.fromEntries(REASON_ORDER.map((r) => [r, reasonState(item, r)])) as Record<ReasonId, ReturnType<typeof reasonState>>;
   const anyEligible = items.some(eligibleOf);
   if (!anyEligible) {
@@ -130,7 +132,7 @@ export default function NewExchangeScreen() {
         <View accessibilityLiveRegion="polite" style={styles.success}>
           <CheckCircle color={theme.color.feedback.success.base} size={theme.size.iconEmpty} weight="fill" />
           <Text style={styles.center} variant="title1">{t('exchange.successTitle')}</Text>
-          <Text color="secondary" style={styles.center}>{done.regret ? t(isDirectOrder(orderData) ? 'direct.exchangeSuccessRegret' : 'exchange.successRegret', { number: done.number }) : t('exchange.successText', { number: done.number, when: done.when })}</Text>
+          <Text color="secondary" style={styles.center}>{done.regret ? t(direct ? 'direct.exchangeSuccessRegret' : 'exchange.successRegret', { number: done.number }) : t('exchange.successText', { number: done.number, when: done.when })}</Text>
           <Button label={t('exchange.successTrack')} onPress={() => router.replace({ pathname: '/exchange/[id]', params: { id: done.id } } as never)} size="lg" testID="exchange.success-track" />
           <Button label={t('exchange.successOrders')} onPress={() => router.replace('/orders' as never)} variant="text" />
         </View>
@@ -140,8 +142,6 @@ export default function NewExchangeScreen() {
 
   const variants = (item.variants ?? []).filter((v) => !v.current);
   const swapAvailable = variants.some((v) => v.available);
-  // Pedido sem pagamento no app: sem coleta paga, sem estorno; só "Levar à loja" (WB-403 C3)
-  const direct = isDirectOrder(orderData);
   const needsSwap = reason === 'size' || reason === 'color';
   const state = reason ? states[reason] : null;
   const feeCents = state?.pickupFeeCents ?? 0;

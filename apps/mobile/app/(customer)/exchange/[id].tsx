@@ -18,9 +18,9 @@ import { Text } from '../../../src/components/Text';
 import { useToast } from '../../../src/components/Toast';
 import { useOrder } from '../../../src/features/checkout/hooks';
 import { exchangeKey, useCancelExchange, useContestRefusal, useExchange, useExchangePayment, useSwitchToStore } from '../../../src/features/exchanges/hooks';
-import { exchangeSteps, formatDay, formatDayMonth, isExchangeFailed, isExchangeOpen, nextStepText, type MoneyMode } from '../../../src/features/exchanges/model';
+import { exchangeSteps, formatDay, formatDayMonth, isExchangeFailed, isExchangeOpen, moneyMode, nextStepText } from '../../../src/features/exchanges/model';
 import { openWhatsapp } from '../../../src/features/orders/links';
-import { formatDateTime, isDirectOrder } from '../../../src/features/orders/model';
+import { formatDateTime } from '../../../src/features/orders/model';
 import { useInvalidateOnEvent } from '../../../src/features/realtime/useRealtime';
 import { t } from '../../../src/i18n';
 import { formatMoney } from '../../../src/lib/format';
@@ -43,7 +43,7 @@ export default function ExchangeScreen() {
   const query = useExchange(exchangeId, { connected });
   const x = query.data;
   const order = useOrder(x?.orderId ?? '', { poll: false });
-  const mode: MoneyMode = order.data ? (isDirectOrder(order.data) ? 'direct' : 'in_app') : 'unknown';
+  const mode = moneyMode(x?.settlement, order.data);
   const paid = mode === 'in_app';
   const cancel = useCancelExchange(exchangeId);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -175,7 +175,7 @@ export default function ExchangeScreen() {
         </Text>
       </View>
 
-      {/* o pedido falhou (ou está sem rede): a troca aparece, mas nada de valor até saber como foi pago */}
+      {/* o pedido falhou (ou está sem rede): a troca aparece; sem WhatsApp e endereço da loja até recarregar */}
       {!order.data && (order.isError || order.isPaused) ? (
         <View style={styles.actions} testID="exchange.order-error">
           <Banner text={t('exchange.orderError')} tone="warning" />

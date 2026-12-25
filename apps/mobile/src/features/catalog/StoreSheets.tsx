@@ -18,22 +18,26 @@ interface SheetProps {
  */
 export function ExchangePolicySheet({ store, visible, onClose }: SheetProps) {
   const { voluntaryDays, collectionFeeCents } = store.exchangePolicy;
+  // DEC-165: só o `false` explícito do servidor esconde a taxa de coleta e o reembolso pelo app
+  const direct = store.paymentInApp === false;
+  const voluntary =
+    voluntaryDays <= 0
+      ? t('store.exchangeNo')
+      : direct
+        ? t('direct.policyExchangeYes', { days: voluntaryDays })
+        : collectionFeeCents > 0
+          ? t('store.exchangeYesText', { days: voluntaryDays, fee: formatMoney(collectionFeeCents) })
+          : t('store.exchangeYesFree', { days: voluntaryDays });
   return (
     <BottomSheet onClose={onClose} testID="store.exchange-sheet" title={t('store.exchangePolicy')} visible={visible}>
       <View style={{ gap: theme.space[1] }}>
         <Text variant="bodyStrong">{t('store.exchangeYes')}</Text>
-        <Text color="secondary">
-          {voluntaryDays > 0
-            ? collectionFeeCents > 0
-              ? t('store.exchangeYesText', { days: voluntaryDays, fee: formatMoney(collectionFeeCents) })
-              : t('store.exchangeYesFree', { days: voluntaryDays })
-            : t('store.exchangeNo')}
-        </Text>
+        <Text color="secondary">{voluntary}</Text>
       </View>
       <View style={{ gap: theme.space[1] }}>
         <Text variant="bodyStrong">{t('store.rightsTitle')}</Text>
-        <Text color="secondary">{t('store.rightsRegret')}</Text>
-        <Text color="secondary">{t('store.rightsDefect')}</Text>
+        <Text color="secondary">{t(direct ? 'direct.policyRegret' : 'store.rightsRegret')}</Text>
+        <Text color="secondary">{t(direct ? 'direct.policyDefect' : 'store.rightsDefect')}</Text>
       </View>
     </BottomSheet>
   );

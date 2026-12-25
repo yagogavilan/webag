@@ -1,13 +1,17 @@
 import type { CreateExchangeRequest, Exchange, ExchangeOptions, ExchangeStatus, ExchangeType } from '@webag/shared';
 import { t, type MessageKey } from '../../i18n';
-import { formatDateTime } from '../orders/model';
+import { formatDateTime, isDirectOrder } from '../orders/model';
 
 export type ReasonId = 'size' | 'color' | 'defect' | 'regret';
-/**
- * Como o pedido da troca foi pago. A troca não traz `settlement` no contrato: vem do pedido. `unknown` = pedido ainda
- * carregando ou com falha; nesse caso nenhum texto de dinheiro aparece (TL R6).
- */
+/** Como o pedido da troca foi pago. `unknown` = ainda não se sabe; nesse caso nenhum texto de dinheiro aparece (TL R6). */
 export type MoneyMode = 'in_app' | 'direct' | 'unknown';
+
+/** O `settlement` da própria troca manda (DEC-165); o pedido só cobre resposta sem o campo (API anterior à 0.10.0). */
+export function moneyMode(settlement: Exchange['settlement'], order: Parameters<typeof isDirectOrder>[0] | undefined): MoneyMode {
+  if (settlement) return settlement === 'direct' ? 'direct' : 'in_app';
+  if (!order) return 'unknown';
+  return isDirectOrder(order) ? 'direct' : 'in_app';
+}
 export type ExchangeItemOptions = NonNullable<ExchangeOptions['items'][number]>;
 
 export const REASON_ORDER: readonly ReasonId[] = ['size', 'color', 'defect', 'regret'];

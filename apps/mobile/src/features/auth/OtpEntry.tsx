@@ -30,6 +30,8 @@ export interface OtpEntryProps {
   /** Pede outro código. Sem esta função não há reenvio (ex.: o chamador trata). */
   onResend?: () => Promise<void>;
   onChangeEmail?: () => void;
+  /** Rótulo do link acima; padrão "Trocar e-mail". */
+  changeEmailLabel?: string;
   /** Mostra "Enviando o código…" até o chamador confirmar o envio. */
   sending?: boolean;
   /** Falha vinda do chamador (ex.: código venceu no passo final do reset). */
@@ -37,7 +39,7 @@ export interface OtpEntryProps {
 }
 
 /** Tela de código por e-mail (E4), compartilhada por cadastro, reset e step-up. Verifica sozinha no 6º dígito. */
-export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmail, sending, externalMessage }: OtpEntryProps) {
+export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmail, changeEmailLabel, sending, externalMessage }: OtpEntryProps) {
   const toast = useToast();
   const online = useOnline();
   const { remaining, restart } = useCountdown(RESEND_SECONDS);
@@ -173,7 +175,7 @@ export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmai
         )
       ) : null}
       <Button label={t('otp.openMail')} onPress={() => void openMailApp()} testID="auth.otp-open-mail" variant="secondary" />
-      {onChangeEmail ? <Button label={t('otp.changeEmail')} onPress={onChangeEmail} testID="auth.otp-change-email" variant="text" /> : null}
+      {onChangeEmail ? <Button label={changeEmailLabel ?? t('otp.changeEmail')} onPress={onChangeEmail} testID="auth.otp-change-email" variant="text" /> : null}
     </View>
   );
 }

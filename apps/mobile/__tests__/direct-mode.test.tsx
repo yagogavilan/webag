@@ -160,7 +160,11 @@ describe('Revisar pedido no modo do teste (WB-400)', () => {
 
     mockPlace.mockRejectedValueOnce(problem(429, 'DAILY_ORDER_LIMIT', 'Você chegou ao limite de pedidos de hoje neste período de teste.'));
     await fireEvent.press(screen.getByTestId('checkout.submit'));
-    expect(await screen.findByText('Você chegou ao limite de pedidos de hoje neste período de teste.')).toBeOnTheScreen();
+    // o texto é o da spec §6.2, mesmo que o `detail` do servidor ainda fale em "hoje"; sem "Tentar de novo"
+    expect(await screen.findByText('Você chegou ao limite de pedidos em 24 horas neste teste. Sua sacola continua salva: tente de novo mais tarde.')).toBeOnTheScreen();
+    expect(screen.queryByText(/amanhã|de hoje/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Voltar à sacola' })).toBeOnTheScreen();
 
     mockPlace.mockRejectedValueOnce(problem(422, 'DIRECT_ORDER_LIMIT', 'No período de teste o pedido vai até R$ 1.000,00.'));
     await fireEvent.press(screen.getByTestId('checkout.submit'));
@@ -185,6 +189,26 @@ describe('Revisar pedido no modo do teste (WB-400)', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Confirmar e-mail para pedir' }));
     expect(router.push).toHaveBeenCalledWith('/verify-email');
     expect(mockPlace).not.toHaveBeenCalled();
+  });
+
+  it('422 EMAIL_UNVERIFIED no pedido: avisa, leva à confirmação e, confirmado, volta a oferecer "Fazer pedido"', async () => {
+    mockPlace.mockRejectedValueOnce(problem(422, 'EMAIL_UNVERIFIED'));
+    await place();
+    expect(await screen.findByText('Falta confirmar seu e-mail para fazer o pedido. Sua sacola continua salva.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Confirmar e-mail para pedir' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Confirmar e-mail' }));
+    expect(router.push).toHaveBeenCalledWith('/verify-email');
+    await act(async () => void (await sessionStore.updateUser({ emailVerified: true })));
+    expect(screen.queryByTestId('checkout.email-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fazer pedido' })).toBeOnTheScreen();
+  });
+
+  it('NOT_INVITED no pedido: texto do convite por e-mail e caminho para o suporte', async () => {
+    mockPlace.mockRejectedValueOnce(problem(403, 'NOT_INVITED'));
+    await place();
+    expect(await screen.findByText('O teste é fechado e o e-mail desta conta não está na lista de convidados. Fale com o suporte.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Falar com o suporte' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/help'));
   });
 
   it('o admin ligou o pagamento com a tela aberta: relê a sacola e passa ao fluxo com PIX e cartão', async () => {
