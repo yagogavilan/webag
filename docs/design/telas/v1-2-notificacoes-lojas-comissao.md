@@ -128,11 +128,11 @@ Padrão **10%**, sobre os produtos. Selo fixo **"Simulada, não cobrada"** (íco
 | Produtos (lojista) | "Resultado simulado" no lugar de "Você recebe" |
 | Financeiro do lojista | §4.1 |
 | Admin, `#/admin/financeiro` (Super admin, Financeiro) | Dois quadros separados, nunca somados: "Comissão no período" (simulada) e "Comissão real (cobrada)" R$ 0,00. Tabela por loja, "Ver pedidos", "Exportar CSV" (cada linha diz simulada ou real) |
-| Admin, Relatórios | "Teste (sem pagamento)" e "Vendas reais" lado a lado, mesmo filtro, sem total somado |
+| Admin, Relatórios | "Teste (sem pagamento)" e "Vendas reais" lado a lado, mesmo filtro, sem total somado. CSV de faturamento: §4.2 |
 
 ### 4.1 Financeiro do lojista (só o dono)
 
-*Atualizado em 2026-12-25 — DEC-161, DEC-163, DEC-165*
+*Atualizado em 2026-12-25 — DEC-161, DEC-163, DEC-165, DEC-168 (BUG-054, BUG-055)*
 
 No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nada é cobrado." Abas "Resumo" e "Extrato" (sem "Recebimentos"). Sem "A receber", "Pago", "Você recebe" ou Mercado Pago no quadro do teste.
 
@@ -147,7 +147,18 @@ No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nad
 
 **Quadro "Vendas do teste":** selo "Simulada, não cobrada" · destaque "Resultado simulado" + "n pedidos entregues" · linhas "Vendas (produtos)", "Entrega da loja", "Devolvido pela loja" (só se houve), "Comissão Webag (simulada)", "Resultado simulado". Só pedidos entregues. Zerado: "Sem comissão no período: R$ 0,00. Ela aparece quando um pedido é entregue."
 
-**Extrato:** seletor "Vendas do teste" | "Vendas reais" (abre no teste se a loja está no teste), uma lista por vez. Linha do teste: número · resultado · "data · Vendas R$ X · Entrega R$ Y · Devolvido R$ Z · Comissão R$ W (simulada)" · selo "Simulado". Desistência total: resultado R$ 0,00, comissão R$ 0,00. Pedido recusado ou cancelado pode aparecer na lista com comissão e resultado R$ 0,00 e não entra no resumo.
+**Extrato:** seletor "Vendas do teste" | "Vendas reais" (abre no teste se a loja está no teste), uma lista por vez. Linha do teste: número · resultado · "data · Vendas R$ X · Entrega R$ Y · Devolvido R$ Z · Comissão R$ W (simulada)" · selo da situação. Desistência total (pedido entregue): resultado R$ 0,00, comissão R$ 0,00.
+
+**Situação da linha do teste (modo direto).** Só pedido entregue tem valor (RN-T04). Nos demais, vendas, entrega, estornos (devolvido), comissão e líquido (resultado) saem R$ 0,00 na tela e no CSV; na tela, os quatro campos da linha aparecem, mesmo zerados.
+
+| Pedido | Selo na tela | Dica na linha (texto visível) | `situacao` no CSV |
+|---|---|---|---|
+| Entregue | "Simulado" | sem dica | `sem repasse (simulado)` |
+| Aberto (ainda não entregue) | "Ainda não conta" (ícone de relógio, neutro) | "Passa a contar quando o pedido for entregue." | `ainda não conta` |
+| Recusado ou cancelado (inclui sem resposta e cliente ausente) | "Não conta" (neutro) | "Pedido recusado ou cancelado." | `não conta` |
+
+A dica fica abaixo da linha, nunca só em tooltip, e é lida junto com o selo. Quando o pedido vira ENTREGUE, a mesma linha passa a mostrar os valores.
+
 **CSV ("Exportar CSV"):** um arquivo por tipo, `extrato-teste-<de>-a-<ate>.csv` ou `extrato-vendas-reais-<de>-a-<ate>.csv`. UTF-8 com BOM, separador `;`, valores em reais com vírgula decimal. *(DEC-167)*
 
 Colunas, nesta ordem (`finance/statement.csv`): `pedido`, `pago_em`, `status_pedido`, `vendas`, `comissao`, `taxa_provedor`, `estornos`, `liquido`, `situacao`, `comissao_tipo` (`simulada` ou `real`), `entrega`.
@@ -155,8 +166,22 @@ Colunas, nesta ordem (`finance/statement.csv`): `pedido`, `pago_em`, `status_ped
 | Linha | Regra |
 |---|---|
 | Simulada (teste) | `vendas + entrega - estornos - comissao = liquido`, linha a linha e na soma das linhas |
-| Simulada de pedido cancelado ou recusado | Aparece com os valores zerados (`vendas`, `entrega`, `comissao`, `liquido`); não altera as somas. Na tela, a mesma linha pode mostrar Vendas e Entrega do pedido, com resultado e comissão R$ 0,00 |
-| Real | `entrega` sai 0,00 (a taxa não fica com a loja); a fórmula acima é do teste |
+| Simulada de pedido não entregue (aberto, cancelado ou recusado) | `vendas`, `entrega`, `estornos`, `comissao` e `liquido` 0,00; `situacao` conforme a tabela acima; não altera as somas |
+| Real | `entrega` sai 0,00 (a taxa não fica com a loja); a fórmula acima é do teste; `situacao` como hoje |
+
+`pago_em` mantém o nome; no modo direto é a data em que o pedido foi recebido, e a tela não a chama de pagamento.
+
+**Coerência (mesmo período, por data de recebimento; só "Vendas do teste").** A soma das linhas, na tela (todas as páginas) e no CSV, é igual ao quadro do Resumo:
+
+| Coluna do CSV | Linha do Resumo |
+|---|---|
+| `vendas` | "Vendas (produtos)" |
+| `entrega` | "Entrega da loja" |
+| `estornos` | "Devolvido pela loja" |
+| `comissao` | "Comissão Webag (simulada)" |
+| `liquido` | "Resultado simulado" |
+
+Exemplo de aceite (WB-417 C5): 2 entregues e 2 recebidos, R$ 50,00 cada, sem entrega nem devolução: comissão R$ 10,00 e resultado R$ 90,00 no resumo, no extrato e no CSV. Período só com pedidos abertos: resumo zerado e linhas "Ainda não conta".
 
 | Estado | Texto |
 |---|---|
@@ -165,6 +190,23 @@ Colunas, nesta ordem (`finance/statement.csv`): `pedido`, `pago_em`, `status_ped
 | Erro / sem conexão | Estado de erro padrão + "Tentar de novo"; exportar sem conexão: "Conecte-se para exportar." |
 | Exportação | "Preparando…" · "Extrato exportado." · "Não foi possível exportar. Tente de novo." |
 | Funcionário | Sem acesso |
+
+### 4.2 Admin: CSV de faturamento (`reports/finance/revenue.csv`)
+
+*Atualizado em 2026-12-25 — DEC-168 (BUG-054, BUG-055)*
+
+Teste e real nunca no mesmo arquivo nem somados. Colunas atuais na mesma ordem, mais `situacao` no fim.
+
+| Linha `simulada` | `bruto`, `taxa_entrega`, `estornos`, `comissao`, `liquido_lojista` | `total_pago` | `situacao` |
+|---|---|---|---|
+| Entregue | valores do pedido | 0,00 (nada foi pago no app) | `sem repasse (simulado)` |
+| Aberto | 0,00 | 0,00 | `ainda não conta` |
+| Recusado ou cancelado | 0,00 | 0,00 | `não conta` |
+
+- Pedido nunca pago (todo pedido do modo direto, inclusive entregue) tem `total_pago` 0,00.
+- Demais colunas de dinheiro das linhas simuladas: 0,00. Vale `bruto + taxa_entrega - estornos - comissao = liquido_lojista`.
+- Linha `real`: valores como hoje, `situacao` vazia.
+- Para o mesmo período, a soma de `comissao` das linhas simuladas é igual à comissão simulada do financeiro do admin. Para uma loja, `bruto`, `taxa_entrega`, `estornos`, `comissao` e `liquido_lojista` somam o mesmo que `vendas`, `entrega`, `estornos`, `comissao` e `liquido` do extrato do lojista.
 
 ## 5. Admin: Clientes bloqueados (WB-404 C5)
 
