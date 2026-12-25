@@ -67,6 +67,9 @@ export const ADMIN_PERMISSIONS = {
   /** AJ3 / WB-034: conteúdo da ajuda (perguntas e contatos); operação e super admin editam, os demais leem. */
   'help:read': [SUPER, OPS, FIN, SUP],
   'help:write': [SUPER, OPS],
+  /** v1.2 (WB-419, DEC-149): "Notificações das lojas". Super admin e operação veem; só o super admin liga, desliga e altera limites. */
+  'store-notices:read': [SUPER, OPS],
+  'store-notices:write': [SUPER],
   /** WB-197: campanhas de push de marketing (financeiro e suporte não veem). */
   'marketing:push': [SUPER, OPS],
   /** W.7 (WB-125): contagens de pendências do Início do admin; todo perfil lê, mas cada área só vem para quem tem a permissão dela (o resto vai nulo). */

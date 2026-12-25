@@ -3687,7 +3687,7 @@ export const CompleteResetPasswordResponse = zod.object({
 
 
 /**
- * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
+ * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `store_notice` (v1.2, imagem da novidade: JPG/PNG/WebP até 5 MB, só o dono, re-codificada sem EXIF). `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
  * @summary Pedir um upload (POST pré-assinado)
  */
 
@@ -3695,7 +3695,7 @@ export const CompleteResetPasswordResponse = zod.object({
 
 export const CreateUploadBody = zod.object({
   "storeId": zod.uuid().optional().describe('Obrigatório, exceto para `banner` (admin, sem loja; proíbe `storeId`) e `exchange_photo` (foto de troca do cliente, privada, até 5 MB, re-codificada sem EXIF; também proíbe `storeId`)'),
-  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo']),
+  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo', 'store_notice']),
   "contentType": zod.string(),
   "sizeBytes": zod.int().min(1)
 })
@@ -3720,7 +3720,7 @@ export const CompleteUploadParams = zod.object({
 
 export const CompleteUploadResponse = zod.object({
   "id": zod.uuid(),
-  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo']),
+  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo', 'store_notice']),
   "status": zod.enum(['pending', 'ready', 'rejected']),
   "contentType": zod.string().nullish(),
   "sizeBytes": zod.int().nullish(),
@@ -3742,7 +3742,7 @@ export const GetUploadParams = zod.object({
 
 export const GetUploadResponse = zod.object({
   "id": zod.uuid(),
-  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo']),
+  "purpose": zod.enum(['store_logo', 'store_cover', 'product_image', 'store_document', 'banner', 'exchange_photo', 'store_notice']),
   "status": zod.enum(['pending', 'ready', 'rejected']),
   "contentType": zod.string().nullish(),
   "sizeBytes": zod.int().nullish(),
@@ -7646,9 +7646,9 @@ export const ListBannersResponse = zod.object({
   "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL pública WebP')
 }),
   "destination": zod.object({
-  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none']),
+  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).describe('v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega'),
   "id": zod.uuid().nullable(),
-  "code": zod.string().nullable().describe('Código do cupom')
+  "code": zod.string().nullable().describe('Código do cupom ou da lista automática')
 }),
   "position": zod.int()
 })),
@@ -7668,9 +7668,9 @@ export const ListAdminBannersResponse = zod.object({
   "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL pública WebP')
 }),
   "destination": zod.object({
-  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none']),
+  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).describe('v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega'),
   "id": zod.uuid().nullable(),
-  "code": zod.string().nullable().describe('Código do cupom')
+  "code": zod.string().nullable().describe('Código do cupom ou da lista automática')
 }),
   "position": zod.int()
 }).and(zod.object({
@@ -7704,7 +7704,7 @@ export const CreateBannerBody = zod.object({
   "title": zod.string().min(1).max(createBannerBodyTitleMax),
   "imageAssetId": zod.uuid(),
   "cityId": zod.uuid().nullish(),
-  "destinationType": zod.enum(['store', 'category', 'product', 'coupon', 'none']),
+  "destinationType": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']),
   "destinationId": zod.uuid().nullish(),
   "destinationCode": zod.string().min(1).max(createBannerBodyDestinationCodeMax).nullish(),
   "startsAt": zod.iso.datetime({"offset":true}),
@@ -7720,9 +7720,9 @@ export const CreateBannerResponse = zod.object({
   "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL pública WebP')
 }),
   "destination": zod.object({
-  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none']),
+  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).describe('v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega'),
   "id": zod.uuid().nullable(),
-  "code": zod.string().nullable().describe('Código do cupom')
+  "code": zod.string().nullable().describe('Código do cupom ou da lista automática')
 }),
   "position": zod.int()
 })
@@ -7749,7 +7749,7 @@ export const UpdateBannerBody = zod.object({
   "title": zod.string().min(1).max(updateBannerBodyTitleMax).optional(),
   "imageAssetId": zod.uuid().optional(),
   "cityId": zod.uuid().nullish(),
-  "destinationType": zod.enum(['store', 'category', 'product', 'coupon', 'none']).optional(),
+  "destinationType": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).optional(),
   "destinationId": zod.uuid().nullish(),
   "destinationCode": zod.string().min(1).max(updateBannerBodyDestinationCodeMax).nullish(),
   "startsAt": zod.iso.datetime({"offset":true}).optional(),
@@ -7765,9 +7765,9 @@ export const UpdateBannerResponse = zod.object({
   "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL pública WebP')
 }),
   "destination": zod.object({
-  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none']),
+  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).describe('v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega'),
   "id": zod.uuid().nullable(),
-  "code": zod.string().nullable().describe('Código do cupom')
+  "code": zod.string().nullable().describe('Código do cupom ou da lista automática')
 }),
   "position": zod.int()
 })
@@ -15884,7 +15884,7 @@ export const reportContentBodyTextMax = 200;
 
 
 export const ReportContentBody = zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid(),
   "reason": zod.enum(['offensive', 'false', 'prohibited', 'scam', 'other']),
   "text": zod.string().max(reportContentBodyTextMax).optional()
@@ -15900,7 +15900,7 @@ export const ReportContentResponse = zod.object({
  */
 export const ListMyReportsResponse = zod.object({
   "data": zod.array(zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid()
 })),
   "nextCursor": zod.null()
@@ -15917,7 +15917,7 @@ export const listContentReportsQueryLimitMax = 100;
 
 
 export const ListContentReportsQueryParams = zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "status": zod.enum(['open', 'handled']).default(listContentReportsQueryStatusDefault),
   "limit": zod.int().min(1).max(listContentReportsQueryLimitMax).optional(),
   "cursor": zod.string().optional()
@@ -15925,7 +15925,7 @@ export const ListContentReportsQueryParams = zod.object({
 
 export const ListContentReportsResponse = zod.object({
   "data": zod.array(zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid(),
   "reports": zod.int(),
   "reasons": zod.array(zod.string()),
@@ -15943,12 +15943,12 @@ export const ListContentReportsResponse = zod.object({
  * @summary Caso: item denunciado e denúncias (denunciante abreviado)
  */
 export const GetContentReportParams = zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid()
 })
 
 export const GetContentReportResponse = zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid(),
   "title": zod.string(),
   "excerpt": zod.string().nullable(),
@@ -15971,7 +15971,7 @@ export const GetContentReportResponse = zod.object({
  * @summary Manter (encerra as denúncias e avisa os denunciantes por e-mail)
  */
 export const KeepReportedContentParams = zod.object({
-  "targetType": zod.enum(['review', 'product', 'store']),
+  "targetType": zod.enum(['review', 'product', 'store', 'store_notice']),
   "targetId": zod.uuid()
 })
 
@@ -21477,3 +21477,851 @@ export const RemoveTestGuestParams = zod.object({
 })
 
 export const RemoveTestGuestResponse = zod.void()
+
+
+/**
+ * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado.
+ * @summary Remover a novidade de uma loja (WB-416), com ou sem denúncia
+ */
+export const RemoveStoreNoticeParams = zod.object({
+  "targetId": zod.uuid()
+})
+
+export const removeStoreNoticeBodyNoteMax = 150;
+
+
+
+export const RemoveStoreNoticeBody = zod.object({
+  "reasonCode": zod.enum(['offense', 'personal_data', 'illegal', 'spam']),
+  "note": zod.string().max(removeStoreNoticeBodyNoteMax).optional(),
+  "disableSends": zod.boolean().optional()
+})
+
+export const RemoveStoreNoticeResponse = zod.object({
+  "status": zod.enum(['kept', 'removed', 'forwarded']),
+  "reports": zod.int(),
+  "next": zod.record(zod.string(), zod.unknown()).optional().describe('Só em forward: para onde seguir (moderação de produto ou de loja)')
+})
+
+
+/**
+ * @summary Lojas cujas novidades o cliente recebe (WB-413)
+ */
+export const listMyStoreFollowsQueryCursorMax = 200;
+
+export const listMyStoreFollowsQueryLimitDefault = 20;
+export const listMyStoreFollowsQueryLimitMax = 50;
+
+
+
+export const ListMyStoreFollowsQueryParams = zod.object({
+  "cursor": zod.string().max(listMyStoreFollowsQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listMyStoreFollowsQueryLimitMax).default(listMyStoreFollowsQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListMyStoreFollowsResponse = zod.object({
+  "data": zod.array(zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
+  "logo": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "available": zod.boolean(),
+  "followedAt": zod.iso.datetime({"offset":true})
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+
+/**
+ * O app mostra `consentText` antes de ligar e devolve `consentVersion` no PUT.
+ * @summary Estado da chave de novidades e o texto do consentimento
+ */
+export const GetStoreFollowParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const GetStoreFollowResponse = zod.object({
+  "storeId": zod.uuid(),
+  "following": zod.boolean(),
+  "followedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "consentVersion": zod.string(),
+  "consentText": zod.string()
+})
+
+
+/**
+ * Desligado por padrão e separado do favorito. A loja passa a ver o primeiro nome e o bairro do cliente. 409 `CONSENT_OUTDATED` se `acceptedTextVersion` não for a atual; 404 para loja indisponível. O app pede a permissão de push nesse momento.
+ * @summary Ativar novidades e promoções da loja (opt-in, LGPD)
+ */
+export const FollowStoreParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const followStoreBodyAcceptedTextVersionMax = 10;
+
+
+
+export const FollowStoreBody = zod.object({
+  "acceptedTextVersion": zod.string().max(followStoreBodyAcceptedTextVersionMax)
+})
+
+export const FollowStoreResponse = zod.object({
+  "storeId": zod.uuid(),
+  "following": zod.boolean(),
+  "followedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "consentVersion": zod.string(),
+  "consentText": zod.string()
+})
+
+
+/**
+ * @summary Desativar (vale inclusive para aviso já agendado)
+ */
+export const UnfollowStoreParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const UnfollowStoreResponse = zod.void()
+
+
+/**
+ * @summary Novidades no ar na página da loja (7 dias)
+ */
+export const ListStoreNoticesPublicParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const ListStoreNoticesPublicResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.uuid(),
+  "storeId": zod.uuid(),
+  "text": zod.string(),
+  "image": zod.union([zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),zod.null()]),
+  "publishedAt": zod.iso.datetime({"offset":true}),
+  "expiresAt": zod.iso.datetime({"offset":true})
+})),
+  "nextCursor": zod.null()
+})
+
+
+/**
+ * Push: `data = { type: 'store_notice', storeId, noticeId }`. 410 `NOTICE_REMOVED` se foi apagado, removido ou venceu.
+ * @summary Um aviso (destino do toque no push)
+ */
+export const GetStoreNoticePublicParams = zod.object({
+  "noticeId": zod.uuid()
+})
+
+export const GetStoreNoticePublicResponse = zod.object({
+  "id": zod.uuid(),
+  "storeId": zod.uuid(),
+  "text": zod.string(),
+  "image": zod.union([zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),zod.null()]),
+  "publishedAt": zod.iso.datetime({"offset":true}),
+  "expiresAt": zod.iso.datetime({"offset":true})
+})
+
+
+/**
+ * Só o dono (403 para funcionário, 404 para outra loja). Os contadores são os do dia em que um envio feito agora sairia (`referenceDay`: hoje, ou amanhã depois das 20h).
+ * @summary Contadores de avisos da loja (restam X de A no dia, semana e mês)
+ */
+export const GetStoreNoticeQuotaParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const GetStoreNoticeQuotaResponse = zod.object({
+  "state": zod.enum(['available', 'disabled', 'zero_limit', 'limit_reached']),
+  "followers": zod.int(),
+  "offerTermsAccepted": zod.boolean(),
+  "sendWindow": zod.object({
+  "from": zod.string(),
+  "to": zod.string(),
+  "open": zod.boolean(),
+  "nextSendAt": zod.iso.datetime({"offset":true})
+}),
+  "referenceDay": zod.iso.date(),
+  "day": zod.object({
+  "used": zod.int(),
+  "limit": zod.int(),
+  "releasesAt": zod.iso.datetime({"offset":true})
+}),
+  "week": zod.object({
+  "used": zod.int(),
+  "limit": zod.int(),
+  "releasesAt": zod.iso.datetime({"offset":true})
+}),
+  "month": zod.object({
+  "used": zod.int(),
+  "limit": zod.int(),
+  "releasesAt": zod.iso.datetime({"offset":true})
+})
+})
+
+
+/**
+ * Só o dono. Nenhum sobrenome, contato, endereço ou identificador de conta. Sem exportação.
+ * @summary Quem ativou os avisos: só primeiro nome e bairro (WB-418)
+ */
+export const ListStoreFollowersParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const listStoreFollowersQueryCursorMax = 200;
+
+export const listStoreFollowersQueryLimitDefault = 20;
+export const listStoreFollowersQueryLimitMax = 50;
+
+
+
+export const ListStoreFollowersQueryParams = zod.object({
+  "cursor": zod.string().max(listStoreFollowersQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listStoreFollowersQueryLimitMax).default(listStoreFollowersQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListStoreFollowersResponse = zod.object({
+  "total": zod.int(),
+  "data": zod.array(zod.object({
+  "firstName": zod.string(),
+  "neighborhood": zod.string().nullable().describe('Nulo: mostrar "Bairro não informado"')
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+
+/**
+ * @summary Histórico de avisos da loja, inclusive apagados
+ */
+export const ListStoreNoticesParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const listStoreNoticesQueryCursorMax = 200;
+
+export const listStoreNoticesQueryLimitDefault = 20;
+export const listStoreNoticesQueryLimitMax = 50;
+
+
+
+export const ListStoreNoticesQueryParams = zod.object({
+  "cursor": zod.string().max(listStoreNoticesQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listStoreNoticesQueryLimitMax).default(listStoreNoticesQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListStoreNoticesResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.uuid(),
+  "text": zod.string(),
+  "image": zod.union([zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),zod.null()]),
+  "status": zod.enum(['scheduled', 'sending', 'sent', 'page_only', 'failed', 'cancelled']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "scheduledFor": zod.iso.datetime({"offset":true}).nullable(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "expiresAt": zod.iso.datetime({"offset":true}).nullable(),
+  "recipients": zod.int(),
+  "removedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "removedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal(null)]).nullable(),
+  "removalReason": zod.string().nullable(),
+  "authorName": zod.string().nullish().describe('Só no histórico: primeiro nome')
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+
+/**
+ * Só o dono; `Idempotency-Key` obrigatória. `channel: push` avisa os seguidores: 1 envio = 1 unidade no dia, na semana e no mês, dentro da janela 9h-20h (fora dela `status: scheduled`). `channel: page` só publica na página e não consome. Sem seguidor, `push` vira publicação na página (`page_only`, não conta).
+ * Erros (nada é consumido): 400 `text` (vazio, mais de 120, link ou telefone); 409 `NOTICE_PUSH_DISABLED` (desligado pelo admin ou limite zero), `NOTICE_LIMIT_REACHED` (com `exhausted` e `releasesAt`), `STORE_NOT_ACTIVE`, `IDEMPOTENCY_KEY_REUSED`; 422 `OFFER_TERMS_REQUIRED` no 1º aviso sem `acceptOfferTerms: true`, `MEDIA_NOT_USABLE`; 429 (20 publicações por dia).
+ * @summary Publicar e, se escolhido, enviar aos seguidores (WB-414)
+ */
+export const PublishStoreNoticeParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const publishStoreNoticeHeaderIdempotencyKeyMin = 8;
+export const publishStoreNoticeHeaderIdempotencyKeyMax = 80;
+
+
+
+export const PublishStoreNoticeHeader = zod.object({
+  "Idempotency-Key": zod.string().min(publishStoreNoticeHeaderIdempotencyKeyMin).max(publishStoreNoticeHeaderIdempotencyKeyMax)
+})
+
+export const publishStoreNoticeBodyTextMax = 120;
+
+
+
+export const PublishStoreNoticeBody = zod.object({
+  "text": zod.string().max(publishStoreNoticeBodyTextMax),
+  "imageAssetId": zod.uuid().optional(),
+  "channel": zod.enum(['push', 'page']),
+  "acceptOfferTerms": zod.boolean().optional()
+})
+
+export const PublishStoreNoticeResponse = zod.object({
+  "id": zod.uuid(),
+  "text": zod.string(),
+  "image": zod.union([zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),zod.null()]),
+  "status": zod.enum(['scheduled', 'sending', 'sent', 'page_only', 'failed', 'cancelled']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "scheduledFor": zod.iso.datetime({"offset":true}).nullable(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "expiresAt": zod.iso.datetime({"offset":true}).nullable(),
+  "recipients": zod.int(),
+  "removedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "removedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal(null)]).nullable(),
+  "removalReason": zod.string().nullable(),
+  "authorName": zod.string().nullish().describe('Só no histórico: primeiro nome')
+})
+
+
+/**
+ * 409 `NOTICE_NOT_CANCELLABLE` se já saiu. Idempotente.
+ * @summary Cancelar envio agendado (devolve o limite)
+ */
+export const CancelStoreNoticeParams = zod.object({
+  "storeId": zod.uuid(),
+  "noticeId": zod.uuid()
+})
+
+export const CancelStoreNoticeResponse = zod.object({
+  "id": zod.uuid(),
+  "text": zod.string(),
+  "image": zod.union([zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),zod.null()]),
+  "status": zod.enum(['scheduled', 'sending', 'sent', 'page_only', 'failed', 'cancelled']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "scheduledFor": zod.iso.datetime({"offset":true}).nullable(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "expiresAt": zod.iso.datetime({"offset":true}).nullable(),
+  "recipients": zod.int(),
+  "removedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "removedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal(null)]).nullable(),
+  "removalReason": zod.string().nullable(),
+  "authorName": zod.string().nullish().describe('Só no histórico: primeiro nome')
+})
+
+
+/**
+ * @summary Apagar da loja (o histórico fica; enviado continua contando)
+ */
+export const RemoveStoreNoticeByStoreParams = zod.object({
+  "storeId": zod.uuid(),
+  "noticeId": zod.uuid()
+})
+
+export const RemoveStoreNoticeByStoreResponse = zod.void()
+
+
+/**
+ * @summary Padrão para lojas novas, teto por cliente e histórico
+ */
+export const GetStoreNoticeDefaultsResponse = zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int(),
+  "perMonth": zod.int(),
+  "enabled": zod.boolean().describe('Sempre false: loja nova nasce com o envio desligado'),
+  "clientCaps": zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int()
+}).describe('Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)'),
+  "changes": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "actorName": zod.string().nullable(),
+  "action": zod.string(),
+  "before": zod.unknown(),
+  "after": zod.unknown(),
+  "reason": zod.string().nullable()
+}))
+})
+
+
+/**
+ * 400 se dia > semana ou semana > mês. Auditado.
+ * @summary Mudar o padrão (as lojas atuais não mudam)
+ */
+export const setStoreNoticeDefaultsBodyPerDayMin = 0;
+export const setStoreNoticeDefaultsBodyPerDayMax = 999;
+
+export const setStoreNoticeDefaultsBodyPerWeekMin = 0;
+export const setStoreNoticeDefaultsBodyPerWeekMax = 999;
+
+export const setStoreNoticeDefaultsBodyPerMonthMin = 0;
+export const setStoreNoticeDefaultsBodyPerMonthMax = 999;
+
+
+
+export const SetStoreNoticeDefaultsBody = zod.object({
+  "perDay": zod.int().min(setStoreNoticeDefaultsBodyPerDayMin).max(setStoreNoticeDefaultsBodyPerDayMax),
+  "perWeek": zod.int().min(setStoreNoticeDefaultsBodyPerWeekMin).max(setStoreNoticeDefaultsBodyPerWeekMax),
+  "perMonth": zod.int().min(setStoreNoticeDefaultsBodyPerMonthMin).max(setStoreNoticeDefaultsBodyPerMonthMax)
+})
+
+export const SetStoreNoticeDefaultsResponse = zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int(),
+  "perMonth": zod.int(),
+  "enabled": zod.boolean().describe('Sempre false: loja nova nasce com o envio desligado'),
+  "clientCaps": zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int()
+}).describe('Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)'),
+  "changes": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "actorName": zod.string().nullable(),
+  "action": zod.string(),
+  "before": zod.unknown(),
+  "after": zod.unknown(),
+  "reason": zod.string().nullable()
+}))
+})
+
+
+/**
+ * Lojas aprovadas e suspensas, por nome.
+ * @summary Notificações das lojas: situação, uso, limites e inscritos (DEC-149)
+ */
+export const listStoreNoticeSettingsQueryCursorMax = 200;
+
+export const listStoreNoticeSettingsQueryLimitDefault = 20;
+export const listStoreNoticeSettingsQueryLimitMax = 50;
+
+
+
+export const ListStoreNoticeSettingsQueryParams = zod.object({
+  "cursor": zod.string().max(listStoreNoticeSettingsQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listStoreNoticeSettingsQueryLimitMax).default(listStoreNoticeSettingsQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListStoreNoticeSettingsResponse = zod.object({
+  "data": zod.array(zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
+  "storeStatus": zod.enum(['approved', 'suspended']),
+  "enabled": zod.boolean(),
+  "perDay": zod.int(),
+  "perWeek": zod.int(),
+  "perMonth": zod.int(),
+  "usage": zod.object({
+  "day": zod.int(),
+  "week": zod.int(),
+  "month": zod.int()
+}),
+  "state": zod.enum(['available', 'disabled', 'zero_limit', 'limit_reached']),
+  "followers": zod.int(),
+  "updatedAt": zod.iso.datetime({"offset":true})
+})),
+  "nextCursor": zod.string().nullable(),
+  "totalStores": zod.int(),
+  "enabledStores": zod.int()
+})
+
+
+/**
+ * @summary Detalhe da loja: limites, uso, envios e alterações
+ */
+export const GetStoreNoticeSettingsParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const GetStoreNoticeSettingsResponse = zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
+  "storeStatus": zod.enum(['approved', 'suspended']),
+  "enabled": zod.boolean(),
+  "perDay": zod.int(),
+  "perWeek": zod.int(),
+  "perMonth": zod.int(),
+  "usage": zod.object({
+  "day": zod.int(),
+  "week": zod.int(),
+  "month": zod.int()
+}),
+  "state": zod.enum(['available', 'disabled', 'zero_limit', 'limit_reached']),
+  "followers": zod.int(),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}).and(zod.object({
+  "clientCaps": zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int()
+}).describe('Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)'),
+  "sends": zod.array(zod.object({
+  "id": zod.uuid(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "authorName": zod.string().nullable(),
+  "text": zod.string(),
+  "status": zod.enum(['scheduled', 'sending', 'sent', 'page_only', 'failed', 'cancelled']),
+  "recipients": zod.int(),
+  "removedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "removedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal(null)]).nullable()
+})),
+  "changes": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "actorName": zod.string().nullable(),
+  "action": zod.string(),
+  "before": zod.unknown(),
+  "after": zod.unknown(),
+  "reason": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * Vale na hora. Inteiros de 0 a 999; dia <= semana <= mês (400 aponta o campo). Desligar bloqueia só o push.
+ * @summary Ligar, desligar e mudar limites (só super admin, auditado)
+ */
+export const UpdateStoreNoticeSettingsParams = zod.object({
+  "storeId": zod.uuid()
+})
+
+export const updateStoreNoticeSettingsBodyPerDayMin = 0;
+export const updateStoreNoticeSettingsBodyPerDayMax = 999;
+
+export const updateStoreNoticeSettingsBodyPerWeekMin = 0;
+export const updateStoreNoticeSettingsBodyPerWeekMax = 999;
+
+export const updateStoreNoticeSettingsBodyPerMonthMin = 0;
+export const updateStoreNoticeSettingsBodyPerMonthMax = 999;
+
+
+
+export const UpdateStoreNoticeSettingsBody = zod.object({
+  "enabled": zod.boolean().optional(),
+  "perDay": zod.int().min(updateStoreNoticeSettingsBodyPerDayMin).max(updateStoreNoticeSettingsBodyPerDayMax).optional(),
+  "perWeek": zod.int().min(updateStoreNoticeSettingsBodyPerWeekMin).max(updateStoreNoticeSettingsBodyPerWeekMax).optional(),
+  "perMonth": zod.int().min(updateStoreNoticeSettingsBodyPerMonthMin).max(updateStoreNoticeSettingsBodyPerMonthMax).optional()
+})
+
+export const UpdateStoreNoticeSettingsResponse = zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
+  "storeStatus": zod.enum(['approved', 'suspended']),
+  "enabled": zod.boolean(),
+  "perDay": zod.int(),
+  "perWeek": zod.int(),
+  "perMonth": zod.int(),
+  "usage": zod.object({
+  "day": zod.int(),
+  "week": zod.int(),
+  "month": zod.int()
+}),
+  "state": zod.enum(['available', 'disabled', 'zero_limit', 'limit_reached']),
+  "followers": zod.int(),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}).and(zod.object({
+  "clientCaps": zod.object({
+  "perDay": zod.int(),
+  "perWeek": zod.int()
+}).describe('Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)'),
+  "sends": zod.array(zod.object({
+  "id": zod.uuid(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "authorName": zod.string().nullable(),
+  "text": zod.string(),
+  "status": zod.enum(['scheduled', 'sending', 'sent', 'page_only', 'failed', 'cancelled']),
+  "recipients": zod.int(),
+  "removedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "removedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal(null)]).nullable()
+})),
+  "changes": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "actorName": zod.string().nullable(),
+  "action": zod.string(),
+  "before": zod.unknown(),
+  "after": zod.unknown(),
+  "reason": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * Só itens disponíveis agora, na ordem do admin. 410 `PROMO_ENDED` ("Essa promoção acabou") fora do período, desativada ou sem item disponível.
+ * @summary Página de promoção (WB-412), preço vigente
+ */
+export const GetPromoPageParams = zod.object({
+  "pageId": zod.uuid()
+})
+
+export const GetPromoPageResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "text": zod.string(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullable(),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "price": zod.union([zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),zod.null()]),
+  "originalPrice": zod.union([zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),zod.null()]),
+  "discountPercent": zod.int().nullable(),
+  "storeId": zod.uuid(),
+  "storeName": zod.string()
+}))
+})
+
+
+/**
+ * @summary Páginas de promoção
+ */
+export const listPromoPagesQueryCursorMax = 200;
+
+export const listPromoPagesQueryLimitDefault = 20;
+export const listPromoPagesQueryLimitMax = 50;
+
+
+
+export const ListPromoPagesQueryParams = zod.object({
+  "cursor": zod.string().max(listPromoPagesQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listPromoPagesQueryLimitMax).default(listPromoPagesQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListPromoPagesResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "text": zod.string(),
+  "imageAssetId": zod.uuid(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "cityId": zod.uuid().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullable(),
+  "active": zod.boolean(),
+  "live": zod.boolean().describe('Vigente e com 1+ item disponível'),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "available": zod.boolean().describe('false: "não aparece no app"')
+}))
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+
+/**
+ * A imagem é um upload `banner` (2:1). 400 sem título ou item, fim antes do início ou item inexistente. Auditado.
+ * @summary Criar página (até 20 lojas e 50 produtos)
+ */
+export const createPromoPageBodyTitleMax = 40;
+
+export const createPromoPageBodyTextMax = 200;
+
+export const createPromoPageBodyItemsMax = 70;
+
+
+
+export const CreatePromoPageBody = zod.object({
+  "title": zod.string().min(1).max(createPromoPageBodyTitleMax),
+  "text": zod.string().max(createPromoPageBodyTextMax).optional(),
+  "imageAssetId": zod.uuid(),
+  "cityId": zod.uuid().nullish(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "active": zod.boolean().optional(),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid()
+})).min(1).max(createPromoPageBodyItemsMax)
+})
+
+export const CreatePromoPageResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "text": zod.string(),
+  "imageAssetId": zod.uuid(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "cityId": zod.uuid().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullable(),
+  "active": zod.boolean(),
+  "live": zod.boolean().describe('Vigente e com 1+ item disponível'),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "available": zod.boolean().describe('false: "não aparece no app"')
+}))
+})
+
+
+/**
+ * @summary Uma página, com a disponibilidade de cada item
+ */
+export const GetAdminPromoPageParams = zod.object({
+  "pageId": zod.uuid()
+})
+
+export const GetAdminPromoPageResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "text": zod.string(),
+  "imageAssetId": zod.uuid(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "cityId": zod.uuid().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullable(),
+  "active": zod.boolean(),
+  "live": zod.boolean().describe('Vigente e com 1+ item disponível'),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "available": zod.boolean().describe('false: "não aparece no app"')
+}))
+})
+
+
+/**
+ * @summary Editar a página (`items` substitui a lista)
+ */
+export const UpdatePromoPageParams = zod.object({
+  "pageId": zod.uuid()
+})
+
+export const updatePromoPageBodyTitleMax = 40;
+
+export const updatePromoPageBodyTextMax = 200;
+
+export const updatePromoPageBodyItemsMax = 70;
+
+
+
+export const UpdatePromoPageBody = zod.object({
+  "title": zod.string().min(1).max(updatePromoPageBodyTitleMax).optional(),
+  "text": zod.string().max(updatePromoPageBodyTextMax).optional(),
+  "imageAssetId": zod.uuid().optional(),
+  "cityId": zod.uuid().nullish(),
+  "startsAt": zod.iso.datetime({"offset":true}).optional(),
+  "endsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "active": zod.boolean().optional(),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid()
+})).min(1).max(updatePromoPageBodyItemsMax).optional()
+})
+
+export const UpdatePromoPageResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "text": zod.string(),
+  "imageAssetId": zod.uuid(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.string())
+}),
+  "cityId": zod.uuid().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullable(),
+  "active": zod.boolean(),
+  "live": zod.boolean().describe('Vigente e com 1+ item disponível'),
+  "items": zod.array(zod.object({
+  "type": zod.enum(['store', 'product']),
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "available": zod.boolean().describe('false: "não aparece no app"')
+}))
+})
+
+
+/**
+ * @summary Excluir (banners que apontavam para ela saem do carrossel)
+ */
+export const DeletePromoPageParams = zod.object({
+  "pageId": zod.uuid()
+})
+
+export const DeletePromoPageResponse = zod.void()
+
+
+/**
+ * Pedidos criados no período (Brasília, até 366 dias). Comissão simulada só de pedidos entregues, já descontadas as devoluções.
+ * @summary Números do teste por loja (WB-405), sem dado pessoal de cliente
+ */
+export const GetTestSummaryReportQueryParams = zod.object({
+  "from": zod.iso.date(),
+  "to": zod.iso.date()
+})
+
+export const GetTestSummaryReportResponse = zod.object({
+  "period": zod.object({
+  "from": zod.iso.date(),
+  "to": zod.iso.date()
+}),
+  "data": zod.array(zod.object({
+  "storeId": zod.uuid().optional(),
+  "storeName": zod.string().optional(),
+  "orders": zod.int(),
+  "accepted": zod.int(),
+  "delivered": zod.int(),
+  "refused": zod.int(),
+  "cancelledByCustomer": zod.int(),
+  "cancelledByStore": zod.int(),
+  "cancelledBySystem": zod.int(),
+  "cancelledByAdmin": zod.int(),
+  "noShows": zod.int(),
+  "simulatedCommission": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "followers": zod.int(),
+  "noticesSent": zod.int(),
+  "repeatCustomers": zod.int().describe('Clientes com 2 ou mais pedidos na loja no período')
+})),
+  "totals": zod.object({
+  "storeId": zod.uuid().optional(),
+  "storeName": zod.string().optional(),
+  "orders": zod.int(),
+  "accepted": zod.int(),
+  "delivered": zod.int(),
+  "refused": zod.int(),
+  "cancelledByCustomer": zod.int(),
+  "cancelledByStore": zod.int(),
+  "cancelledBySystem": zod.int(),
+  "cancelledByAdmin": zod.int(),
+  "noShows": zod.int(),
+  "simulatedCommission": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "followers": zod.int(),
+  "noticesSent": zod.int(),
+  "repeatCustomers": zod.int().describe('Clientes com 2 ou mais pedidos na loja no período')
+})
+})
+
+
+/**
+ * @summary CSV dos números do teste (auditado, sem dado pessoal)
+ */
+export const ExportTestSummaryReportQueryParams = zod.object({
+  "from": zod.iso.date(),
+  "to": zod.iso.date()
+})
+
+export const ExportTestSummaryReportResponse = zod.unknown()

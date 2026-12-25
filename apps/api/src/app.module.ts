@@ -39,6 +39,7 @@ import { RateLimitModule } from './platform/ratelimit/rate-limit.module.js';
 import { validateEnv, type Env } from './platform/config/env.js';
 import { DatabaseModule } from './platform/database/database.module.js';
 import { RedisModule } from './platform/redis/redis.module.js';
+import { NoticesModule } from './modules/notices/index.js';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
@@ -125,6 +126,7 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
     ReportsModule,
     FeedbackModule,
     BackofficeModule,
+    NoticesModule,
     // Simulação de pagamento: fora de produção apenas (SEC-036).
     ...devModulesFor(process.env.NODE_ENV),
     ...devOrderModulesFor(process.env.NODE_ENV),

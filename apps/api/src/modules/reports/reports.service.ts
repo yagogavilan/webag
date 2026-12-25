@@ -259,6 +259,66 @@ export class ReportsService {
     };
   }
 
+  // ------------------------------------------------------------------ números do teste (WB-405)
+
+  /**
+   * WB-405: por loja, os pedidos CRIADOS no período e o que aconteceu com eles, a comissão simulada (só entregues, sem as devoluções), os
+   * seguidores de hoje, os avisos enviados no período e quem pediu 2 ou mais vezes. Só contagens: nenhum dado de cliente.
+   */
+  async testSummary(f: ReportFilters) {
+    this.validate(f);
+    const range = this.range(f);
+    const start = sql`${range.start.toISOString()}::timestamptz`;
+    const end = sql`${range.end.toISOString()}::timestamptz`;
+    const res = await this.db.execute<Record<string, string | number | null>>(sql`
+      with o as (select * from orders where created_at >= ${start} and created_at < ${end})
+      select s.id as store_id, coalesce(s.name, '') as store_name,
+             count(o.id)::int as orders,
+             count(o.id) filter (where o.accepted_at is not null)::int as accepted,
+             count(o.id) filter (where o.status = 'delivered')::int as delivered,
+             count(o.id) filter (where o.status = 'refused')::int as refused,
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'customer')::int as cancelled_by_customer,
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'store')::int as cancelled_by_store,
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'system')::int as cancelled_by_system,
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'admin')::int as cancelled_by_admin,
+             count(o.id) filter (where o.no_show_at is not null and o.no_show_waived_at is null)::int as no_shows,
+             coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.status = 'delivered' and o.settlement = 'direct'), 0)::int as simulated_commission,
+             (select count(*)::int from store_follows sf join users u on u.id = sf.user_id where sf.store_id = s.id and sf.unfollowed_at is null and u.status = 'active') as followers,
+             (select count(*)::int from store_notices n where n.store_id = s.id and n.status = 'sent' and n.sent_at >= ${start} and n.sent_at < ${end}) as notices_sent,
+             (select count(*)::int from (select 1 from o x where x.store_id = s.id group by x.user_id having count(*) >= 2) r) as repeat_customers
+        from stores s
+        left join o on o.store_id = s.id
+       where s.status in ('approved', 'suspended') or o.id is not null
+       group by s.id, s.name
+       order by coalesce(s.name, ''), s.id`);
+    const keys = ['orders', 'accepted', 'delivered', 'refused', 'cancelled_by_customer', 'cancelled_by_store', 'cancelled_by_system', 'cancelled_by_admin', 'no_shows', 'simulated_commission', 'followers', 'notices_sent', 'repeat_customers'] as const;
+    const totals = Object.fromEntries(keys.map((k) => [k, res.rows.reduce((sum, row) => sum + Number(row[k] ?? 0), 0)])) as Record<(typeof keys)[number], number>;
+    const view = (row: Record<string, unknown>) => ({
+      orders: Number(row.orders),
+      accepted: Number(row.accepted),
+      delivered: Number(row.delivered),
+      refused: Number(row.refused),
+      cancelledByCustomer: Number(row.cancelled_by_customer),
+      cancelledByStore: Number(row.cancelled_by_store),
+      cancelledBySystem: Number(row.cancelled_by_system),
+      cancelledByAdmin: Number(row.cancelled_by_admin),
+      noShows: Number(row.no_shows),
+      simulatedCommission: money(Number(row.simulated_commission)),
+      followers: Number(row.followers),
+      noticesSent: Number(row.notices_sent),
+      repeatCustomers: Number(row.repeat_customers),
+    });
+    return { period: { from: f.from, to: f.to }, data: res.rows.map((row) => ({ storeId: String(row.store_id), storeName: String(row.store_name), ...view(row) })), totals: view(totals) };
+  }
+
+  async testSummaryCsv(f: ReportFilters): Promise<string> {
+    const report = await this.testSummary(f);
+    const header = ['loja', 'pedidos', 'aceitos', 'entregues', 'recusados', 'cancelados_cliente', 'cancelados_loja', 'cancelados_sistema', 'cancelados_admin', 'nao_comparecimentos', 'comissao_simulada', 'seguidores', 'avisos_enviados', 'clientes_2_ou_mais'];
+    const row = (name: string, r: (typeof report)['totals']) =>
+      [csvCell(name), r.orders, r.accepted, r.delivered, r.refused, r.cancelledByCustomer, r.cancelledByStore, r.cancelledBySystem, r.cancelledByAdmin, r.noShows, (r.simulatedCommission.amount / 100).toFixed(2).replace('.', ','), r.followers, r.noticesSent, r.repeatCustomers].join(';');
+    return `${CSV_BOM}${[csvLine(header), ...report.data.map((r) => row(r.storeName, r)), row('TOTAL', report.totals)].join('\r\n')}\r\n`;
+  }
+
   // ------------------------------------------------------------------ lista (o "Ver os N pedidos deste filtro")
 
   private async orderRows(f: ReportFilters, status: string | undefined, cursor: { at: string; id: string } | null, limit: number) {

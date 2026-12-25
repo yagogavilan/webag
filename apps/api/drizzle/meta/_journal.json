@@ -484,6 +484,13 @@
       "when": 1798189505436,
       "tag": "0068_v12_security_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798191436179,
+      "tag": "0069_v12_notices_promos",
+      "breakpoints": true
     }
   ]
 }

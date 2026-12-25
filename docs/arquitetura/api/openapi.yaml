@@ -24,6 +24,12 @@ servers:
   - url: http://localhost:3000
     description: Desenvolvimento local
 tags:
+  - name: notices
+    description: Novidades das lojas, opt-in e avisos (v1.2)
+  - name: admin-notices
+    description: Limites de avisos por loja (v1.2)
+  - name: promo
+    description: Páginas de promoção (v1.2)
   - name: ops
     description: Endpoints operacionais
   - name: auth
@@ -3118,7 +3124,7 @@ paths:
       - uploads
       operationId: createUpload
       summary: Pedir um upload (POST pré-assinado)
-      description: "A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01)."
+      description: "A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `store_notice` (v1.2, imagem da novidade: JPG/PNG/WebP até 5 MB, só o dono, re-codificada sem EXIF). `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01)."
       requestBody:
         required: true
         content:
@@ -8929,7 +8935,7 @@ paths:
                       type: object
                       required: [targetType, targetId]
                       properties:
-                        targetType: { type: string, enum: [review, product, store] }
+                        targetType: { type: string, enum: [review, product, store, store_notice] }
                         targetId: { type: string, format: uuid }
                   nextCursor: { type: 'null' }
         '401':
@@ -8942,7 +8948,7 @@ paths:
       summary: Fila de denúncias por alvo (DN2)
       description: "`moderation:read` (super admin e operação). Várias denúncias do mesmo item viram uma linha, a mais antiga primeiro, com `overdue` depois de `denuncia_prazo_dias_uteis` dias úteis."
       parameters:
-        - { name: targetType, in: query, required: true, schema: { type: string, enum: [review, product, store] } }
+        - { name: targetType, in: query, required: true, schema: { type: string, enum: [review, product, store, store_notice] } }
         - { name: status, in: query, schema: { type: string, enum: [open, handled], default: open } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
         - { name: cursor, in: query, schema: { type: string } }
@@ -8965,7 +8971,7 @@ paths:
       x-admin-permission: 'moderation:read'
       summary: "Caso: item denunciado e denúncias (denunciante abreviado)"
       parameters:
-        - { name: targetType, in: path, required: true, schema: { type: string, enum: [review, product, store] } }
+        - { name: targetType, in: path, required: true, schema: { type: string, enum: [review, product, store, store_notice] } }
         - { name: targetId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
@@ -8987,7 +8993,7 @@ paths:
       summary: "Manter (encerra as denúncias e avisa os denunciantes por e-mail)"
       description: "`moderation:write`. 409 `REPORT_ALREADY_HANDLED` se não há denúncia aberta."
       parameters:
-        - { name: targetType, in: path, required: true, schema: { type: string, enum: [review, product, store] } }
+        - { name: targetType, in: path, required: true, schema: { type: string, enum: [review, product, store, store_notice] } }
         - { name: targetId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
@@ -11189,6 +11195,589 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /v1/admin/content-reports/store_notice/{targetId}/remove:
+    post:
+      tags: [content-reports]
+      operationId: removeStoreNotice
+      x-admin-permission: 'moderation:write'
+      summary: "Remover a novidade de uma loja (WB-416), com ou sem denúncia"
+      description: "`moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado."
+      parameters:
+        - { name: targetId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reasonCode]
+              properties:
+                reasonCode: { type: string, enum: [offense, personal_data, illegal, spam] }
+                note: { type: string, maxLength: 150 }
+                disableSends: { type: boolean }
+      responses:
+        '200':
+          description: Removida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentReportOutcome' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/me/follows:
+    get:
+      tags: [notices]
+      operationId: listMyStoreFollows
+      summary: "Lojas cujas novidades o cliente recebe (WB-413)"
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowedStorePage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/me/stores/{storeId}/follow:
+    get:
+      tags: [notices]
+      operationId: getStoreFollow
+      summary: "Estado da chave de novidades e o texto do consentimento"
+      description: "O app mostra `consentText` antes de ligar e devolve `consentVersion` no PUT."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreFollowState' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [notices]
+      operationId: followStore
+      summary: "Ativar novidades e promoções da loja (opt-in, LGPD)"
+      description: "Desligado por padrão e separado do favorito. A loja passa a ver o primeiro nome e o bairro do cliente. 409 `CONSENT_OUTDATED` se `acceptedTextVersion` não for a atual; 404 para loja indisponível. O app pede a permissão de push nesse momento."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FollowStoreRequest' }
+      responses:
+        '200':
+          description: Ativado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreFollowState' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [notices]
+      operationId: unfollowStore
+      summary: "Desativar (vale inclusive para aviso já agendado)"
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Desativado (idempotente)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/browse/stores/{storeId}/notices:
+    get:
+      tags: [notices]
+      operationId: listStoreNoticesPublic
+      summary: "Novidades no ar na página da loja (7 dias)"
+      security: []
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK (até 20, mais recentes primeiro)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicStoreNoticeList' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/browse/notices/{noticeId}:
+    get:
+      tags: [notices]
+      operationId: getStoreNoticePublic
+      summary: "Um aviso (destino do toque no push)"
+      description: "Push: `data = { type: 'store_notice', storeId, noticeId }`. 410 `NOTICE_REMOVED` se foi apagado, removido ou venceu."
+      security: []
+      parameters:
+        - { name: noticeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicStoreNotice' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/stores/{storeId}/notice-quota:
+    get:
+      tags: [notices]
+      operationId: getStoreNoticeQuota
+      summary: "Contadores de avisos da loja (restam X de A no dia, semana e mês)"
+      description: "Só o dono (403 para funcionário, 404 para outra loja). Os contadores são os do dia em que um envio feito agora sairia (`referenceDay`: hoje, ou amanhã depois das 20h)."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoticeQuota' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/stores/{storeId}/followers:
+    get:
+      tags: [notices]
+      operationId: listStoreFollowers
+      summary: "Quem ativou os avisos: só primeiro nome e bairro (WB-418)"
+      description: "Só o dono. Nenhum sobrenome, contato, endereço ou identificador de conta. Sem exportação."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreFollowerPage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/stores/{storeId}/notices:
+    get:
+      tags: [notices]
+      operationId: listStoreNotices
+      summary: "Histórico de avisos da loja, inclusive apagados"
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreNoticePage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [notices]
+      operationId: publishStoreNotice
+      summary: "Publicar e, se escolhido, enviar aos seguidores (WB-414)"
+      description: |
+        Só o dono; `Idempotency-Key` obrigatória. `channel: push` avisa os seguidores: 1 envio = 1 unidade no dia, na semana e no mês, dentro da janela 9h-20h (fora dela `status: scheduled`). `channel: page` só publica na página e não consome. Sem seguidor, `push` vira publicação na página (`page_only`, não conta).
+        Erros (nada é consumido): 400 `text` (vazio, mais de 120, link ou telefone); 409 `NOTICE_PUSH_DISABLED` (desligado pelo admin ou limite zero), `NOTICE_LIMIT_REACHED` (com `exhausted` e `releasesAt`), `STORE_NOT_ACTIVE`, `IDEMPOTENCY_KEY_REUSED`; 422 `OFFER_TERMS_REQUIRED` no 1º aviso sem `acceptOfferTerms: true`, `MEDIA_NOT_USABLE`; 429 (20 publicações por dia).
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 80 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishNoticeRequest' }
+      responses:
+        '201':
+          description: Publicado, agendado ou enviado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreNotice' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/stores/{storeId}/notices/{noticeId}/cancel:
+    post:
+      tags: [notices]
+      operationId: cancelStoreNotice
+      summary: "Cancelar envio agendado (devolve o limite)"
+      description: "409 `NOTICE_NOT_CANCELLABLE` se já saiu. Idempotente."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: noticeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Cancelado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreNotice' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/stores/{storeId}/notices/{noticeId}:
+    delete:
+      tags: [notices]
+      operationId: removeStoreNoticeByStore
+      summary: "Apagar da loja (o histórico fica; enviado continua contando)"
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: noticeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Apagado (idempotente)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/store-notices/defaults:
+    get:
+      tags: [admin-notices]
+      operationId: getStoreNoticeDefaults
+      x-admin-permission: 'store-notices:read'
+      summary: "Padrão para lojas novas, teto por cliente e histórico"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoticeDefaults' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [admin-notices]
+      operationId: setStoreNoticeDefaults
+      x-admin-permission: 'store-notices:write'
+      summary: "Mudar o padrão (as lojas atuais não mudam)"
+      description: "400 se dia > semana ou semana > mês. Auditado."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoticeLimitValues' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoticeDefaults' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/store-notices/stores:
+    get:
+      tags: [admin-notices]
+      operationId: listStoreNoticeSettings
+      x-admin-permission: 'store-notices:read'
+      summary: "Notificações das lojas: situação, uso, limites e inscritos (DEC-149)"
+      description: "Lojas aprovadas e suspensas, por nome."
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStoreNoticeList' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/store-notices/stores/{storeId}:
+    get:
+      tags: [admin-notices]
+      operationId: getStoreNoticeSettings
+      x-admin-permission: 'store-notices:read'
+      summary: "Detalhe da loja: limites, uso, envios e alterações"
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStoreNoticeDetail' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [admin-notices]
+      operationId: updateStoreNoticeSettings
+      x-admin-permission: 'store-notices:write'
+      summary: "Ligar, desligar e mudar limites (só super admin, auditado)"
+      description: "Vale na hora. Inteiros de 0 a 999; dia <= semana <= mês (400 aponta o campo). Desligar bloqueia só o push."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                enabled: { type: boolean }
+                perDay: { type: integer, minimum: 0, maximum: 999 }
+                perWeek: { type: integer, minimum: 0, maximum: 999 }
+                perMonth: { type: integer, minimum: 0, maximum: 999 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStoreNoticeDetail' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/promo-pages/{pageId}:
+    get:
+      tags: [promo]
+      operationId: getPromoPage
+      summary: "Página de promoção (WB-412), preço vigente"
+      description: "Só itens disponíveis agora, na ordem do admin. 410 `PROMO_ENDED` (\"Essa promoção acabou\") fora do período, desativada ou sem item disponível."
+      security: []
+      parameters:
+        - { name: pageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PromoPage' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/admin/promo-pages:
+    get:
+      tags: [promo]
+      operationId: listPromoPages
+      x-admin-permission: 'banners:read'
+      summary: "Páginas de promoção"
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromoPageList' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [promo]
+      operationId: createPromoPage
+      x-admin-permission: 'banners:write'
+      summary: "Criar página (até 20 lojas e 50 produtos)"
+      description: "A imagem é um upload `banner` (2:1). 400 sem título ou item, fim antes do início ou item inexistente. Auditado."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePromoPageRequest' }
+      responses:
+        '201':
+          description: Criada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromoPage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/admin/promo-pages/{pageId}:
+    get:
+      tags: [promo]
+      operationId: getAdminPromoPage
+      x-admin-permission: 'banners:read'
+      summary: "Uma página, com a disponibilidade de cada item"
+      parameters:
+        - { name: pageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromoPage' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [promo]
+      operationId: updatePromoPage
+      x-admin-permission: 'banners:write'
+      summary: "Editar a página (`items` substitui a lista)"
+      parameters:
+        - { name: pageId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePromoPageRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromoPage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    delete:
+      tags: [promo]
+      operationId: deletePromoPage
+      x-admin-permission: 'banners:write'
+      summary: "Excluir (banners que apontavam para ela saem do carrossel)"
+      parameters:
+        - { name: pageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Excluída
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/reports/test-summary:
+    get:
+      tags: [reports]
+      operationId: getTestSummaryReport
+      x-admin-permission: 'reports:operations'
+      summary: "Números do teste por loja (WB-405), sem dado pessoal de cliente"
+      description: "Pedidos criados no período (Brasília, até 366 dias). Comissão simulada só de pedidos entregues, já descontadas as devoluções."
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestSummaryReport' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/reports/test-summary.csv:
+    get:
+      tags: [reports]
+      operationId: exportTestSummaryReport
+      x-admin-permission: 'reports:operations'
+      summary: "CSV dos números do teste (auditado, sem dado pessoal)"
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 components:
   securitySchemes:
     bearerAuth:
@@ -12095,6 +12684,334 @@ components:
         name: { type: string, minLength: 1, maxLength: 80 }
         email: { type: string, format: email, maxLength: 254 }
         phone: { type: string, description: 'DDD + 9 dígitos' }
+    FollowStoreRequest:
+      type: object
+      additionalProperties: false
+      required: [acceptedTextVersion]
+      properties:
+        acceptedTextVersion: { type: string, maxLength: 10 }
+    StoreFollowState:
+      type: object
+      required: [storeId, following, followedAt, consentVersion, consentText]
+      properties:
+        storeId: { type: string, format: uuid }
+        following: { type: boolean }
+        followedAt: { type: [string, 'null'], format: date-time }
+        consentVersion: { type: string }
+        consentText: { type: string }
+    FollowedStorePage:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [storeId, storeName, logo, available, followedAt]
+            properties:
+              storeId: { type: string, format: uuid }
+              storeName: { type: string }
+              logo: { type: object, required: [urls], properties: { urls: { type: object, additionalProperties: { type: string } } } }
+              available: { type: boolean }
+              followedAt: { type: string, format: date-time }
+        nextCursor: { type: [string, 'null'] }
+    StoreFollowerPage:
+      type: object
+      required: [total, data, nextCursor]
+      properties:
+        total: { type: integer }
+        data:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [firstName, neighborhood]
+            properties:
+              firstName: { type: string }
+              neighborhood: { type: [string, 'null'], description: 'Nulo: mostrar "Bairro não informado"' }
+        nextCursor: { type: [string, 'null'] }
+    NoticeImage:
+      type: object
+      required: [urls]
+      properties:
+        urls: { type: object, additionalProperties: { type: string } }
+    NoticeStatus:
+      type: string
+      enum: [scheduled, sending, sent, page_only, failed, cancelled]
+    NoticePushState:
+      type: string
+      enum: [available, disabled, zero_limit, limit_reached]
+    PublishNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [text, channel]
+      properties:
+        text: { type: string, maxLength: 120 }
+        imageAssetId: { type: string, format: uuid }
+        channel: { type: string, enum: [push, page] }
+        acceptOfferTerms: { type: boolean }
+    StoreNotice:
+      type: object
+      required: [id, text, image, status, createdAt, scheduledFor, publishedAt, expiresAt, recipients, removedAt, removedBy, removalReason]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string }
+        image: { oneOf: [{ $ref: '#/components/schemas/NoticeImage' }, { type: 'null' }] }
+        status: { $ref: '#/components/schemas/NoticeStatus' }
+        createdAt: { type: string, format: date-time }
+        scheduledFor: { type: [string, 'null'], format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        recipients: { type: integer }
+        removedAt: { type: [string, 'null'], format: date-time }
+        removedBy: { type: [string, 'null'], enum: [store, admin, null] }
+        removalReason: { type: [string, 'null'] }
+        authorName: { type: [string, 'null'], description: 'Só no histórico: primeiro nome' }
+    StoreNoticePage:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/StoreNotice' } }
+        nextCursor: { type: [string, 'null'] }
+    PublicStoreNotice:
+      type: object
+      required: [id, storeId, text, image, publishedAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        storeId: { type: string, format: uuid }
+        text: { type: string }
+        image: { oneOf: [{ $ref: '#/components/schemas/NoticeImage' }, { type: 'null' }] }
+        publishedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    PublicStoreNoticeList:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PublicStoreNotice' } }
+        nextCursor: { type: 'null' }
+    NoticeWindow:
+      type: object
+      required: [used, limit, releasesAt]
+      properties:
+        used: { type: integer }
+        limit: { type: integer }
+        releasesAt: { type: string, format: date-time }
+    NoticeQuota:
+      type: object
+      required: [state, followers, offerTermsAccepted, sendWindow, referenceDay, day, week, month]
+      properties:
+        state: { $ref: '#/components/schemas/NoticePushState' }
+        followers: { type: integer }
+        offerTermsAccepted: { type: boolean }
+        sendWindow:
+          type: object
+          required: [from, to, open, nextSendAt]
+          properties:
+            from: { type: string }
+            to: { type: string }
+            open: { type: boolean }
+            nextSendAt: { type: string, format: date-time }
+        referenceDay: { type: string, format: date }
+        day: { $ref: '#/components/schemas/NoticeWindow' }
+        week: { $ref: '#/components/schemas/NoticeWindow' }
+        month: { $ref: '#/components/schemas/NoticeWindow' }
+    NoticeLimitValues:
+      type: object
+      additionalProperties: false
+      required: [perDay, perWeek, perMonth]
+      properties:
+        perDay: { type: integer, minimum: 0, maximum: 999 }
+        perWeek: { type: integer, minimum: 0, maximum: 999 }
+        perMonth: { type: integer, minimum: 0, maximum: 999 }
+    NoticeClientCaps:
+      type: object
+      required: [perDay, perWeek]
+      description: 'Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)'
+      properties:
+        perDay: { type: integer }
+        perWeek: { type: integer }
+    NoticeLimitChange:
+      type: object
+      required: [at, actorName, action, before, after, reason]
+      properties:
+        at: { type: string, format: date-time }
+        actorName: { type: [string, 'null'] }
+        action: { type: string }
+        before: {}
+        after: {}
+        reason: { type: [string, 'null'] }
+    NoticeDefaults:
+      type: object
+      required: [perDay, perWeek, perMonth, enabled, clientCaps, changes]
+      properties:
+        perDay: { type: integer }
+        perWeek: { type: integer }
+        perMonth: { type: integer }
+        enabled: { type: boolean, description: 'Sempre false: loja nova nasce com o envio desligado' }
+        clientCaps: { $ref: '#/components/schemas/NoticeClientCaps' }
+        changes: { type: array, items: { $ref: '#/components/schemas/NoticeLimitChange' } }
+    AdminStoreNoticeItem:
+      type: object
+      required: [storeId, storeName, storeStatus, enabled, perDay, perWeek, perMonth, usage, state, followers, updatedAt]
+      properties:
+        storeId: { type: string, format: uuid }
+        storeName: { type: string }
+        storeStatus: { type: string, enum: [approved, suspended] }
+        enabled: { type: boolean }
+        perDay: { type: integer }
+        perWeek: { type: integer }
+        perMonth: { type: integer }
+        usage:
+          type: object
+          required: [day, week, month]
+          properties:
+            day: { type: integer }
+            week: { type: integer }
+            month: { type: integer }
+        state: { $ref: '#/components/schemas/NoticePushState' }
+        followers: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    AdminStoreNoticeList:
+      type: object
+      required: [data, nextCursor, totalStores, enabledStores]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminStoreNoticeItem' } }
+        nextCursor: { type: [string, 'null'] }
+        totalStores: { type: integer }
+        enabledStores: { type: integer }
+    AdminStoreNoticeDetail:
+      allOf:
+        - { $ref: '#/components/schemas/AdminStoreNoticeItem' }
+        - type: object
+          required: [clientCaps, sends, changes]
+          properties:
+            clientCaps: { $ref: '#/components/schemas/NoticeClientCaps' }
+            sends:
+              type: array
+              items:
+                type: object
+                required: [id, createdAt, authorName, text, status, recipients, removedAt, removedBy]
+                properties:
+                  id: { type: string, format: uuid }
+                  createdAt: { type: string, format: date-time }
+                  authorName: { type: [string, 'null'] }
+                  text: { type: string }
+                  status: { $ref: '#/components/schemas/NoticeStatus' }
+                  recipients: { type: integer }
+                  removedAt: { type: [string, 'null'], format: date-time }
+                  removedBy: { type: [string, 'null'], enum: [store, admin, null] }
+            changes: { type: array, items: { $ref: '#/components/schemas/NoticeLimitChange' } }
+    PromoItem:
+      type: object
+      required: [type, id, name, image, price, originalPrice, discountPercent, storeId, storeName]
+      properties:
+        type: { type: string, enum: [store, product] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        image: { $ref: '#/components/schemas/NoticeImage' }
+        price: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        originalPrice: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        discountPercent: { type: [integer, 'null'] }
+        storeId: { type: string, format: uuid }
+        storeName: { type: string }
+    PromoPage:
+      type: object
+      required: [id, title, text, image, endsAt, items]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        text: { type: string }
+        image: { $ref: '#/components/schemas/NoticeImage' }
+        endsAt: { type: [string, 'null'], format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/PromoItem' } }
+    PromoItemRef:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { type: string, enum: [store, product] }
+        id: { type: string, format: uuid }
+    AdminPromoPage:
+      type: object
+      required: [id, title, text, imageAssetId, image, cityId, startsAt, endsAt, active, live, items]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        text: { type: string }
+        imageAssetId: { type: string, format: uuid }
+        image: { $ref: '#/components/schemas/NoticeImage' }
+        cityId: { type: [string, 'null'], format: uuid }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+        live: { type: boolean, description: 'Vigente e com 1+ item disponível' }
+        items:
+          type: array
+          items:
+            type: object
+            required: [type, id, name, available]
+            properties:
+              type: { type: string, enum: [store, product] }
+              id: { type: string, format: uuid }
+              name: { type: string }
+              available: { type: boolean, description: 'false: "não aparece no app"' }
+    AdminPromoPageList:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminPromoPage' } }
+        nextCursor: { type: [string, 'null'] }
+    CreatePromoPageRequest:
+      type: object
+      additionalProperties: false
+      required: [title, imageAssetId, startsAt, items]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 40 }
+        text: { type: string, maxLength: 200 }
+        imageAssetId: { type: string, format: uuid }
+        cityId: { type: [string, 'null'], format: uuid }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+        items: { type: array, minItems: 1, maxItems: 70, items: { $ref: '#/components/schemas/PromoItemRef' } }
+    UpdatePromoPageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 40 }
+        text: { type: string, maxLength: 200 }
+        imageAssetId: { type: string, format: uuid }
+        cityId: { type: [string, 'null'], format: uuid }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+        items: { type: array, minItems: 1, maxItems: 70, items: { $ref: '#/components/schemas/PromoItemRef' } }
+    TestSummaryRow:
+      type: object
+      required: [orders, accepted, delivered, refused, cancelledByCustomer, cancelledByStore, cancelledBySystem, cancelledByAdmin, noShows, simulatedCommission, followers, noticesSent, repeatCustomers]
+      properties:
+        storeId: { type: string, format: uuid }
+        storeName: { type: string }
+        orders: { type: integer }
+        accepted: { type: integer }
+        delivered: { type: integer }
+        refused: { type: integer }
+        cancelledByCustomer: { type: integer }
+        cancelledByStore: { type: integer }
+        cancelledBySystem: { type: integer }
+        cancelledByAdmin: { type: integer }
+        noShows: { type: integer }
+        simulatedCommission: { $ref: '#/components/schemas/Money' }
+        followers: { type: integer }
+        noticesSent: { type: integer }
+        repeatCustomers: { type: integer, description: 'Clientes com 2 ou mais pedidos na loja no período' }
+    TestSummaryReport:
+      type: object
+      required: [period, data, totals]
+      properties:
+        period: { type: object, required: [from, to], properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
+        data: { type: array, items: { $ref: '#/components/schemas/TestSummaryRow' } }
+        totals: { $ref: '#/components/schemas/TestSummaryRow' }
     CommissionTotals:
       type: object
       required: [orders, sales, commission]
@@ -12812,6 +13729,7 @@ components:
           - store_document
           - banner
           - exchange_photo
+          - store_notice
         contentType:
           type: string
           example: image/jpeg
@@ -12863,6 +13781,7 @@ components:
           - store_document
           - banner
           - exchange_photo
+          - store_notice
         status:
           type: string
           enum:
@@ -14491,9 +15410,9 @@ components:
       type: object
       required: [type, id, code]
       properties:
-        type: { type: string, enum: [store, category, product, coupon, none] }
+        type: { type: string, enum: [store, category, product, coupon, none, promo, campaign], description: 'v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega' }
         id: { type: [string, 'null'], format: uuid }
-        code: { type: [string, 'null'], description: Código do cupom }
+        code: { type: [string, 'null'], description: 'Código do cupom ou da lista automática' }
     Banner:
       type: object
       required: [id, title, image, destination, position]
@@ -14541,7 +15460,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 80 }
         imageAssetId: { type: string, format: uuid }
         cityId: { type: [string, 'null'], format: uuid }
-        destinationType: { type: string, enum: [store, category, product, coupon, none] }
+        destinationType: { type: string, enum: [store, category, product, coupon, none, promo, campaign] }
         destinationId: { type: [string, 'null'], format: uuid }
         destinationCode: { type: [string, 'null'], minLength: 1, maxLength: 20 }
         startsAt: { type: string, format: date-time }
@@ -14556,7 +15475,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 80 }
         imageAssetId: { type: string, format: uuid }
         cityId: { type: [string, 'null'], format: uuid }
-        destinationType: { type: string, enum: [store, category, product, coupon, none] }
+        destinationType: { type: string, enum: [store, category, product, coupon, none, promo, campaign] }
         destinationId: { type: [string, 'null'], format: uuid }
         destinationCode: { type: [string, 'null'], minLength: 1, maxLength: 20 }
         startsAt: { type: string, format: date-time }
@@ -16602,7 +17521,7 @@ components:
       additionalProperties: false
       required: [targetType, targetId, reason]
       properties:
-        targetType: { type: string, enum: [review, product, store] }
+        targetType: { type: string, enum: [review, product, store, store_notice] }
         targetId: { type: string, format: uuid }
         reason: { type: string, enum: [offensive, 'false', prohibited, scam, other] }
         text: { type: string, maxLength: 200 }
@@ -16616,7 +17535,7 @@ components:
             type: object
             required: [targetType, targetId, reports, reasons, oldestAt, overdue, title, excerpt, available]
             properties:
-              targetType: { type: string, enum: [review, product, store] }
+              targetType: { type: string, enum: [review, product, store, store_notice] }
               targetId: { type: string, format: uuid }
               reports: { type: integer }
               reasons: { type: array, items: { type: string } }
@@ -16630,7 +17549,7 @@ components:
       type: object
       required: [targetType, targetId, title, excerpt, available, item, reports]
       properties:
-        targetType: { type: string, enum: [review, product, store] }
+        targetType: { type: string, enum: [review, product, store, store_notice] }
         targetId: { type: string, format: uuid }
         title: { type: string }
         excerpt: { type: [string, 'null'] }

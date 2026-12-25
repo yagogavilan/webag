@@ -981,6 +981,453 @@ export interface AddTestGuestRequest {
   phone?: string;
 }
 
+export interface FollowStoreRequest {
+  /** @maxLength 10 */
+  acceptedTextVersion: string;
+}
+
+export interface StoreFollowState {
+  storeId: string;
+  following: boolean;
+  /** @nullable */
+  followedAt: string | null;
+  consentVersion: string;
+  consentText: string;
+}
+
+export type FollowedStorePageDataItemLogoUrls = {[key: string]: string};
+
+export type FollowedStorePageDataItemLogo = {
+  urls: FollowedStorePageDataItemLogoUrls;
+};
+
+export type FollowedStorePageDataItem = {
+  storeId: string;
+  storeName: string;
+  logo: FollowedStorePageDataItemLogo;
+  available: boolean;
+  followedAt: string;
+};
+
+export interface FollowedStorePage {
+  data: FollowedStorePageDataItem[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type StoreFollowerPageDataItem = {
+  firstName: string;
+  /**
+     * Nulo: mostrar "Bairro não informado"
+     * @nullable
+     */
+  neighborhood: string | null;
+};
+
+export interface StoreFollowerPage {
+  total: number;
+  data: StoreFollowerPageDataItem[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type NoticeImageUrls = {[key: string]: string};
+
+export interface NoticeImage {
+  urls: NoticeImageUrls;
+}
+
+export type NoticeStatus = typeof NoticeStatus[keyof typeof NoticeStatus];
+
+
+export const NoticeStatus = {
+  scheduled: 'scheduled',
+  sending: 'sending',
+  sent: 'sent',
+  page_only: 'page_only',
+  failed: 'failed',
+  cancelled: 'cancelled',
+} as const;
+
+export type NoticePushState = typeof NoticePushState[keyof typeof NoticePushState];
+
+
+export const NoticePushState = {
+  available: 'available',
+  disabled: 'disabled',
+  zero_limit: 'zero_limit',
+  limit_reached: 'limit_reached',
+} as const;
+
+export type PublishNoticeRequestChannel = typeof PublishNoticeRequestChannel[keyof typeof PublishNoticeRequestChannel];
+
+
+export const PublishNoticeRequestChannel = {
+  push: 'push',
+  page: 'page',
+} as const;
+
+export interface PublishNoticeRequest {
+  /** @maxLength 120 */
+  text: string;
+  imageAssetId?: string;
+  channel: PublishNoticeRequestChannel;
+  acceptOfferTerms?: boolean;
+}
+
+/**
+ * @nullable
+ */
+export type StoreNoticeRemovedBy = typeof StoreNoticeRemovedBy[keyof typeof StoreNoticeRemovedBy] | null;
+
+
+export const StoreNoticeRemovedBy = {
+  store: 'store',
+  admin: 'admin',
+} as const;
+
+export interface StoreNotice {
+  id: string;
+  text: string;
+  image: NoticeImage | null;
+  status: NoticeStatus;
+  createdAt: string;
+  /** @nullable */
+  scheduledFor: string | null;
+  /** @nullable */
+  publishedAt: string | null;
+  /** @nullable */
+  expiresAt: string | null;
+  recipients: number;
+  /** @nullable */
+  removedAt: string | null;
+  /** @nullable */
+  removedBy: StoreNoticeRemovedBy;
+  /** @nullable */
+  removalReason: string | null;
+  /**
+     * Só no histórico: primeiro nome
+     * @nullable
+     */
+  authorName?: string | null;
+}
+
+export interface StoreNoticePage {
+  data: StoreNotice[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface PublicStoreNotice {
+  id: string;
+  storeId: string;
+  text: string;
+  image: NoticeImage | null;
+  publishedAt: string;
+  expiresAt: string;
+}
+
+export interface PublicStoreNoticeList {
+  data: PublicStoreNotice[];
+  /** @nullable */
+  nextCursor: null;
+}
+
+export interface NoticeWindow {
+  used: number;
+  limit: number;
+  releasesAt: string;
+}
+
+export type NoticeQuotaSendWindow = {
+  from: string;
+  to: string;
+  open: boolean;
+  nextSendAt: string;
+};
+
+export interface NoticeQuota {
+  state: NoticePushState;
+  followers: number;
+  offerTermsAccepted: boolean;
+  sendWindow: NoticeQuotaSendWindow;
+  referenceDay: string;
+  day: NoticeWindow;
+  week: NoticeWindow;
+  month: NoticeWindow;
+}
+
+export interface NoticeLimitValues {
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perDay: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perWeek: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perMonth: number;
+}
+
+/**
+ * Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)
+ */
+export interface NoticeClientCaps {
+  perDay: number;
+  perWeek: number;
+}
+
+export interface NoticeLimitChange {
+  at: string;
+  /** @nullable */
+  actorName: string | null;
+  action: string;
+  before: unknown;
+  after: unknown;
+  /** @nullable */
+  reason: string | null;
+}
+
+export interface NoticeDefaults {
+  perDay: number;
+  perWeek: number;
+  perMonth: number;
+  /** Sempre false: loja nova nasce com o envio desligado */
+  enabled: boolean;
+  clientCaps: NoticeClientCaps;
+  changes: NoticeLimitChange[];
+}
+
+export type AdminStoreNoticeItemStoreStatus = typeof AdminStoreNoticeItemStoreStatus[keyof typeof AdminStoreNoticeItemStoreStatus];
+
+
+export const AdminStoreNoticeItemStoreStatus = {
+  approved: 'approved',
+  suspended: 'suspended',
+} as const;
+
+export type AdminStoreNoticeItemUsage = {
+  day: number;
+  week: number;
+  month: number;
+};
+
+export interface AdminStoreNoticeItem {
+  storeId: string;
+  storeName: string;
+  storeStatus: AdminStoreNoticeItemStoreStatus;
+  enabled: boolean;
+  perDay: number;
+  perWeek: number;
+  perMonth: number;
+  usage: AdminStoreNoticeItemUsage;
+  state: NoticePushState;
+  followers: number;
+  updatedAt: string;
+}
+
+export interface AdminStoreNoticeList {
+  data: AdminStoreNoticeItem[];
+  /** @nullable */
+  nextCursor: string | null;
+  totalStores: number;
+  enabledStores: number;
+}
+
+/**
+ * @nullable
+ */
+export type AdminStoreNoticeDetailSendsItemRemovedBy = typeof AdminStoreNoticeDetailSendsItemRemovedBy[keyof typeof AdminStoreNoticeDetailSendsItemRemovedBy] | null;
+
+
+export const AdminStoreNoticeDetailSendsItemRemovedBy = {
+  store: 'store',
+  admin: 'admin',
+} as const;
+
+export type AdminStoreNoticeDetailSendsItem = {
+  id: string;
+  createdAt: string;
+  /** @nullable */
+  authorName: string | null;
+  text: string;
+  status: NoticeStatus;
+  recipients: number;
+  /** @nullable */
+  removedAt: string | null;
+  /** @nullable */
+  removedBy: AdminStoreNoticeDetailSendsItemRemovedBy;
+};
+
+export type AdminStoreNoticeDetail = AdminStoreNoticeItem & {
+  clientCaps: NoticeClientCaps;
+  sends: AdminStoreNoticeDetailSendsItem[];
+  changes: NoticeLimitChange[];
+};
+
+export type PromoItemType = typeof PromoItemType[keyof typeof PromoItemType];
+
+
+export const PromoItemType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export interface PromoItem {
+  type: PromoItemType;
+  id: string;
+  name: string;
+  image: NoticeImage;
+  price: Money | null;
+  originalPrice: Money | null;
+  /** @nullable */
+  discountPercent: number | null;
+  storeId: string;
+  storeName: string;
+}
+
+export interface PromoPage {
+  id: string;
+  title: string;
+  text: string;
+  image: NoticeImage;
+  /** @nullable */
+  endsAt: string | null;
+  items: PromoItem[];
+}
+
+export type PromoItemRefType = typeof PromoItemRefType[keyof typeof PromoItemRefType];
+
+
+export const PromoItemRefType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export interface PromoItemRef {
+  type: PromoItemRefType;
+  id: string;
+}
+
+export type AdminPromoPageItemsItemType = typeof AdminPromoPageItemsItemType[keyof typeof AdminPromoPageItemsItemType];
+
+
+export const AdminPromoPageItemsItemType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export type AdminPromoPageItemsItem = {
+  type: AdminPromoPageItemsItemType;
+  id: string;
+  name: string;
+  /** false: "não aparece no app" */
+  available: boolean;
+};
+
+export interface AdminPromoPage {
+  id: string;
+  title: string;
+  text: string;
+  imageAssetId: string;
+  image: NoticeImage;
+  /** @nullable */
+  cityId: string | null;
+  startsAt: string;
+  /** @nullable */
+  endsAt: string | null;
+  active: boolean;
+  /** Vigente e com 1+ item disponível */
+  live: boolean;
+  items: AdminPromoPageItemsItem[];
+}
+
+export interface AdminPromoPageList {
+  data: AdminPromoPage[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface CreatePromoPageRequest {
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  title: string;
+  /** @maxLength 200 */
+  text?: string;
+  imageAssetId: string;
+  /** @nullable */
+  cityId?: string | null;
+  startsAt: string;
+  /** @nullable */
+  endsAt?: string | null;
+  active?: boolean;
+  /**
+     * @minItems 1
+     * @maxItems 70
+     */
+  items: PromoItemRef[];
+}
+
+export interface UpdatePromoPageRequest {
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  title?: string;
+  /** @maxLength 200 */
+  text?: string;
+  imageAssetId?: string;
+  /** @nullable */
+  cityId?: string | null;
+  startsAt?: string;
+  /** @nullable */
+  endsAt?: string | null;
+  active?: boolean;
+  /**
+     * @minItems 1
+     * @maxItems 70
+     */
+  items?: PromoItemRef[];
+}
+
+export interface TestSummaryRow {
+  storeId?: string;
+  storeName?: string;
+  orders: number;
+  accepted: number;
+  delivered: number;
+  refused: number;
+  cancelledByCustomer: number;
+  cancelledByStore: number;
+  cancelledBySystem: number;
+  cancelledByAdmin: number;
+  noShows: number;
+  simulatedCommission: Money;
+  followers: number;
+  noticesSent: number;
+  /** Clientes com 2 ou mais pedidos na loja no período */
+  repeatCustomers: number;
+}
+
+export type TestSummaryReportPeriod = {
+  from: string;
+  to: string;
+};
+
+export interface TestSummaryReport {
+  period: TestSummaryReportPeriod;
+  data: TestSummaryRow[];
+  totals: TestSummaryRow;
+}
+
 export interface CommissionTotals {
   orders: number;
   sales: Money;
@@ -2309,6 +2756,7 @@ export const UploadCreateRequestPurpose = {
   store_document: 'store_document',
   banner: 'banner',
   exchange_photo: 'exchange_photo',
+  store_notice: 'store_notice',
 } as const;
 
 export interface UploadCreateRequest {
@@ -2343,6 +2791,7 @@ export const MediaAssetPurpose = {
   store_document: 'store_document',
   banner: 'banner',
   exchange_photo: 'exchange_photo',
+  store_notice: 'store_notice',
 } as const;
 
 export type MediaAssetStatus = typeof MediaAssetStatus[keyof typeof MediaAssetStatus];
@@ -4046,6 +4495,9 @@ export interface UpdateAddressRequest {
   isDefault?: true;
 }
 
+/**
+ * v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega
+ */
 export type BannerDestinationType = typeof BannerDestinationType[keyof typeof BannerDestinationType];
 
 
@@ -4055,14 +4507,17 @@ export const BannerDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface BannerDestination {
+  /** v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega */
   type: BannerDestinationType;
   /** @nullable */
   id: string | null;
   /**
-     * Código do cupom
+     * Código do cupom ou da lista automática
      * @nullable
      */
   code: string | null;
@@ -4126,6 +4581,8 @@ export const CreateBannerRequestDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface CreateBannerRequest {
@@ -4165,6 +4622,8 @@ export const UpdateBannerRequestDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface UpdateBannerRequest {
@@ -7627,6 +8086,7 @@ export const ContentReportRequestTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ContentReportRequestReason = typeof ContentReportRequestReason[keyof typeof ContentReportRequestReason];
@@ -7655,6 +8115,7 @@ export const ContentReportQueueDataItemTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ContentReportQueueDataItem = {
@@ -7683,6 +8144,7 @@ export const ContentReportCaseTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 /**
@@ -13449,6 +13911,7 @@ export const ListMyReports200DataItemTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ListMyReports200DataItem = {
@@ -13480,6 +13943,7 @@ export const ListContentReportsTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ListContentReportsStatus = typeof ListContentReportsStatus[keyof typeof ListContentReportsStatus];
@@ -13931,6 +14395,122 @@ export type ListTestGuestsParams = {
    * @maximum 50
    */
   limit?: LimitParameter;
+};
+
+export type RemoveStoreNoticeBodyReasonCode = typeof RemoveStoreNoticeBodyReasonCode[keyof typeof RemoveStoreNoticeBodyReasonCode];
+
+
+export const RemoveStoreNoticeBodyReasonCode = {
+  offense: 'offense',
+  personal_data: 'personal_data',
+  illegal: 'illegal',
+  spam: 'spam',
+} as const;
+
+export type RemoveStoreNoticeBody = {
+  reasonCode: RemoveStoreNoticeBodyReasonCode;
+  /** @maxLength 150 */
+  note?: string;
+  disableSends?: boolean;
+};
+
+export type ListMyStoreFollowsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreFollowersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreNoticesParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreNoticeSettingsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type UpdateStoreNoticeSettingsBody = {
+  enabled?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perDay?: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perWeek?: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perMonth?: number;
+};
+
+export type ListPromoPagesParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type GetTestSummaryReportParams = {
+  from: string;
+  to: string;
+};
+
+export type ExportTestSummaryReportParams = {
+  from: string;
+  to: string;
 };
 
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
@@ -20490,7 +21070,7 @@ export const getCreateUploadUrl = () => {
 }
 
 /**
- * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
+ * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `store_notice` (v1.2, imagem da novidade: JPG/PNG/WebP até 5 MB, só o dono, re-codificada sem EXIF). `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
  * @summary Pedir um upload (POST pré-assinado)
  */
 export const createUpload = async (uploadCreateRequest: UploadCreateRequest, options?: Parameters<typeof apiFetch>[1]): Promise<createUploadResponse> => {
@@ -33321,7 +33901,7 @@ export type getContentReportResponseError = (getContentReportResponse401 | getCo
 
 export type getContentReportResponse = (getContentReportResponseSuccess | getContentReportResponseError)
 
-export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store',
+export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,) => {
 
 
@@ -33333,7 +33913,7 @@ export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store
 /**
  * @summary Caso: item denunciado e denúncias (denunciante abreviado)
  */
-export const getContentReport = async (targetType: 'review' | 'product' | 'store',
+export const getContentReport = async (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getContentReportResponse> => {
 
   return apiFetch<getContentReportResponse>(getGetContentReportUrl(targetType,targetId),
@@ -33386,7 +33966,7 @@ export type keepReportedContentResponseError = (keepReportedContentResponse400 |
 
 export type keepReportedContentResponse = (keepReportedContentResponseSuccess | keepReportedContentResponseError)
 
-export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'store',
+export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,) => {
 
 
@@ -33399,7 +33979,7 @@ export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'st
  * `moderation:write`. 409 `REPORT_ALREADY_HANDLED` se não há denúncia aberta.
  * @summary Manter (encerra as denúncias e avisa os denunciantes por e-mail)
  */
-export const keepReportedContent = async (targetType: 'review' | 'product' | 'store',
+export const keepReportedContent = async (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,
     keepReportedContentBody: KeepReportedContentBody, options?: Parameters<typeof apiFetch>[1]): Promise<keepReportedContentResponse> => {
 
@@ -39076,6 +39656,1506 @@ export const removeTestGuest = async (guestId: string, options?: Parameters<type
   {
     ...options,
     method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type removeStoreNoticeResponse200 = {
+  data: ContentReportOutcome
+  status: 200
+}
+
+export type removeStoreNoticeResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type removeStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeStoreNoticeResponseSuccess = (removeStoreNoticeResponse200) & {
+  headers: Headers;
+};
+export type removeStoreNoticeResponseError = (removeStoreNoticeResponse400 | removeStoreNoticeResponse401 | removeStoreNoticeResponse403 | removeStoreNoticeResponse404) & {
+  headers: Headers;
+};
+
+export type removeStoreNoticeResponse = (removeStoreNoticeResponseSuccess | removeStoreNoticeResponseError)
+
+export const getRemoveStoreNoticeUrl = (targetId: string,) => {
+
+
+
+
+  return `/v1/admin/content-reports/store_notice/${targetId}/remove`
+}
+
+/**
+ * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado.
+ * @summary Remover a novidade de uma loja (WB-416), com ou sem denúncia
+ */
+export const removeStoreNotice = async (targetId: string,
+    removeStoreNoticeBody: RemoveStoreNoticeBody, options?: Parameters<typeof apiFetch>[1]): Promise<removeStoreNoticeResponse> => {
+
+  return apiFetch<removeStoreNoticeResponse>(getRemoveStoreNoticeUrl(targetId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(removeStoreNoticeBody)
+  }
+);}
+
+
+
+export type listMyStoreFollowsResponse200 = {
+  data: FollowedStorePage
+  status: 200
+}
+
+export type listMyStoreFollowsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listMyStoreFollowsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listMyStoreFollowsResponseSuccess = (listMyStoreFollowsResponse200) & {
+  headers: Headers;
+};
+export type listMyStoreFollowsResponseError = (listMyStoreFollowsResponse400 | listMyStoreFollowsResponse401) & {
+  headers: Headers;
+};
+
+export type listMyStoreFollowsResponse = (listMyStoreFollowsResponseSuccess | listMyStoreFollowsResponseError)
+
+export const getListMyStoreFollowsUrl = (params?: ListMyStoreFollowsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/me/follows?${stringifiedParams}` : `/v1/me/follows`
+}
+
+/**
+ * @summary Lojas cujas novidades o cliente recebe (WB-413)
+ */
+export const listMyStoreFollows = async (params?: ListMyStoreFollowsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listMyStoreFollowsResponse> => {
+
+  return apiFetch<listMyStoreFollowsResponse>(getListMyStoreFollowsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreFollowResponse200 = {
+  data: StoreFollowState
+  status: 200
+}
+
+export type getStoreFollowResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreFollowResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreFollowResponseSuccess = (getStoreFollowResponse200) & {
+  headers: Headers;
+};
+export type getStoreFollowResponseError = (getStoreFollowResponse401 | getStoreFollowResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreFollowResponse = (getStoreFollowResponseSuccess | getStoreFollowResponseError)
+
+export const getGetStoreFollowUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * O app mostra `consentText` antes de ligar e devolve `consentVersion` no PUT.
+ * @summary Estado da chave de novidades e o texto do consentimento
+ */
+export const getStoreFollow = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreFollowResponse> => {
+
+  return apiFetch<getStoreFollowResponse>(getGetStoreFollowUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type followStoreResponse200 = {
+  data: StoreFollowState
+  status: 200
+}
+
+export type followStoreResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type followStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type followStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type followStoreResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type followStoreResponseSuccess = (followStoreResponse200) & {
+  headers: Headers;
+};
+export type followStoreResponseError = (followStoreResponse400 | followStoreResponse401 | followStoreResponse404 | followStoreResponse409) & {
+  headers: Headers;
+};
+
+export type followStoreResponse = (followStoreResponseSuccess | followStoreResponseError)
+
+export const getFollowStoreUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * Desligado por padrão e separado do favorito. A loja passa a ver o primeiro nome e o bairro do cliente. 409 `CONSENT_OUTDATED` se `acceptedTextVersion` não for a atual; 404 para loja indisponível. O app pede a permissão de push nesse momento.
+ * @summary Ativar novidades e promoções da loja (opt-in, LGPD)
+ */
+export const followStore = async (storeId: string,
+    followStoreRequest: FollowStoreRequest, options?: Parameters<typeof apiFetch>[1]): Promise<followStoreResponse> => {
+
+  return apiFetch<followStoreResponse>(getFollowStoreUrl(storeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(followStoreRequest)
+  }
+);}
+
+
+
+export type unfollowStoreResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unfollowStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type unfollowStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type unfollowStoreResponseSuccess = (unfollowStoreResponse204) & {
+  headers: Headers;
+};
+export type unfollowStoreResponseError = (unfollowStoreResponse401 | unfollowStoreResponse404) & {
+  headers: Headers;
+};
+
+export type unfollowStoreResponse = (unfollowStoreResponseSuccess | unfollowStoreResponseError)
+
+export const getUnfollowStoreUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * @summary Desativar (vale inclusive para aviso já agendado)
+ */
+export const unfollowStore = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<unfollowStoreResponse> => {
+
+  return apiFetch<unfollowStoreResponse>(getUnfollowStoreUrl(storeId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type listStoreNoticesPublicResponse200 = {
+  data: PublicStoreNoticeList
+  status: 200
+}
+
+export type listStoreNoticesPublicResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreNoticesPublicResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listStoreNoticesPublicResponseSuccess = (listStoreNoticesPublicResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticesPublicResponseError = (listStoreNoticesPublicResponse404 | listStoreNoticesPublicResponse429) & {
+  headers: Headers;
+};
+
+export type listStoreNoticesPublicResponse = (listStoreNoticesPublicResponseSuccess | listStoreNoticesPublicResponseError)
+
+export const getListStoreNoticesPublicUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/browse/stores/${storeId}/notices`
+}
+
+/**
+ * @summary Novidades no ar na página da loja (7 dias)
+ */
+export const listStoreNoticesPublic = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticesPublicResponse> => {
+
+  return apiFetch<listStoreNoticesPublicResponse>(getListStoreNoticesPublicUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticePublicResponse200 = {
+  data: PublicStoreNotice
+  status: 200
+}
+
+export type getStoreNoticePublicResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticePublicResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type getStoreNoticePublicResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getStoreNoticePublicResponseSuccess = (getStoreNoticePublicResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticePublicResponseError = (getStoreNoticePublicResponse404 | getStoreNoticePublicResponse410 | getStoreNoticePublicResponse429) & {
+  headers: Headers;
+};
+
+export type getStoreNoticePublicResponse = (getStoreNoticePublicResponseSuccess | getStoreNoticePublicResponseError)
+
+export const getGetStoreNoticePublicUrl = (noticeId: string,) => {
+
+
+
+
+  return `/v1/browse/notices/${noticeId}`
+}
+
+/**
+ * Push: `data = { type: 'store_notice', storeId, noticeId }`. 410 `NOTICE_REMOVED` se foi apagado, removido ou venceu.
+ * @summary Um aviso (destino do toque no push)
+ */
+export const getStoreNoticePublic = async (noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticePublicResponse> => {
+
+  return apiFetch<getStoreNoticePublicResponse>(getGetStoreNoticePublicUrl(noticeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeQuotaResponse200 = {
+  data: NoticeQuota
+  status: 200
+}
+
+export type getStoreNoticeQuotaResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeQuotaResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeQuotaResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticeQuotaResponseSuccess = (getStoreNoticeQuotaResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeQuotaResponseError = (getStoreNoticeQuotaResponse401 | getStoreNoticeQuotaResponse403 | getStoreNoticeQuotaResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeQuotaResponse = (getStoreNoticeQuotaResponseSuccess | getStoreNoticeQuotaResponseError)
+
+export const getGetStoreNoticeQuotaUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notice-quota`
+}
+
+/**
+ * Só o dono (403 para funcionário, 404 para outra loja). Os contadores são os do dia em que um envio feito agora sairia (`referenceDay`: hoje, ou amanhã depois das 20h).
+ * @summary Contadores de avisos da loja (restam X de A no dia, semana e mês)
+ */
+export const getStoreNoticeQuota = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeQuotaResponse> => {
+
+  return apiFetch<getStoreNoticeQuotaResponse>(getGetStoreNoticeQuotaUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listStoreFollowersResponse200 = {
+  data: StoreFollowerPage
+  status: 200
+}
+
+export type listStoreFollowersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreFollowersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreFollowersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreFollowersResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreFollowersResponseSuccess = (listStoreFollowersResponse200) & {
+  headers: Headers;
+};
+export type listStoreFollowersResponseError = (listStoreFollowersResponse400 | listStoreFollowersResponse401 | listStoreFollowersResponse403 | listStoreFollowersResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreFollowersResponse = (listStoreFollowersResponseSuccess | listStoreFollowersResponseError)
+
+export const getListStoreFollowersUrl = (storeId: string,
+    params?: ListStoreFollowersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/followers?${stringifiedParams}` : `/v1/stores/${storeId}/followers`
+}
+
+/**
+ * Só o dono. Nenhum sobrenome, contato, endereço ou identificador de conta. Sem exportação.
+ * @summary Quem ativou os avisos: só primeiro nome e bairro (WB-418)
+ */
+export const listStoreFollowers = async (storeId: string,
+    params?: ListStoreFollowersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreFollowersResponse> => {
+
+  return apiFetch<listStoreFollowersResponse>(getListStoreFollowersUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listStoreNoticesResponse200 = {
+  data: StoreNoticePage
+  status: 200
+}
+
+export type listStoreNoticesResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreNoticesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreNoticesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreNoticesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreNoticesResponseSuccess = (listStoreNoticesResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticesResponseError = (listStoreNoticesResponse400 | listStoreNoticesResponse401 | listStoreNoticesResponse403 | listStoreNoticesResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreNoticesResponse = (listStoreNoticesResponseSuccess | listStoreNoticesResponseError)
+
+export const getListStoreNoticesUrl = (storeId: string,
+    params?: ListStoreNoticesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/notices?${stringifiedParams}` : `/v1/stores/${storeId}/notices`
+}
+
+/**
+ * @summary Histórico de avisos da loja, inclusive apagados
+ */
+export const listStoreNotices = async (storeId: string,
+    params?: ListStoreNoticesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticesResponse> => {
+
+  return apiFetch<listStoreNoticesResponse>(getListStoreNoticesUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type publishStoreNoticeResponse201 = {
+  data: StoreNotice
+  status: 201
+}
+
+export type publishStoreNoticeResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type publishStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type publishStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type publishStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type publishStoreNoticeResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type publishStoreNoticeResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type publishStoreNoticeResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type publishStoreNoticeResponseSuccess = (publishStoreNoticeResponse201) & {
+  headers: Headers;
+};
+export type publishStoreNoticeResponseError = (publishStoreNoticeResponse400 | publishStoreNoticeResponse401 | publishStoreNoticeResponse403 | publishStoreNoticeResponse404 | publishStoreNoticeResponse409 | publishStoreNoticeResponse422 | publishStoreNoticeResponse429) & {
+  headers: Headers;
+};
+
+export type publishStoreNoticeResponse = (publishStoreNoticeResponseSuccess | publishStoreNoticeResponseError)
+
+export const getPublishStoreNoticeUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices`
+}
+
+/**
+ * Só o dono; `Idempotency-Key` obrigatória. `channel: push` avisa os seguidores: 1 envio = 1 unidade no dia, na semana e no mês, dentro da janela 9h-20h (fora dela `status: scheduled`). `channel: page` só publica na página e não consome. Sem seguidor, `push` vira publicação na página (`page_only`, não conta).
+ * Erros (nada é consumido): 400 `text` (vazio, mais de 120, link ou telefone); 409 `NOTICE_PUSH_DISABLED` (desligado pelo admin ou limite zero), `NOTICE_LIMIT_REACHED` (com `exhausted` e `releasesAt`), `STORE_NOT_ACTIVE`, `IDEMPOTENCY_KEY_REUSED`; 422 `OFFER_TERMS_REQUIRED` no 1º aviso sem `acceptOfferTerms: true`, `MEDIA_NOT_USABLE`; 429 (20 publicações por dia).
+ * @summary Publicar e, se escolhido, enviar aos seguidores (WB-414)
+ */
+export const publishStoreNotice = async (storeId: string,
+    publishNoticeRequest: PublishNoticeRequest, options?: Parameters<typeof apiFetch>[1]): Promise<publishStoreNoticeResponse> => {
+
+  return apiFetch<publishStoreNoticeResponse>(getPublishStoreNoticeUrl(storeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(publishNoticeRequest)
+  }
+);}
+
+
+
+export type cancelStoreNoticeResponse200 = {
+  data: StoreNotice
+  status: 200
+}
+
+export type cancelStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type cancelStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type cancelStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type cancelStoreNoticeResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type cancelStoreNoticeResponseSuccess = (cancelStoreNoticeResponse200) & {
+  headers: Headers;
+};
+export type cancelStoreNoticeResponseError = (cancelStoreNoticeResponse401 | cancelStoreNoticeResponse403 | cancelStoreNoticeResponse404 | cancelStoreNoticeResponse409) & {
+  headers: Headers;
+};
+
+export type cancelStoreNoticeResponse = (cancelStoreNoticeResponseSuccess | cancelStoreNoticeResponseError)
+
+export const getCancelStoreNoticeUrl = (storeId: string,
+    noticeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices/${noticeId}/cancel`
+}
+
+/**
+ * 409 `NOTICE_NOT_CANCELLABLE` se já saiu. Idempotente.
+ * @summary Cancelar envio agendado (devolve o limite)
+ */
+export const cancelStoreNotice = async (storeId: string,
+    noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<cancelStoreNoticeResponse> => {
+
+  return apiFetch<cancelStoreNoticeResponse>(getCancelStoreNoticeUrl(storeId,noticeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type removeStoreNoticeByStoreResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeStoreNoticeByStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeStoreNoticeByStoreResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeStoreNoticeByStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeStoreNoticeByStoreResponseSuccess = (removeStoreNoticeByStoreResponse204) & {
+  headers: Headers;
+};
+export type removeStoreNoticeByStoreResponseError = (removeStoreNoticeByStoreResponse401 | removeStoreNoticeByStoreResponse403 | removeStoreNoticeByStoreResponse404) & {
+  headers: Headers;
+};
+
+export type removeStoreNoticeByStoreResponse = (removeStoreNoticeByStoreResponseSuccess | removeStoreNoticeByStoreResponseError)
+
+export const getRemoveStoreNoticeByStoreUrl = (storeId: string,
+    noticeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices/${noticeId}`
+}
+
+/**
+ * @summary Apagar da loja (o histórico fica; enviado continua contando)
+ */
+export const removeStoreNoticeByStore = async (storeId: string,
+    noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<removeStoreNoticeByStoreResponse> => {
+
+  return apiFetch<removeStoreNoticeByStoreResponse>(getRemoveStoreNoticeByStoreUrl(storeId,noticeId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeDefaultsResponse200 = {
+  data: NoticeDefaults
+  status: 200
+}
+
+export type getStoreNoticeDefaultsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeDefaultsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeDefaultsResponseSuccess = (getStoreNoticeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeDefaultsResponseError = (getStoreNoticeDefaultsResponse401 | getStoreNoticeDefaultsResponse403) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeDefaultsResponse = (getStoreNoticeDefaultsResponseSuccess | getStoreNoticeDefaultsResponseError)
+
+export const getGetStoreNoticeDefaultsUrl = () => {
+
+
+
+
+  return `/v1/admin/store-notices/defaults`
+}
+
+/**
+ * @summary Padrão para lojas novas, teto por cliente e histórico
+ */
+export const getStoreNoticeDefaults = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeDefaultsResponse> => {
+
+  return apiFetch<getStoreNoticeDefaultsResponse>(getGetStoreNoticeDefaultsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setStoreNoticeDefaultsResponse200 = {
+  data: NoticeDefaults
+  status: 200
+}
+
+export type setStoreNoticeDefaultsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setStoreNoticeDefaultsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setStoreNoticeDefaultsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setStoreNoticeDefaultsResponseSuccess = (setStoreNoticeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type setStoreNoticeDefaultsResponseError = (setStoreNoticeDefaultsResponse400 | setStoreNoticeDefaultsResponse401 | setStoreNoticeDefaultsResponse403) & {
+  headers: Headers;
+};
+
+export type setStoreNoticeDefaultsResponse = (setStoreNoticeDefaultsResponseSuccess | setStoreNoticeDefaultsResponseError)
+
+export const getSetStoreNoticeDefaultsUrl = () => {
+
+
+
+
+  return `/v1/admin/store-notices/defaults`
+}
+
+/**
+ * 400 se dia > semana ou semana > mês. Auditado.
+ * @summary Mudar o padrão (as lojas atuais não mudam)
+ */
+export const setStoreNoticeDefaults = async (noticeLimitValues: NoticeLimitValues, options?: Parameters<typeof apiFetch>[1]): Promise<setStoreNoticeDefaultsResponse> => {
+
+  return apiFetch<setStoreNoticeDefaultsResponse>(getSetStoreNoticeDefaultsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(noticeLimitValues)
+  }
+);}
+
+
+
+export type listStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeList
+  status: 200
+}
+
+export type listStoreNoticeSettingsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreNoticeSettingsResponseSuccess = (listStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticeSettingsResponseError = (listStoreNoticeSettingsResponse400 | listStoreNoticeSettingsResponse401 | listStoreNoticeSettingsResponse403) & {
+  headers: Headers;
+};
+
+export type listStoreNoticeSettingsResponse = (listStoreNoticeSettingsResponseSuccess | listStoreNoticeSettingsResponseError)
+
+export const getListStoreNoticeSettingsUrl = (params?: ListStoreNoticeSettingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/store-notices/stores?${stringifiedParams}` : `/v1/admin/store-notices/stores`
+}
+
+/**
+ * Lojas aprovadas e suspensas, por nome.
+ * @summary Notificações das lojas: situação, uso, limites e inscritos (DEC-149)
+ */
+export const listStoreNoticeSettings = async (params?: ListStoreNoticeSettingsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticeSettingsResponse> => {
+
+  return apiFetch<listStoreNoticeSettingsResponse>(getListStoreNoticeSettingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeDetail
+  status: 200
+}
+
+export type getStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeSettingsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticeSettingsResponseSuccess = (getStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeSettingsResponseError = (getStoreNoticeSettingsResponse401 | getStoreNoticeSettingsResponse403 | getStoreNoticeSettingsResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeSettingsResponse = (getStoreNoticeSettingsResponseSuccess | getStoreNoticeSettingsResponseError)
+
+export const getGetStoreNoticeSettingsUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/store-notices/stores/${storeId}`
+}
+
+/**
+ * @summary Detalhe da loja: limites, uso, envios e alterações
+ */
+export const getStoreNoticeSettings = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeSettingsResponse> => {
+
+  return apiFetch<getStoreNoticeSettingsResponse>(getGetStoreNoticeSettingsUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeDetail
+  status: 200
+}
+
+export type updateStoreNoticeSettingsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updateStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateStoreNoticeSettingsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateStoreNoticeSettingsResponseSuccess = (updateStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateStoreNoticeSettingsResponseError = (updateStoreNoticeSettingsResponse400 | updateStoreNoticeSettingsResponse401 | updateStoreNoticeSettingsResponse403 | updateStoreNoticeSettingsResponse404) & {
+  headers: Headers;
+};
+
+export type updateStoreNoticeSettingsResponse = (updateStoreNoticeSettingsResponseSuccess | updateStoreNoticeSettingsResponseError)
+
+export const getUpdateStoreNoticeSettingsUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/store-notices/stores/${storeId}`
+}
+
+/**
+ * Vale na hora. Inteiros de 0 a 999; dia <= semana <= mês (400 aponta o campo). Desligar bloqueia só o push.
+ * @summary Ligar, desligar e mudar limites (só super admin, auditado)
+ */
+export const updateStoreNoticeSettings = async (storeId: string,
+    updateStoreNoticeSettingsBody: UpdateStoreNoticeSettingsBody, options?: Parameters<typeof apiFetch>[1]): Promise<updateStoreNoticeSettingsResponse> => {
+
+  return apiFetch<updateStoreNoticeSettingsResponse>(getUpdateStoreNoticeSettingsUrl(storeId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateStoreNoticeSettingsBody)
+  }
+);}
+
+
+
+export type getPromoPageResponse200 = {
+  data: PromoPage
+  status: 200
+}
+
+export type getPromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getPromoPageResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type getPromoPageResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getPromoPageResponseSuccess = (getPromoPageResponse200) & {
+  headers: Headers;
+};
+export type getPromoPageResponseError = (getPromoPageResponse404 | getPromoPageResponse410 | getPromoPageResponse429) & {
+  headers: Headers;
+};
+
+export type getPromoPageResponse = (getPromoPageResponseSuccess | getPromoPageResponseError)
+
+export const getGetPromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/promo-pages/${pageId}`
+}
+
+/**
+ * Só itens disponíveis agora, na ordem do admin. 410 `PROMO_ENDED` ("Essa promoção acabou") fora do período, desativada ou sem item disponível.
+ * @summary Página de promoção (WB-412), preço vigente
+ */
+export const getPromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getPromoPageResponse> => {
+
+  return apiFetch<getPromoPageResponse>(getGetPromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listPromoPagesResponse200 = {
+  data: AdminPromoPageList
+  status: 200
+}
+
+export type listPromoPagesResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listPromoPagesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPromoPagesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listPromoPagesResponseSuccess = (listPromoPagesResponse200) & {
+  headers: Headers;
+};
+export type listPromoPagesResponseError = (listPromoPagesResponse400 | listPromoPagesResponse401 | listPromoPagesResponse403) & {
+  headers: Headers;
+};
+
+export type listPromoPagesResponse = (listPromoPagesResponseSuccess | listPromoPagesResponseError)
+
+export const getListPromoPagesUrl = (params?: ListPromoPagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/promo-pages?${stringifiedParams}` : `/v1/admin/promo-pages`
+}
+
+/**
+ * @summary Páginas de promoção
+ */
+export const listPromoPages = async (params?: ListPromoPagesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPromoPagesResponse> => {
+
+  return apiFetch<listPromoPagesResponse>(getListPromoPagesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createPromoPageResponse201 = {
+  data: AdminPromoPage
+  status: 201
+}
+
+export type createPromoPageResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type createPromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createPromoPageResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type createPromoPageResponseSuccess = (createPromoPageResponse201) & {
+  headers: Headers;
+};
+export type createPromoPageResponseError = (createPromoPageResponse400 | createPromoPageResponse401 | createPromoPageResponse403 | createPromoPageResponse422) & {
+  headers: Headers;
+};
+
+export type createPromoPageResponse = (createPromoPageResponseSuccess | createPromoPageResponseError)
+
+export const getCreatePromoPageUrl = () => {
+
+
+
+
+  return `/v1/admin/promo-pages`
+}
+
+/**
+ * A imagem é um upload `banner` (2:1). 400 sem título ou item, fim antes do início ou item inexistente. Auditado.
+ * @summary Criar página (até 20 lojas e 50 produtos)
+ */
+export const createPromoPage = async (createPromoPageRequest: CreatePromoPageRequest, options?: Parameters<typeof apiFetch>[1]): Promise<createPromoPageResponse> => {
+
+  return apiFetch<createPromoPageResponse>(getCreatePromoPageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createPromoPageRequest)
+  }
+);}
+
+
+
+export type getAdminPromoPageResponse200 = {
+  data: AdminPromoPage
+  status: 200
+}
+
+export type getAdminPromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminPromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminPromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getAdminPromoPageResponseSuccess = (getAdminPromoPageResponse200) & {
+  headers: Headers;
+};
+export type getAdminPromoPageResponseError = (getAdminPromoPageResponse401 | getAdminPromoPageResponse403 | getAdminPromoPageResponse404) & {
+  headers: Headers;
+};
+
+export type getAdminPromoPageResponse = (getAdminPromoPageResponseSuccess | getAdminPromoPageResponseError)
+
+export const getGetAdminPromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Uma página, com a disponibilidade de cada item
+ */
+export const getAdminPromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminPromoPageResponse> => {
+
+  return apiFetch<getAdminPromoPageResponse>(getGetAdminPromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updatePromoPageResponse200 = {
+  data: AdminPromoPage
+  status: 200
+}
+
+export type updatePromoPageResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updatePromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updatePromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updatePromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updatePromoPageResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type updatePromoPageResponseSuccess = (updatePromoPageResponse200) & {
+  headers: Headers;
+};
+export type updatePromoPageResponseError = (updatePromoPageResponse400 | updatePromoPageResponse401 | updatePromoPageResponse403 | updatePromoPageResponse404 | updatePromoPageResponse422) & {
+  headers: Headers;
+};
+
+export type updatePromoPageResponse = (updatePromoPageResponseSuccess | updatePromoPageResponseError)
+
+export const getUpdatePromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Editar a página (`items` substitui a lista)
+ */
+export const updatePromoPage = async (pageId: string,
+    updatePromoPageRequest: UpdatePromoPageRequest, options?: Parameters<typeof apiFetch>[1]): Promise<updatePromoPageResponse> => {
+
+  return apiFetch<updatePromoPageResponse>(getUpdatePromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updatePromoPageRequest)
+  }
+);}
+
+
+
+export type deletePromoPageResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type deletePromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type deletePromoPageResponseSuccess = (deletePromoPageResponse204) & {
+  headers: Headers;
+};
+export type deletePromoPageResponseError = (deletePromoPageResponse401 | deletePromoPageResponse403 | deletePromoPageResponse404) & {
+  headers: Headers;
+};
+
+export type deletePromoPageResponse = (deletePromoPageResponseSuccess | deletePromoPageResponseError)
+
+export const getDeletePromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Excluir (banners que apontavam para ela saem do carrossel)
+ */
+export const deletePromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<deletePromoPageResponse> => {
+
+  return apiFetch<deletePromoPageResponse>(getDeletePromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getTestSummaryReportResponse200 = {
+  data: TestSummaryReport
+  status: 200
+}
+
+export type getTestSummaryReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getTestSummaryReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getTestSummaryReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getTestSummaryReportResponseSuccess = (getTestSummaryReportResponse200) & {
+  headers: Headers;
+};
+export type getTestSummaryReportResponseError = (getTestSummaryReportResponse400 | getTestSummaryReportResponse401 | getTestSummaryReportResponse403) & {
+  headers: Headers;
+};
+
+export type getTestSummaryReportResponse = (getTestSummaryReportResponseSuccess | getTestSummaryReportResponseError)
+
+export const getGetTestSummaryReportUrl = (params: GetTestSummaryReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/reports/test-summary?${stringifiedParams}` : `/v1/admin/reports/test-summary`
+}
+
+/**
+ * Pedidos criados no período (Brasília, até 366 dias). Comissão simulada só de pedidos entregues, já descontadas as devoluções.
+ * @summary Números do teste por loja (WB-405), sem dado pessoal de cliente
+ */
+export const getTestSummaryReport = async (params: GetTestSummaryReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<getTestSummaryReportResponse> => {
+
+  return apiFetch<getTestSummaryReportResponse>(getGetTestSummaryReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type exportTestSummaryReportResponse200 = {
+  data: string
+  status: 200
+}
+
+export type exportTestSummaryReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type exportTestSummaryReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type exportTestSummaryReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type exportTestSummaryReportResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type exportTestSummaryReportResponseSuccess = (exportTestSummaryReportResponse200) & {
+  headers: Headers;
+};
+export type exportTestSummaryReportResponseError = (exportTestSummaryReportResponse400 | exportTestSummaryReportResponse401 | exportTestSummaryReportResponse403 | exportTestSummaryReportResponse429) & {
+  headers: Headers;
+};
+
+export type exportTestSummaryReportResponse = (exportTestSummaryReportResponseSuccess | exportTestSummaryReportResponseError)
+
+export const getExportTestSummaryReportUrl = (params: ExportTestSummaryReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/reports/test-summary.csv?${stringifiedParams}` : `/v1/admin/reports/test-summary.csv`
+}
+
+/**
+ * @summary CSV dos números do teste (auditado, sem dado pessoal)
+ */
+export const exportTestSummaryReport = async (params: ExportTestSummaryReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<exportTestSummaryReportResponse> => {
+
+  return apiFetch<exportTestSummaryReportResponse>(getExportTestSummaryReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
 
 
   }

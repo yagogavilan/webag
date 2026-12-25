@@ -18,6 +18,7 @@ const base = {
   categoryId: z.uuid().optional(),
 };
 const filters = z.strictObject(base);
+const periodQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date() });
 const listQuery = z.strictObject({ ...base, status: z.enum(ORDER_STATUSES).optional(), cursor: z.string().max(300).optional(), limit: limitQuery });
 const financeQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), cityId: z.uuid().optional(), storeId: z.uuid().optional() });
 const commissionQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), storeId: z.uuid().optional() });
@@ -58,6 +59,24 @@ export class ReportsController {
     await this.audit.recordStandalone(ctx, { action: 'report.export', targetType: 'report', targetId: 'operations', after: { ...query } });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="relatorio-operacao-${query.from}-${query.to}.csv"`);
+    return csv;
+  }
+
+  /** WB-405: números do teste por loja, sem dado pessoal. */
+  @AdminOnly('reports:operations')
+  @Get('test-summary')
+  testSummary(@Query(new ZodPipe(periodQuery)) query: z.infer<typeof periodQuery>) {
+    return this.reports.testSummary(query);
+  }
+
+  @AdminOnly('reports:operations')
+  @RateLimit({ name: 'admin-report-export', limit: 30, windowSeconds: 3600 })
+  @Get('test-summary.csv')
+  async testSummaryCsv(@Query(new ZodPipe(periodQuery)) query: z.infer<typeof periodQuery>, @Ctx() ctx: RequestContext, @Res({ passthrough: true }) res: Response): Promise<string> {
+    const csv = await this.reports.testSummaryCsv(query);
+    await this.audit.recordStandalone(ctx, { action: 'report.export', targetType: 'report', targetId: 'test-summary', after: { ...query } });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="numeros-do-teste-${query.from}-${query.to}.csv"`);
     return csv;
   }
 

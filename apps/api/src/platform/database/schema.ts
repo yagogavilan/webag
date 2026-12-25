@@ -21,3 +21,4 @@ export * from '../../modules/feedback/db/schema.js';
 export * from '../../modules/campaigns/db/schema.js';
 export * from '../../modules/dashboards/db/schema.js';
 export * from '../../modules/analytics/db/schema.js';
+export * from '../../modules/notices/db/schema.js';

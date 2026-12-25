@@ -441,6 +441,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       await count('searchHistory', tx.delete(t.searchHistory).where(eq(t.searchHistory.userId, userId)).returning({ userId: t.searchHistory.userId }));
       await count('carts', tx.delete(t.carts).where(eq(t.carts.userId, userId)).returning({ id: t.carts.id }));
       await count('pushDevices', tx.delete(t.pushDevices).where(eq(t.pushDevices.userId, userId)).returning({ id: t.pushDevices.id }));
+      // v1.2 (WB-413 C7): adesões a avisos de lojas e o registro de envio por destinatário.
+      await count('storeFollows', tx.delete(t.storeFollows).where(eq(t.storeFollows.userId, userId)).returning({ storeId: t.storeFollows.storeId }));
+      await count('storeNoticeRecipients', tx.delete(t.storeNoticeRecipients).where(eq(t.storeNoticeRecipients.userId, userId)).returning({ noticeId: t.storeNoticeRecipients.noticeId }));
       await count('testGuests', tx.delete(t.testGuests).where(eq(t.testGuests.claimedByUserId, userId)).returning({ id: t.testGuests.id }));
       await count('sessions', tx.delete(t.sessions).where(eq(t.sessions.userId, userId)).returning({ id: t.sessions.id }));
       await tx.delete(t.authCodes).where(eq(t.authCodes.userId, userId));

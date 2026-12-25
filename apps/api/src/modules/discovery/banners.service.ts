@@ -1,16 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { CacheService } from '../../platform/cache/cache.service.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
-import { AuditService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { categories, cities } from '../admin/db/schema.js';
 import { products } from '../catalog/db/schema.js';
 import { MediaService, type MediaAsset } from '../media/index.js';
 import { mediaAssets } from '../media/db/schema.js';
 import { stores } from '../stores/db/schema.js';
-import { banners, type BannerDestination } from './db/schema.js';
+import { paymentReady } from '../stores/payment-ready.sql.js';
+import { banners, BANNER_CAMPAIGNS, type BannerDestination } from './db/schema.js';
+import { PromoPagesService } from './promo-pages.service.js';
 
 export type Banner = typeof banners.$inferSelect;
 
@@ -39,6 +41,8 @@ export class BannersService {
     private readonly media: MediaService,
     private readonly audit: AuditService,
     private readonly params: ParametersService,
+    private readonly promos: PromoPagesService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   present(banner: Banner, asset: MediaAsset | null) {
@@ -62,8 +66,25 @@ export class BannersService {
         .where(and(eq(banners.active, true), lte(banners.startsAt, now), gt(banners.endsAt, now), cityId ? or(isNull(banners.cityId), eq(banners.cityId, cityId)) : isNull(banners.cityId)))
         .orderBy(asc(banners.position), asc(banners.createdAt))
         .limit(MAX_ACTIVE_PER_SCOPE);
-      return rows.map((row) => this.present(row.banner, row.asset));
+      const dead = await this.deadDestinations(rows.map((r) => r.banner), cityId);
+      return rows.filter((row) => !dead.has(row.banner.id)).map((row) => this.present(row.banner, row.asset));
     });
+  }
+
+  /** WB-410 C4 / WB-412 C4: banner cujo destino acabou (loja indisponível, produto fora, promoção encerrada ou vazia) sai do carrossel. */
+  private async deadDestinations(rows: Banner[], cityId: string | undefined): Promise<Set<string>> {
+    const ids = (type: BannerDestination) => rows.filter((b) => b.destinationType === type && b.destinationId).map((b) => b.destinationId!);
+    const inApp = await this.flags.paymentInApp();
+    const [storeIds, productIds, promoIds] = [ids('store'), ids('product'), ids('promo')];
+    const [okStores, okProducts, okPromos] = await Promise.all([
+      storeIds.length ? this.db.select({ id: stores.id }).from(stores).where(and(inArray(stores.id, storeIds), eq(stores.status, 'approved'), paymentReady(sql`${stores.id}`, inApp))) : [],
+      productIds.length
+        ? this.db.select({ id: products.id }).from(products).innerJoin(stores, eq(stores.id, products.storeId)).where(and(inArray(products.id, productIds), eq(products.status, 'active'), inArray(products.moderationStatus, ['ok', 'review']), eq(stores.status, 'approved')))
+        : [],
+      this.promos.liveWithItems(promoIds, cityId),
+    ]);
+    const live: Partial<Record<BannerDestination, Set<string>>> = { store: new Set(okStores.map((r) => r.id)), product: new Set(okProducts.map((r) => r.id)), promo: okPromos };
+    return new Set(rows.filter((b) => b.destinationId && live[b.destinationType] && !live[b.destinationType]!.has(b.destinationId)).map((b) => b.id));
   }
 
   /** WB-115 C5: o app avisa a impressão e o clique; só conta banner vigente (sem dado do aparelho nem do cliente). */
@@ -111,6 +132,13 @@ export class BannersService {
       case 'coupon':
         if (!input.destinationCode) throw bad('destinationCode', 'Informe o código do cupom.');
         break;
+      case 'campaign':
+        if (!(BANNER_CAMPAIGNS as readonly string[]).includes(input.destinationCode ?? '')) throw bad('destinationCode', 'Escolha a lista: maiores descontos, entrega grátis ou melhor avaliadas.');
+        break;
+      case 'promo':
+        if (!input.destinationId) throw bad('destinationId', 'Informe o destino do banner.');
+        await this.promos.assertLinkable(input.destinationId);
+        break;
       default: {
         if (!input.destinationId) throw bad('destinationId', 'Informe o destino do banner.');
         const table = { store: stores, category: categories, product: products }[input.destinationType];
@@ -147,8 +175,8 @@ export class BannersService {
       imageAssetId: input.imageAssetId,
       cityId: input.cityId ?? null,
       destinationType: input.destinationType,
-      destinationId: input.destinationType === 'none' || input.destinationType === 'coupon' ? null : (input.destinationId ?? null),
-      destinationCode: input.destinationType === 'coupon' ? (input.destinationCode ?? null) : null,
+      destinationId: ['none', 'coupon', 'campaign'].includes(input.destinationType) ? null : (input.destinationId ?? null),
+      destinationCode: ['coupon', 'campaign'].includes(input.destinationType) ? (input.destinationCode ?? null) : null,
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       position: input.position ?? 0,

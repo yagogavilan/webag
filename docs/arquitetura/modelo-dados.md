@@ -248,6 +248,19 @@ Reversão: `drizzle/down/0067.sql` (recusa se já houver pedido direto: aí só 
 
 Regras: o bloqueio por não comparecimento é por (cliente, loja); `cliente_ausente_espera_min` (padrão 10). Reversão: `drizzle/down/0068.sql`.
 
+## v1.2 leva B: novidades das lojas e páginas de promoção (migração 0069, ADR-022)
+
+| Tabela | Conteúdo e regras |
+|---|---|
+| `store_follows` | PK (`user_id`, `store_id`); `id` (cursor do lojista, nunca o da conta), `consent_version`, `followed_at`, `unfollowed_at`. Ativo = `unfollowed_at` nulo. Apagada na exclusão da conta |
+| `store_notice_defaults` | Uma linha (`id = 1`): padrão para loja nova (sem linha: 1/2/8) |
+| `store_notice_limits` | Por loja: `enabled` (nasce falso), `per_day <= per_week <= per_month` (CHECK), aceite de oferta. Alterações em `audit_log` (`store_notice_limits.update`) |
+| `store_notices` | Texto (120), imagem, `status` (`scheduled`, `sending`, `sent`, `page_only`, `failed`, `cancelled`), `push_day` (dia de São Paulo em que conta), `published_at`/`expires_at` (7 dias), `removed_at`/`removed_by`. Nunca apagada. Consome limite: `scheduled`, `sending`, `sent` |
+| `store_notice_recipients` | PK (`notice_id`, `user_id`): no máximo 1 push por aviso e pessoa; base do teto por cliente (`aviso_cliente_max_dia`/`_semana`) |
+| `promo_pages`, `promo_page_items` | Página (título 40, texto 200, imagem, cidade, período, ativa) e itens ordenados (loja OU produto). Não guardam preço |
+
+Também: `banners.destination_type` aceita `promo` e `campaign`; `media_assets.purpose` aceita `store_notice`; `content_reports.target_type` aceita `store_notice`. Parâmetros: `aviso_loja_janela`, `aviso_cliente_max_dia`, `aviso_cliente_max_semana`. Reversão: `drizzle/down/0069.sql` (perde os dados dessas tabelas).
+
 ## Mapa das migrações (0000 a 0053)
 Aplicadas em ordem por `pnpm db:migrate` (Drizzle). O arquivo `apps/api/drizzle/<n>_*.sql` é a verdade; esta tabela só orienta a leitura.
 

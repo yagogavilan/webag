@@ -254,6 +254,15 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       .where(eq(t.termsAcceptances.userId, userId))
       .orderBy(asc(t.termsAcceptances.acceptedAt));
     const devices = await this.db.select().from(t.pushDevices).where(eq(t.pushDevices.userId, userId));
+    const followRows = await this.db.select({ f: t.storeFollows, storeName: t.stores.name }).from(t.storeFollows).innerJoin(t.stores, eq(t.stores.id, t.storeFollows.storeId)).where(eq(t.storeFollows.userId, userId)).limit(MAX_ROWS);
+    const noticeRows = await this.db
+      .select({ text: t.storeNotices.text, storeName: t.stores.name, sentAt: t.storeNoticeRecipients.sentAt })
+      .from(t.storeNoticeRecipients)
+      .innerJoin(t.storeNotices, eq(t.storeNotices.id, t.storeNoticeRecipients.noticeId))
+      .innerJoin(t.stores, eq(t.stores.id, t.storeNotices.storeId))
+      .where(and(eq(t.storeNoticeRecipients.userId, userId), eq(t.storeNoticeRecipients.status, 'sent')))
+      .orderBy(desc(t.storeNoticeRecipients.sentAt))
+      .limit(MAX_ROWS);
     const guestRows = await this.db.select().from(t.testGuests).where(eq(t.testGuests.claimedByUserId, userId));
     const sessionRows = await this.db.select().from(t.sessions).where(eq(t.sessions.userId, userId)).orderBy(desc(t.sessions.createdAt)).limit(50);
     const redemptions = await this.db.select({ r: t.couponRedemptions, code: t.coupons.code }).from(t.couponRedemptions).innerJoin(t.coupons, eq(t.coupons.id, t.couponRedemptions.couponId)).where(eq(t.couponRedemptions.userId, userId)).limit(MAX_ROWS);
@@ -294,6 +303,9 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       consents: consentRows.map((c) => ({ purpose: c.purpose, granted: c.granted, textVersion: c.textVersion, channel: c.channel, at: iso(c.createdAt) })),
       termsAcceptances: acceptances.map((a) => ({ document: a.type, version: a.version, acceptedAt: iso(a.a.acceptedAt), ip: a.a.ip, platform: a.a.platform })),
       pushDevices: devices.map((d) => ({ platform: d.platform, registeredAt: iso(d.createdAt), lastSeenAt: iso(d.lastSeenAt) })),
+      // v1.2 (WB-413): consentimento por loja (versão do texto e datas) e os avisos recebidos.
+      storeFollows: followRows.map(({ f, storeName }) => ({ store: storeName, consentVersion: f.consentVersion, followedAt: iso(f.followedAt), unfollowedAt: iso(f.unfollowedAt) })),
+      storeNoticesReceived: noticeRows.map((n) => ({ store: n.storeName, text: n.text, receivedAt: iso(n.sentAt) })),
       // SEC-234: a linha da lista de convidados do teste fechado usada por esta conta.
       testInvitation: guestRows.map((g) => ({ name: g.name, email: g.email, phone: g.phone, claimedAt: iso(g.claimedAt), invitedAt: iso(g.createdAt) })),
       // SEC-164 (b): art. 19, II, declaração completa: denúncias feitas pelo titular e campanhas de push recebidas.

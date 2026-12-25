@@ -101,6 +101,7 @@ const reportSchema = z.strictObject({ targetType: z.enum(REPORT_TARGETS), target
 const queueQuery = z.strictObject({ targetType: z.enum(REPORT_TARGETS), status: z.enum(['open', 'handled']).optional(), cursor: z.string().max(300).optional(), limit: limitQuery });
 const keepSchema = z.strictObject({ note: z.string().trim().min(3).max(200).optional() });
 const removeSchema = z.strictObject({ reasonCode: z.enum(REMOVAL_REASONS), note: z.string().trim().max(150).optional() });
+const removeNoticeSchema = z.strictObject({ reasonCode: z.enum(REMOVAL_REASONS), note: z.string().trim().max(150).optional(), disableSends: z.boolean().optional() });
 const targetParam = (type: string): (typeof REPORT_TARGETS)[number] => {
   if (!(REPORT_TARGETS as readonly string[]).includes(type)) throw errors.notFound();
   return type as (typeof REPORT_TARGETS)[number];
@@ -157,12 +158,20 @@ export class AdminContentReportsController {
     return this.reports.removeReview(ctx, idParam(id), body.reasonCode, body.note);
   }
 
+  /** WB-416: remover uma novidade de loja (some do app na hora; a loja vê o motivo). */
+  @AdminOnly('moderation:write')
+  @Post('store_notice/:targetId/remove')
+  @HttpCode(200)
+  removeNotice(@Ctx() ctx: RequestContext, @Param('targetId') id: string, @Body(new ZodPipe(removeNoticeSchema)) body: z.infer<typeof removeNoticeSchema>) {
+    return this.reports.removeNotice(ctx, idParam(id), body);
+  }
+
   @AdminOnly('moderation:write')
   @Post(':targetType/:targetId/forward')
   @HttpCode(200)
   forward(@Ctx() ctx: RequestContext, @Param('targetType') type: string, @Param('targetId') id: string) {
     const target = targetParam(type);
-    if (target === 'review') throw errors.validation([{ field: 'targetType', message: 'Avaliação se mantém ou se remove; só produto e loja são encaminhados.' }]);
+    if (target === 'review' || target === 'store_notice') throw errors.validation([{ field: 'targetType', message: 'Avaliação e novidade se mantêm ou se removem; só produto e loja são encaminhados.' }]);
     return this.reports.forward(ctx, target, idParam(id));
   }
 }
