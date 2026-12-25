@@ -2,7 +2,7 @@
 
 > Autor: product-designer. Data: 2026-12-25. PRD: `docs/produto/prd/v1-2-teste-real-app-cliente.md` (WB-400 a 416, RN-T##), com o qual esta spec está alinhada; divergências na §8. Protótipo: `docs/prototipo/app-cliente-v3.html` (menu "Telas"). Tokens: `docs/design/tokens.json`, marca v3.
 > Substitui: `onda-3-descoberta-cliente.md` D5 (layout e banner "sem rotação automática") e D7 (grade de produtos vira lista). O resto vale, inclusive 0.6 (visitante e retorno exato).
-> Atualizado em 2026-12-25 — DEC-161 a DEC-165 (§2 e §6). **O QA testa contra este texto**; o protótipo está desatualizado na folha de filtros (botão com contagem) e não cobre convite, teto diário e folha de trocas.
+> Atualizado em 2026-12-25 — DEC-161 a DEC-167 (§2 e §6). **O QA testa contra este texto**; o protótipo está desatualizado na folha de filtros (botão com contagem) e não cobre convite, teto diário e folha de trocas.
 
 ## 0. Convenções
 
@@ -195,7 +195,7 @@ Sem campos de cartão, CPF ou chave Pix. E-mail não confirmado e convite: §6.5
 | `EMAIL_UNVERIFIED`, `NOT_INVITED` | §6.5 | |
 | Loja fechada, estoque, preço, alcance | Textos atuais (WB-023) | Atuais |
 
-`DAILY_ORDER_LIMIT`, **mudança de texto a aplicar** (app `checkout.dailyLimit` e o `detail` da API, que o app mostra primeiro): o limite é de 24 horas corridas, então o texto antigo "Tente de novo amanhã." pode ser falso. Sem "Tentar de novo" (repetiria o erro).
+`DAILY_ORDER_LIMIT`: o limite é de 24 horas corridas, então o texto não diz "amanhã" (vale para o app e para o `detail` da API, que o app mostra primeiro). Sem "Tentar de novo" (repetiria o erro).
 
 ### 6.3 Depois de confirmar
 - "Pedido enviado." / "A loja ainda vai aceitar." · previsão · "R$ 154,80 · teste, nada será cobrado". "Acompanhar pedido".
@@ -221,7 +221,7 @@ Atraso vale só para entrega: "A loja já está levando o seu pedido. Se quiser 
 
 ### 6.5 Convite do teste fechado e e-mail não confirmado
 
-*Atualizado em 2026-12-25 — DEC-164, DEC-165.* O convite é **só por e-mail** e passa a valer quando o e-mail é confirmado.
+*Atualizado em 2026-12-25 — DEC-164 a DEC-167.* O convite é **só por e-mail** e passa a valer quando o e-mail é confirmado.
 
 | Momento / `code` | Texto | Ação |
 |---|---|---|
@@ -230,12 +230,15 @@ Atraso vale só para entrega: "A loja já está levando o seu pedido. Se quiser 
 | Enviar pedido, `EMAIL_UNVERIFIED` (422) | "Falta confirmar seu e-mail para fazer o pedido. Sua sacola continua salva." | "Confirmar e-mail" |
 | Tela do código | "Enviamos um código de 6 dígitos para {email}." + "Reenviar código" · "Corrigir e-mail" | Confirmado: "E-mail confirmado." e volta para Revisar pedido |
 | Enviar pedido, `NOT_INVITED` (e-mail trocado, convite removido ou já usado por outra conta). **Texto novo** (`checkout.notInvited`) | "O teste é fechado e o e-mail desta conta não está na lista de convidados. Fale com o suporte." | "Falar com o suporte" (sem WhatsApp configurado, abre a Ajuda) |
+| "Corrigir e-mail", 403 `NOT_INVITED` (o endereço novo não está na lista) | "O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você." | Erro no campo do e-mail novo. Nada muda: o e-mail anterior e o código já enviado continuam valendo. Mesmo texto no cadastro do painel do lojista |
+
+**Depois da recusa (DEC-167):** ela consome o intervalo de 60 s entre envios. Nova correção ou reenvio dentro do intervalo responde 429: o app mostra "Muitas tentativas. Espere alguns minutos e tente de novo." e o painel do lojista, "Não foi possível trocar o e-mail. Tente de novo." Passados os 60 s, funciona (até o limite de 5 envios por hora). Texto de espera mais preciso fica para depois (não é critério desta versão).
 
 Estados do código (vencido, errado, muitas tentativas, sem conexão): os atuais da tela de código.
 
 ### 6.6 Folha "Política de trocas" da loja, modo direto
 
-*Atualizado em 2026-12-25 — DEC-156, DEC-161, DEC-165.* Aberta pela vitrine e pelo produto. Sem taxa de coleta, sem "Coleta em casa" e sem reembolso pelo app.
+*Atualizado em 2026-12-25 — DEC-156, DEC-161, DEC-165, DEC-166.* Aberta pela vitrine e pelo produto. Sem taxa de coleta, sem "Coleta em casa" e sem reembolso pelo app.
 
 | Bloco | Texto |
 |---|---|
@@ -245,14 +248,24 @@ Estados do código (vencido, errado, muitas tentativas, sem conexão): os atuais
 | "Seus direitos, em qualquer loja" | "Arrependimento: você pode desistir em até 7 dias depois de receber. Leve o produto à loja: ela devolve o valor direto a você." / "Defeito: troca ou devolução do valor pela loja, direto a você." `[HIPÓTESE jurídica, validar antes do G5]` |
 | Rodapé | "Fechar" |
 
-Estados: a folha usa os dados já carregados da loja (carregando, erro e sem conexão são os da vitrine). Modo direto desligado: textos atuais, com a taxa.
-**Depende da API (DEC-165):** o app ainda não recebe o modo de pagamento nessa tela. Até o sinal público chegar, a folha mostra "Coleta em casa: {taxa}": desvio conhecido, **bloqueia o aceite desta seção**.
-**Painel do lojista, mesma regra (dá para fazer já, o painel sabe o modo):** em `/lojista/loja/trocas`, a prévia "Como o cliente vê" mostra "Troca por tamanho ou cor em até {days} dias. O cliente leva o produto à loja." e o campo "Taxa de coleta" sai, com a ajuda "No período de teste não há coleta em casa. O cliente leva o produto à loja."
+Estados: a folha usa os dados já carregados da loja (carregando, erro e sem conexão são os da vitrine).
+**Sinal do modo:** `paymentInApp` de `GET /v1/browse/stores/{id}`. `false` mostra os textos desta tabela; `true` ou ausente, os textos atuais, com a taxa. Critério testável nos dois modos.
+**Painel do lojista, mesma regra:** em `/lojista/loja/trocas`, a prévia "Como o cliente vê" mostra "Troca por tamanho ou cor em até {days} dias. O cliente leva o produto à loja." e o campo "Taxa de coleta" sai, com a ajuda "No período de teste não há coleta em casa. O cliente leva o produto à loja."
 
 ### 6.7 Troca e bloqueio por faltas no modo direto
 
-*Atualizado em 2026-12-25 — DEC-161, DEC-165.*
-- Telas de troca: só "Levar à loja"; textos sem dinheiro pelo app (`direct.exchange*`: "A loja devolve o valor direto a você.", "Nada é cobrado pelo app."). Enquanto o pedido carrega ou falha, a tela **não mostra nenhum texto de dinheiro**.
+*Atualizado em 2026-12-25 — DEC-161, DEC-165, DEC-167.*
+
+**O modo vem do `settlement` da própria troca** (ou das opções de troca, em "Pedir troca"). O pedido só decide se a resposta vier sem o campo.
+
+| `settlement` | Telas de troca |
+|---|---|
+| `direct` | Só "Levar à loja"; textos `direct.exchange*` ("A loja devolve o valor direto a você.", "Nada é cobrado pelo app."). Sem taxa, extrato, Pix ou valor de reembolso |
+| `in_app` | Fluxo com dinheiro: taxa, extrato, Pix e valores de reembolso e diferença, **mesmo se o pedido falhar** |
+| Ausente e pedido não carregado | Nenhum texto de dinheiro; passo "Peça nova ou devolução" e "Troca aprovada." |
+
+- "Acompanhar troca" com falha no pedido: a troca aparece, com o aviso "Não conseguimos carregar o pedido desta troca." + "Tentar de novo"; WhatsApp e endereço da loja voltam quando o pedido carregar.
+- "Pedir troca" precisa do pedido (número, loja e endereço): se ele falhar, estado de erro da tela inteira + "Tentar de novo", sem formulário pela metade.
 - Detalhe de pedido com falta: "A loja registrou que não havia ninguém para receber este pedido." (retirada: "A loja registrou que este pedido não foi retirado no prazo.") · "Faltas repetidas bloqueiam novos pedidos só na loja {store}. Nas outras lojas você continua pedindo." · "Não foi isso? Peça uma revisão." + "Pedir revisão".
 - Folha "Pedir revisão": "A equipe do Webag analisa o que aconteceu. Se a falta for desfeita, ela deixa de contar." · "O que aconteceu? (opcional)", até 300 letras, "Não escreva telefone, CPF ou dados de outras pessoas." · "Enviar pedido de revisão". Depois: "Revisão pedida. A equipe do Webag vai analisar."; no pedido: "Revisão pedida em {date}. A equipe do Webag vai analisar."
 

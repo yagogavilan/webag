@@ -2,7 +2,7 @@
 
 > Autor: product-designer. Data: 2026-12-25. Base: DEC-149 a DEC-155; PRD `produto/prd/v1-2-teste-real-app-cliente.md` (RN-T04, T14 a T19; WB-402, 404, 413 a 419). Protótipo: `docs/prototipo/paineis-v3.html`, botão "Telas".
 > Substitui as seções L1 e L2 de `v1-2-admin-banners-promocoes.md`. Ajustado pela DEC-156.
-> Atualizado em 2026-12-25 — DEC-161 a DEC-165 (§4, §5, §7 e §8), alinhado ao que foi construído. **O QA testa contra este texto**; onde ele divergir do protótipo, vale o texto.
+> Atualizado em 2026-12-25 — DEC-161 a DEC-167 (§4, §5, §7 e §8), alinhado ao que foi construído. **O QA testa contra este texto**; onde ele divergir do protótipo, vale o texto.
 
 Estados comuns a todas as telas: carregando (skeleton com a forma real), erro ("Não conseguimos carregar [o quê]." + "Tentar de novo"), sem conexão ("Sem conexão. Nada foi alterado."; escrita desabilitada), sem permissão ("Você não tem acesso a essa área.").
 
@@ -148,7 +148,15 @@ No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nad
 **Quadro "Vendas do teste":** selo "Simulada, não cobrada" · destaque "Resultado simulado" + "n pedidos entregues" · linhas "Vendas (produtos)", "Entrega da loja", "Devolvido pela loja" (só se houve), "Comissão Webag (simulada)", "Resultado simulado". Só pedidos entregues. Zerado: "Sem comissão no período: R$ 0,00. Ela aparece quando um pedido é entregue."
 
 **Extrato:** seletor "Vendas do teste" | "Vendas reais" (abre no teste se a loja está no teste), uma lista por vez. Linha do teste: número · resultado · "data · Vendas R$ X · Entrega R$ Y · Devolvido R$ Z · Comissão R$ W (simulada)" · selo "Simulado". Desistência total: resultado R$ 0,00, comissão R$ 0,00. Pedido recusado ou cancelado pode aparecer na lista com comissão e resultado R$ 0,00 e não entra no resumo.
-**CSV ("Exportar CSV"):** um arquivo por tipo, `extrato-teste-<de>-a-<ate>.csv` ou `extrato-vendas-reais-<de>-a-<ate>.csv`; coluna `comissao_tipo` = `simulada` ou `real`. Lacuna conhecida (não é critério desta versão): o CSV não tem coluna de entrega, então no teste `vendas - comissao` não fecha com `liquido` quando há entrega.
+**CSV ("Exportar CSV"):** um arquivo por tipo, `extrato-teste-<de>-a-<ate>.csv` ou `extrato-vendas-reais-<de>-a-<ate>.csv`. UTF-8 com BOM, separador `;`, valores em reais com vírgula decimal. *(DEC-167)*
+
+Colunas, nesta ordem (`finance/statement.csv`): `pedido`, `pago_em`, `status_pedido`, `vendas`, `comissao`, `taxa_provedor`, `estornos`, `liquido`, `situacao`, `comissao_tipo` (`simulada` ou `real`), `entrega`.
+
+| Linha | Regra |
+|---|---|
+| Simulada (teste) | `vendas + entrega - estornos - comissao = liquido`, linha a linha e na soma das linhas |
+| Simulada de pedido cancelado ou recusado | Aparece com os valores zerados (`vendas`, `entrega`, `comissao`, `liquido`); não altera as somas. Na tela, a mesma linha pode mostrar Vendas e Entrega do pedido, com resultado e comissão R$ 0,00 |
+| Real | `entrega` sai 0,00 (a taxa não fica com a loja); a fórmula acima é do teste |
 
 | Estado | Texto |
 |---|---|
@@ -160,7 +168,7 @@ No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nad
 
 ## 5. Admin: Clientes bloqueados (WB-404 C5)
 
-*Atualizado em 2026-12-25 — DEC-163, DEC-165*
+*Atualizado em 2026-12-25 — DEC-163, DEC-165, DEC-166*
 
 **Rota:** `/admin/clientes`, menu Operação. **Perfis:** Super admin e Operação desbloqueiam; Suporte só vê, sem o botão, com "Você pode ver. Só Operação e Super admin desbloqueiam." (DEC-156). A API também recusa.
 **Cabeçalho:** "Clientes bloqueados" / "Quem faltou na entrega ou na retirada vezes demais na mesma loja. O bloqueio vale só naquela loja."
@@ -173,7 +181,7 @@ No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nad
 
 **Minimização (LGPD):** e-mail mascarado. **Sem telefone, sem bairro e sem lista de ocorrências no cartão** por enquanto.
 
-**Desbloquear:** "Desbloquear Diego M.?" / "As faltas deixam de contar e a pessoa volta a pedir agora. O motivo vai para a auditoria." Campo "Motivo" (5 a 300 letras; erro "Escreva o motivo do desbloqueio (mínimo 5 caracteres).") · [Desbloquear cliente] [Cancelar]. Sucesso: "Cliente desbloqueado. Registrado na auditoria." Falhas: "Seu perfil não pode desbloquear clientes." / "Não foi possível desbloquear. Nada foi alterado."
+**Desbloquear:** "Desbloquear Diego M.?" / "As faltas deixam de contar e a pessoa volta a pedir agora. O motivo vai para a auditoria." Campo "Motivo" (5 a 300 letras; erro "Escreva o motivo do desbloqueio (mínimo 5 caracteres)."), com a dica sempre visível abaixo: "Não escreva dados pessoais." (ligada ao campo por `aria-describedby`; vale também no desbloqueio pela ficha do cliente) · [Desbloquear cliente] [Cancelar]. Sucesso: "Cliente desbloqueado. Registrado na auditoria." Falhas: "Seu perfil não pode desbloquear clientes." / "Não foi possível desbloquear. Nada foi alterado."
 
 | Estado | Bloqueados | Desbloqueados |
 |---|---|---|
@@ -183,7 +191,7 @@ No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nad
 | Sem conexão | "Sem conexão. Nada foi alterado."; desbloquear desabilitado | Estado de erro sem conexão |
 | Sem permissão | "Sem acesso" (Financeiro) | idem |
 
-**Pendente (DEC-165, próxima rodada da API):** todos os perfis da tela verem todos os desbloqueios. Até lá, quem não é Super admin vê "Aqui aparecem só os desbloqueios feitos por você. O Super admin vê todos." Quando a API entregar, o aviso sai.
+**Aba Desbloqueados:** vem de `GET /v1/admin/direct-orders/unblocked` (`users:read`). Todos os perfis da tela veem os desbloqueios de qualquer autor, com motivo e nome de quem desbloqueou, sem aviso de escopo (DEC-166). Sem o nome: "por admin"; sem o motivo: "Motivo: não informado"; o trecho "faltas deixaram de contar" some se for zero.
 
 ## 6. Acessibilidade, plataforma, eventos
 
@@ -208,7 +216,7 @@ A caixa da região no protótipo é aproximada `[HIPÓTESE]`; quem decide é o s
 
 ## 8. Admin: Convidados do teste (SEC-234, SEC-241)
 
-*Atualizado em 2026-12-25 — DEC-164, DEC-165*
+*Atualizado em 2026-12-25 — DEC-164, DEC-165, DEC-166*
 
 **Objetivo:** liberar, um a um, quem pode criar conta e pedir enquanto o teste é fechado.
 **Rota:** `/admin/convidados`, menu Operação. **Perfis:** Super admin e Operação; os demais: "Sem acesso".
@@ -219,8 +227,8 @@ A caixa da região no protótipo é aproximada `[HIPÓTESE]`; quem decide é o s
 | Bloco | Conteúdo |
 |---|---|
 | "Novo convidado" | "Nome (opcional)" · "E-mail" · "Celular (opcional, só anotação)" · "Adicionar convidado" ("Adicionando…") |
-| Linha | Nome (ou e-mail) + selo · e-mail · celular · "usou em [data e hora]" · "Remover" |
-| Selo | **"Já criou a conta" = o convidado confirmou o e-mail.** "Ainda não usou" cobre também quem criou a conta e não confirmou o código |
+| Linha | Nome (ou e-mail) + selo · e-mail (só quando há nome) · celular · "confirmou em [data e hora]" (só com o e-mail confirmado) · "Remover" |
+| Selo | **"E-mail confirmado"** (o convite já está preso a uma conta) ou **"Ainda não confirmou"** (cobre quem não criou a conta e quem criou e não digitou o código). Texto sempre presente; a cor só reforça |
 
 | Situação | Texto |
 |---|---|
