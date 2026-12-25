@@ -1,6 +1,6 @@
 # Plano de testes G4: v1.2 teste fechado sem pagamento no app
 
-Dono: qa-engineer | Data: 2026-12-25 | Base: PRD `../../produto/prd/v1-2-teste-real-app-cliente.md` (WB-400 a 421, RN-T01 a T19), specs `../../design/telas/v1-2-*.md`, Security `../../seguranca/threat-model-v1-1.md` §21 (Q1 a Q11), DEC-147 a 167, contrato 0.10.1.
+Dono: qa-engineer | Data: 2026-12-25 | Base: PRD `../../produto/prd/v1-2-teste-real-app-cliente.md` (WB-400 a 421, RN-T01 a T20; texto de `c453cdc`), specs `../../design/telas/v1-2-*.md`, Security `../../seguranca/threat-model-v1-1.md` §21 (Q1 a Q11), DEC-147 a 167, contrato 0.10.1.
 
 Estado: plano pronto. **Execução funcional completa fica para a 2ª rodada**, depois do parecer do tech-lead. A prova de banco R1.0 já rodou: `../relatorios/r1-0-prova-banco-v1-2-2026-12-25.md`.
 
@@ -44,9 +44,9 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 ### 3.2 Início, busca, filtros, categorias, carrossel (WB-407, 408, 410)
 | ID | Pri | Caso | Passa quando | Rastreio | Cobertura |
 |---|---|---|---|---|---|
-| G4-DS-01 | P2 | Grade de categorias em 360 pt e fonte ampliada | Até 10 sem rolagem lateral; 11+ vira "Todas"; nada cortado; toque >= 44 pt | WB-407 C1 a C3 | A `m/home`; MA-a (tela pequena, fonte máxima) |
+| G4-DS-01 | P2 | Grade de categorias em 360 pt e fonte ampliada | Todas as categorias na grade, sem rolagem lateral e sem célula "Todas"; nada cortado; toque >= 44 pt | WB-407 C1 a C3 | A `m/home`; MA-a (tela pequena, fonte máxima) |
 | G4-DS-02 | P3 | Categorias vazias ou com erro | Some sem buraco; "Tentar de novo" só no bloco | WB-407 C4, C5 | A `m/home` |
-| G4-DS-03 | P2 | Atalhos Filtros, Descontos, Avaliação, Preço, Favoritas | Cada um abre o resultado certo, filtros visíveis e removíveis | WB-408 C1 a C4 | A `m/home`, `m/search`, `api/search`; S116, S117; MA |
+| G4-DS-03 | P2 | Atalhos Filtros, Maiores descontos, Melhor avaliação (some sem loja com 3+ avaliações), Menor preço, Favoritas | Cada um abre o resultado certo, filtros visíveis e removíveis | WB-408 C1 a C4 | A `m/home`, `m/search`, `api/search`; S116, S117; MA |
 | G4-DS-04 | P2 | Mínimo > máximo; sem resultado; sem rede | Erro no campo; "Limpar filtros"; filtros continuam marcados | WB-408 C5, C6 | A `m/search`; S118 |
 | G4-DS-05 | P2 | Carrossel com 0, 1 e 3 banners, em Entrega e Retirada | 0 some; 1 sem pontos; 3 com pontos e vizinho à vista | WB-410 C1, C2 | A `m/banner-carousel`, `m/home`; MA |
 | G4-DS-06 | P2 | Troca automática (DEC-151) | 5 s, pausa no toque e volta 8 s depois, "Pausar", parado com movimento reduzido, leitor de tela e 2º plano | DEC-151 | A `m/banner-carousel`; MA (rolagem vertical começando no banner, Android) |
@@ -65,14 +65,14 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 | G4-AV-01 | P1 | Ativar: texto de consentimento, versão gravada, permissão do sistema | Chave desligada por padrão; texto antes de ligar | WB-413 C1, C2 | A `api/v12-notices`, `m/notices`; S57; MA-i, MA-a |
 | G4-AV-02 | P1 | Quem ativou: só primeiro nome, bairro e total | Sem sobrenome, contato, endereço ou id na resposta; só o dono | WB-418, RN-T16 | A `api/v12-notices`, `w/store-notices`; S58 |
 | G4-AV-03 | P1 | Desativar (loja, Favoritas, Conta), inclusive com envio agendado | Sai da lista e não recebe | WB-413 C4 | A `api/v12-notices`, `m/notices`; S107 |
-| G4-AV-04 | P1 | Loja nova com envio desligado; admin liga e define dia/semana/mês | Só super admin; dia <= semana <= mês; auditado; 0 desativa | WB-419, DEC-156 | A `api/v12-notices`, `w/store-notices`, `pw/v12-leva-b`; S100 a S102 |
+| G4-AV-04 | P1 | Loja nova com envio desligado; admin liga e define dia/semana/mês | Só super admin; dia <= semana <= mês; auditado; 0 ou desligado permite só publicar na página; agendado de loja desligada não sai nem conta | WB-419, DEC-156 | A `api/v12-notices`, `w/store-notices`, `pw/v12-leva-b`; S100 a S102 |
 | G4-AV-05 | P1 | Cotas: esgotar cada janela; limite reduzido abaixo do usado | Botão bloqueado com qual e quando libera; rascunho mantido | WB-414 C2, C3; 419 C5; RN-T17, T18 | A `api/v12-notices`, `notices.spec.ts`; MW |
 | G4-AV-06 | P1 | 1 vaga, 2 envios simultâneos; toque duplo | Só 1 aceito | WB-414 C4 | A `api/v12-notices`; S105 |
 | G4-AV-07 | P2 | Texto > 120, link, telefone, imagem inválida | Recusa com motivo, sem consumir | WB-414 C5, RN-T15 | A `api/v12-notices`; S103, S104 |
 | G4-AV-08 | P1 | Janela 9h a 20h (São Paulo): 08:59, 09:00, 19:59, 20:00 | Dentro envia; fora agenda 9h; cancelar devolve | RN-T15, WB-414 C6 | A `api/v12-notices`, `notices.spec.ts`; MW (um envio após 20h) |
 | G4-AV-09 | P2 | Teto do cliente somando lojas (3/dia, 10/semana) | Excedente fica só na página, sem consumir | RN-T19, WB-415 C2 | A `api/v12-notices` |
 | G4-AV-10 | P1 [go-live] | Push com app fechado; toque abre o aviso; só quem ativou | 1 push por aparelho; favoritante não recebe | WB-415 C1, C3, C5, C6 | A `m/push-open`; **MA-i e MA-a (sem cobertura automática do push real)** |
-| G4-AV-11 | P2 | Aviso apagado antes do toque; denunciar; admin remove e desliga envios | "Aviso removido"; some; loja informada | WB-415 C4, 416 | A `api/v12-notices`, `m/notices`; MW |
+| G4-AV-11 | P2 | Aviso apagado antes do toque; denunciar; admin remove e desliga envios | "Aviso removido"; some; loja informada; Operação não desliga envios (403) | WB-415 C4, 416 | A `api/v12-notices`, `m/notices`; MW |
 | G4-AV-12 | P3 | Loja sem seguidor / seguidor sem aparelho publica | Fica só na página (`page_only`), cota não consome, loja entende o motivo | RN-T18 | S (envio com 0 aparelhos = `page_only`); MW (conferir o texto) |
 
 ### 3.5 Pedido no modo direto (WB-400, 401, 404, RN-T01 a T06)
@@ -87,7 +87,7 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 | G4-PD-07 | P2 | Telefone para a loja só com pedido aberto, também na retirada | Some depois de concluído | WB-400 C3 | A `api/v12-direct-mode`; S62, S72 |
 | G4-PD-08 | P1 | Aprovar loja sem Mercado Pago; produto visível; onboarding sem etapa de conta | Loja aparece; nada pede MP | WB-401 C1, C2 | A `api/v12-direct-mode`, `pw/v12-teste-fechado`; S34, S37, S46 |
 | G4-PD-09 | P2 | Ligar pagamento sem provedor; virar para `fake`/sandbox com confirmação | 409; só liga com confirmação e auditoria; antigos seguem simulados | WB-401 C4 a C6, 417 C8, Q2 | A `api/v12-payment-switch`, `api/v12-payment-confirmation`; S12 |
-| G4-PD-10 | P1 | Limites: 4º aberto, teto de valor (R$ 500 loja nova / R$ 1.000), 5º/6º do dia, 2 simultâneos para 1 vaga | Mensagem certa, sacola mantida, só 1 criado | WB-404 C1, C2, C4; Q5 | A `api/v12-direct-mode`, `m/direct-mode`; S74, S75 |
+| G4-PD-10 | P1 | Limites: 4º aberto, teto de valor (R$ 500 loja nova / R$ 1.000), 6º em 24 h, 2 simultâneos para 1 vaga | Mensagem certa, sacola mantida, só 1 criado | WB-404 C1, C2, C4; Q5 | A `api/v12-direct-mode`, `m/direct-mode`; S74, S75 |
 
 ### 3.6 Loja: entrega, retirada, código (WB-402)
 | ID | Pri | Caso | Passa quando | Rastreio | Cobertura |
@@ -113,6 +113,7 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 |---|---|---|---|---|---|
 | G4-TR-01 | P1 | Desistência/defeito em pedido entregue | Só "Levar à loja", sem taxa nem dinheiro; código; concluída | C3 | A `api/v12-direct-mode`, `m/exchange`, `pw/v12-teste-fechado`; S90 a S92; MA |
 | G4-TR-02 | P1 | Devolução reduz a comissão simulada; resultado nunca sobe | Comissão proporcional; CSV fecha | C4, DEC-161 B2 | A `api/v12-direct-mode`, `direct.spec.ts`; S93, S94 |
+| G4-TR-04 | P2 | "Política de trocas" na loja, no produto e na prévia do lojista; troca de pedido direto depois de ligar o pagamento | Sem taxa, "Coleta em casa" ou reembolso pelo app; vale o modo do pedido | C7, C8 | A `m/exchange`, `pw/v12-teste-fechado`; MW |
 | G4-TR-03 | P2 | Atraso na entrega da loja; "não recebi" | Fluxos atuais sem prometer estorno | C2, C5 | A `api/v12-direct-mode`; MW |
 
 ### 3.9 Financeiro teste/real, CSV, relatórios (WB-417, 405)
@@ -121,7 +122,7 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 | G4-FN-01 | P1 | 10% sobre produtos, congelada na criação | R$ 5,00 em R$ 50,00; mudar % só afeta novos | C1, C7, RN-T04, DEC-154 | A `api/v12-direct-mode`; S62; MW |
 | G4-FN-02 | P1 | Cliente não vê comissão | Nenhuma tela ou resposta | C2 | A `api/v12-direct-mode`; S70 |
 | G4-FN-03 | P1 | Resumo, extrato, relatórios: simulada separada da real, sem repasse | Real R$ 0,00; nada a receber; zero razão e tentativa | C3 a C5, Q8 | A `api/v12-direct-mode`, `w/finance`, `w/admin-finance`; S120, S122 e psql |
-| G4-FN-04 | P1 | Totais de CSV e tela batem entre si e contam só ENTREGUE | Soma do CSV = resumo | RN-T04 | S. **Falha: BUG-054** |
+| G4-FN-04 | P1 | Totais de CSV e tela batem entre si e contam só ENTREGUE | Soma do CSV = resumo; pedido aberto sai com comissão e líquido R$ 0,00 | RN-T04 | S. **Falha: BUG-054** (critério: WB-417 C4, C5) |
 | G4-FN-05 | P2 | Cancelado/recusado fora dos totais; período vazio | R$ 0,00 e "Sem comissão no período" | C6, C9 | A `api/v12-direct-mode`; S121; MW |
 | G4-FN-06 | P1 | Permissões: loja só a própria; funcionário sem financeiro; admin sem permissão | 403 | C10 | A `api/store-finance`, `api/admin-permission-matrix` |
 | G4-FN-07 | P2 | Abrir CSV no Excel do Windows | Acentos, `;` e decimais certos | C5 | MW (fundador) |
@@ -133,7 +134,7 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 |---|---|---|---|---|---|
 | G4-BN-01 | P1 | Publicar banner com recorte e prévia | No app em até 5 min | 411 C1, C2 | A `api/banners`, `pw/v12-leva-b`; S111, S113; MW. **Em produção falha: BUG-051** |
 | G4-BN-02 | P2 | Limite 6, fim antes do início, destino inativo, formato/5 MB | Não publica e diz por quê | 411 C4, RN-T12 | A `api/v12-direct-mode`, `api/v12-promo-pages` |
-| G4-BN-03 | P2 | Página com produtos e lojas; item esgotado; vazia; encerrada | Preço vigente; item some; "Essa promoção acabou" | 412, RN-T11 | A `api/v12-promo-pages`, `m/promo`, `w/marketing/promo-pages`; S110, S114; MA |
+| G4-BN-03 | P2 | Página com produtos e lojas; item esgotado; vazia; encerrada | Preço vigente; item some; "Sem itens disponíveis agora." ou "Esta promoção terminou.", com "Ver ofertas"; "Campanha" e "Cupom" não são destino no teste | 412, RN-T11 | A `api/v12-promo-pages`, `m/promo`, `w/marketing/promo-pages`; S110, S114; MA |
 | G4-BN-04 | P2 | Ordenar, desativar, duplicar; permissão e auditoria | Loja não cria nem edita | 411 C3, C6; 412 C6 | A `api/banners`, `api/v12-direct-mode`; S112 |
 
 ### 3.11 Versão do app (WB-406 C5, SEC-236/242)
@@ -147,6 +148,7 @@ Sem os itens **[go-live]** (servidor, contas, aparelho) o máximo possível é *
 | ID | Pri | Caso | Passa quando | Rastreio | Cobertura |
 |---|---|---|---|---|---|
 | G4-LC-01 | P1 | "Usar minha localização" no celular do lojista, sem geocodificador | Cadastro conclui | C1 | A `pw/v12-leva-b`, `api/v12-direct-mode`; S32; **MA (Safari e Chrome do celular)** |
+| G4-LC-03 | P2 | Loja aprovada move o ponto mais de 500 m | Alerta ao admin, trilha com antes e depois | C7, DEC-165 | A `api/v12-security` |
 | G4-LC-02 | P1 | Permissão negada; ponto fora da região; loja sem ponto | Explica e mantém o preenchido; 422; aprovação bloqueada até o admin informar | C2 a C4, Q6, DEC-157 | A `api/v12-direct-mode`, `pw/v12-leva-b`; MA |
 
 ### 3.13 Operação, segurança, ambiente (WB-406, 420)
@@ -231,7 +233,3 @@ Não temos device farm. Precisa: 1 Android (de preferência simples), 1 iPhone, 
 
 ## 7. Fora deste plano
 PIX/cartão reais, repasse, cupons (desligados), motoboy Webag, pentest, carga acima do tamanho do teste. Nada aqui valida demanda ou preço (PRD §3).
-
-## 8. Divergências de documento (não são bug de código)
-- PRD §4 e WB-410 C1 ainda dizem que o banner só muda por gesto; a DEC-151 liga a troca automática. PO atualizar o PRD.
-- PRD §3 e RN-T04 citam 15% em exemplos; o padrão é 10% (DEC-154).
