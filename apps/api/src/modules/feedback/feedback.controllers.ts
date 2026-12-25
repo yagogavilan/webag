@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AdminOnly, Ctx, CurrentPrincipal, Public, StorePermission, ViewAs, type Principal, type RequestContext } from '../../platform/auth/decorators.js';
+import { adminHasPermission } from '../../platform/auth/permissions.js';
 import { errors } from '../../platform/http/app-error.js';
 import { ZodPipe } from '../../platform/http/zod.pipe.js';
 import { RateLimit } from '../../platform/ratelimit/rate-limit.guard.js';
@@ -163,6 +164,11 @@ export class AdminContentReportsController {
   @Post('store_notice/:targetId/remove')
   @HttpCode(200)
   removeNotice(@Ctx() ctx: RequestContext, @Param('targetId') id: string, @Body(new ZodPipe(removeNoticeSchema)) body: z.infer<typeof removeNoticeSchema>) {
+    // DEC-162: Operação remove o aviso; desligar o envio da loja é de quem tem `store-notices:write` (super admin). Recusa antes de remover.
+    const profile = ctx.principal?.adminProfile;
+    if (body.disableSends && !(profile && adminHasPermission(profile, 'store-notices:write'))) {
+      throw errors.forbidden('FORBIDDEN', 'Só o super admin desliga o envio de uma loja. Remova o aviso sem desligar.');
+    }
     return this.reports.removeNotice(ctx, idParam(id), body);
   }
 

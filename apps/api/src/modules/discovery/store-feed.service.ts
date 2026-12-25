@@ -105,6 +105,38 @@ export class StoreFeedService {
   /** Catálogo de lojas visíveis (sem a posição do cliente), em memória do processo; ver `directory`. */
   private readonly directories = new LocalTtlCache<Map<string, DirectoryStore>>(8);
 
+  /** Aberta agora e nota, SEM posição (favoritas). Loja que não está no catálogo (sem produto, cidade desativada) fica de fora. */
+  async statusOf(storeIds: string[]): Promise<Map<string, { open: boolean; opensAt: string | null; rating: { average: number | null; count: number; isNew: boolean }; pickupEnabled: boolean }>> {
+    const inApp = await this.flags.paymentInApp();
+    const [delivery, pickup, minRatings] = await Promise.all([this.directory('delivery', inApp), this.directory('pickup', inApp), this.params.getNumber('avaliacao_min_exibicao')]);
+    const now = new Date();
+    const today = new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const result: Awaited<ReturnType<StoreFeedService['statusOf']>> = new Map();
+    for (const id of storeIds) {
+      const entry = delivery.get(id) ?? pickup.get(id);
+      if (!entry) continue;
+      const opening = StoreFeedService.openingOf(entry, today);
+      const open = isOpen(opening, now);
+      result.set(id, { open, opensAt: open ? null : (nextOpening(opening, now)?.toISOString() ?? null), rating: StoreFeedService.ratingOf(entry.row, minRatings), pickupEnabled: entry.row.pickup_enabled });
+    }
+    return result;
+  }
+
+  private static openingOf({ row, weekly, holidays }: DirectoryStore, today: string): OpeningInput {
+    return {
+      hours: weekly,
+      holidays: new Set(holidays.filter((day) => day >= today)),
+      pausedUntil: row.paused_until === null ? null : new Date(row.paused_until),
+      pausedIndefinitely: row.paused_indefinitely,
+    };
+  }
+
+  /** Média pública só a partir de `avaliacao_min_exibicao` avaliações (RN-12); antes disso, "Novo". */
+  private static ratingOf(row: StoreRow, minRatings: number): { average: number | null; count: number; isNew: boolean } {
+    const count = Number(row.rating_count);
+    return { average: count >= minRatings && row.avg_rating !== null ? Math.round(row.avg_rating * 10) / 10 : null, count, isNew: count < minRatings };
+  }
+
   async at(point: GeoPoint, mode: DiscoveryMode): Promise<FeedStore[]> {
     const inApp = await this.flags.paymentInApp();
     return this.cache.wrap('feed', `${mode}:${inApp ? 'app' : 'direct'}:${pointKey(point)}`, FEED_TTL_SECONDS, () => this.compute(point, mode, inApp));
@@ -192,7 +224,8 @@ export class StoreFeedService {
     const feed: FeedStore[] = [];
     const logisticsByCity = new Map<string, Awaited<ReturnType<LogisticsAvailabilityService['status']>>>();
     for (const hit of candidates) {
-      const { row, weekly, holidays, extraCategoryIds, logo } = directory.get(hit.id)!;
+      const entry = directory.get(hit.id)!;
+      const { row, extraCategoryIds, logo } = entry;
       const distanceM = Number(hit.distance_m);
       // L.1 (DEC-036): taxa da tabela do admin (cidade da loja como estimativa; o carrinho usa o destino exato) e raio global.
       const table = row.address_city_id ? ((await feeTables.get(row.address_city_id)) ?? (await feeTables.get(null))) : await feeTables.get(null);
@@ -207,14 +240,9 @@ export class StoreFeedService {
       const deliversHere = fee !== null;
       if (mode === 'delivery' && !deliversHere) continue; // fora do raio da loja: some da lista (RN-04)
 
-      const opening: OpeningInput = {
-        hours: weekly,
-        holidays: new Set(holidays.filter((day) => day >= today)),
-        pausedUntil: row.paused_until === null ? null : new Date(row.paused_until),
-        pausedIndefinitely: row.paused_indefinitely,
-      };
+      const opening = StoreFeedService.openingOf(entry, today);
       const open = isOpen(opening, now);
-      const count = Number(row.rating_count);
+      const rating = StoreFeedService.ratingOf(row, minRatings);
       feed.push({
         id: row.id,
         name: row.name,
@@ -237,10 +265,9 @@ export class StoreFeedService {
         open,
         opensAt: open ? null : (nextOpening(opening, now)?.toISOString() ?? null),
         hoursToday: hoursToday(opening, now),
-        // Média pública só a partir de `avaliacao_min_exibicao` avaliações (RN-12); antes disso, "Novo".
-        ratingAverage: count >= minRatings && row.avg_rating !== null ? Math.round(row.avg_rating * 10) / 10 : null,
-        ratingCount: count,
-        isNew: count < minRatings,
+        ratingAverage: rating.average,
+        ratingCount: rating.count,
+        isNew: rating.isNew,
       });
     }
     return feed;

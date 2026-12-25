@@ -760,15 +760,25 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
     if (ex.resolution === 'refund') {
       refunded = await this.refundAmount(tx, ex, order, item);
       refund = await this.scheduleOrderRefund(tx, order, refunded, `exchange_${ex.type}`, `exchange-refund:${ex.id}`, by.actor, by.userId);
-      // RN-T04: devolução concluída desfaz, na proporção, a comissão SIMULADA do item (no pedido pago quem faz isso é o ledger).
+      // RN-T04 / DEC-161 B2: no pedido direto a devolução concluída desfaz a comissão SIMULADA do item e tira do resultado da loja o que ela
+      // devolveu (no pedido pago quem faz as duas coisas é o ledger).
       if (order.settlement === 'direct') {
-        await tx.update(orders).set({ commissionReturnedCents: sql`least(${orders.commissionCents}, ${orders.commissionReturnedCents} + ${applyBp(item.lineTotalCents, item.commissionPctBp)})`, updatedAt: now }).where(eq(orders.id, order.id));
+        await tx
+          .update(orders)
+          .set({
+            commissionReturnedCents: sql`least(${orders.commissionCents}, ${orders.commissionReturnedCents} + ${applyBp(item.lineTotalCents, item.commissionPctBp)})`,
+            directRefundedCents: sql`least(${orders.totalCents}, ${orders.directRefundedCents} + ${refunded})`,
+            updatedAt: now,
+          })
+          .where(eq(orders.id, order.id));
       }
     } else if (ex.differenceCents < 0) {
       refunded = -ex.differenceCents;
       refund = await this.scheduleOrderRefund(tx, order, refunded, 'exchange_price_difference', `exchange-diff:${ex.id}`, by.actor, by.userId);
     }
-    const base = { receivedAt: ex.receivedAt ?? now, returnToStock, updatedAt: now, ...(refund ? { refundCents: refund.amountCents, refundedAt: now } : {}) };
+    // Sem pagamento no app não há estorno (`refundedAt` vazio), mas o valor que a loja devolve fica registrado na troca.
+    const refundData = refund ? { refundCents: refund.amountCents, refundedAt: now } : order.settlement === 'direct' && refunded > 0 ? { refundCents: refunded } : {};
+    const base = { receivedAt: ex.receivedAt ?? now, returnToStock, updatedAt: now, ...refundData };
     const finishNow = ex.resolution === 'refund' || ex.method === 'drop_at_store';
     if (finishNow) {
       if (ex.resolution === 'replace') await this.commitReservation(tx, ex);

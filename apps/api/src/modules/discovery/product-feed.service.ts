@@ -49,8 +49,10 @@ export interface ProductCard {
   originalPriceCents: number | null;
   discountPercent: number | null;
   categoryId: string | null;
-  store: { id: string; name: string; open: boolean; opensAt: string | null; distanceM: number; etaMinMinutes: number; etaMaxMinutes: number };
+  store: { id: string; name: string; open: boolean; opensAt: string | null; distanceM: number; etaMinMinutes: number; etaMaxMinutes: number; rating: { average: number | null; count: number; isNew: boolean } };
 }
+
+export type ProductCriteria = Pick<ProductQuery, 'categoryIds' | 'minPriceCents' | 'maxPriceCents' | 'promoOnly' | 'minDiscountPct' | 'productIds'>;
 
 /** Texto do usuário vira padrão LIKE seguro (`%`, `_` e `\` literais) e sem acento/caixa (mesma `f_norm` dos índices). */
 export const likeEscape = (text: string): string => text.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -70,15 +72,39 @@ export class ProductFeedService {
     private readonly media: MediaService,
   ) {}
 
-  async query(stores: FeedStore[], query: ProductQuery): Promise<ProductCard[]> {
-    if (stores.length === 0) return [];
-    const byId = new Map(stores.map((s) => [s.id, s]));
+  /** Condições de produto visível (RN-03) + critérios de preço, desconto e categoria. Uma só lista para a busca de produtos e a de lojas. */
+  private conditions(query: ProductCriteria): SQL[] {
     const conditions: SQL[] = [
       sql`p.status = 'active'`,
       sql`p.moderation_status in ('ok', 'review')`,
       sql`p.base_price_cents is not null`,
       sql`exists (select 1 from product_variants v where v.product_id = p.id and v.active and v.stock - v.reserved > 0)`,
     ];
+    if (query.categoryIds?.length) conditions.push(sql`p.category_id = any(${pgArray(query.categoryIds, 'uuid')})`);
+    if (query.minPriceCents !== undefined) conditions.push(sql`${EFFECTIVE_PRICE} >= ${query.minPriceCents}`);
+    if (query.maxPriceCents !== undefined) conditions.push(sql`${EFFECTIVE_PRICE} <= ${query.maxPriceCents}`);
+    if (query.promoOnly) conditions.push(PROMO_ACTIVE);
+    // Mesma conta do selo de desconto; em inteiros para não recusar 10% exatos por arredondamento.
+    if (query.minDiscountPct !== undefined) conditions.push(sql`${PROMO_ACTIVE} and (p.base_price_cents - p.promo_price_cents) * 100 >= ${query.minDiscountPct}::int * p.base_price_cents`);
+    if (query.productIds) conditions.push(sql`p.id = any(${pgArray(query.productIds, 'uuid')})`);
+    return conditions;
+  }
+
+  /** DEC-160: das lojas dadas, as que têm ao menos um produto no critério, com o maior desconto vigente entre esses produtos (0 sem promoção). */
+  async matchingStores(storeIds: string[], criteria: ProductCriteria): Promise<Map<string, number>> {
+    if (storeIds.length === 0) return new Map();
+    const result = await this.db.execute<{ store_id: string; discount: number }>(sql`
+      select p.store_id, floor(max(case when ${PROMO_ACTIVE} then (p.base_price_cents - p.promo_price_cents) * 100.0 / p.base_price_cents else 0 end))::int as discount
+        from products p
+       where p.store_id = any(${pgArray(storeIds, 'uuid')}) and ${sql.join(this.conditions(criteria), sql` and `)}
+       group by p.store_id`);
+    return new Map(result.rows.map((row) => [row.store_id, row.discount]));
+  }
+
+  async query(stores: FeedStore[], query: ProductQuery): Promise<ProductCard[]> {
+    if (stores.length === 0) return [];
+    const byId = new Map(stores.map((s) => [s.id, s]));
+    const conditions = this.conditions(query);
     const text = query.q?.trim();
     const norm = text ? sql`f_norm(${text})` : null;
     let textCondition: SQL | null = null;
@@ -88,13 +114,6 @@ export class ProductFeedService {
       textCondition = sql`(f_norm(p.name) like '%' || f_norm(${likeEscape(text)}) || '%'${fuzzy})`;
       conditions.push(textCondition);
     }
-    if (query.categoryIds?.length) conditions.push(sql`p.category_id = any(${pgArray(query.categoryIds, 'uuid')})`);
-    if (query.minPriceCents !== undefined) conditions.push(sql`${EFFECTIVE_PRICE} >= ${query.minPriceCents}`);
-    if (query.maxPriceCents !== undefined) conditions.push(sql`${EFFECTIVE_PRICE} <= ${query.maxPriceCents}`);
-    if (query.promoOnly) conditions.push(PROMO_ACTIVE);
-    // Mesma conta do selo de desconto; em inteiros para não recusar 10% exatos por arredondamento.
-    if (query.minDiscountPct !== undefined) conditions.push(sql`${PROMO_ACTIVE} and (p.base_price_cents - p.promo_price_cents) * 100 >= ${query.minDiscountPct}::int * p.base_price_cents`);
-    if (query.productIds) conditions.push(sql`p.id = any(${pgArray(query.productIds, 'uuid')})`);
 
     const score = norm && text ? sql`(case when f_norm(p.name) like f_norm(${likeEscape(text)}) || '%' then 3 when f_norm(p.name) like '%' || f_norm(${likeEscape(text)}) || '%' then 2 else 0 end + word_similarity(${norm}, f_norm(p.name)))` : sql`0::float8`;
     const discount = sql`(case when ${PROMO_ACTIVE} then (p.base_price_cents - p.promo_price_cents) * 100.0 / p.base_price_cents else 0 end)`;
@@ -138,7 +157,7 @@ export class ProductFeedService {
         originalPriceCents: price.originalCents,
         discountPercent: price.discountPct,
         categoryId: row.category_id,
-        store: { id: store.id, name: store.name, open: store.open, opensAt: store.opensAt, distanceM: store.distanceM, etaMinMinutes: store.etaMinMinutes, etaMaxMinutes: store.etaMaxMinutes },
+        store: { id: store.id, name: store.name, open: store.open, opensAt: store.opensAt, distanceM: store.distanceM, etaMinMinutes: store.etaMinMinutes, etaMaxMinutes: store.etaMaxMinutes, rating: { average: store.ratingAverage, count: store.ratingCount, isNew: store.isNew } },
       };
     });
   }

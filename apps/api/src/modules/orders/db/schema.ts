@@ -72,6 +72,8 @@ export const orders = pgTable(
     directDeviceHash: varchar({ length: 64 }),
     /** Parte da comissão SIMULADA desfeita por devolução concluída (RN-T04). No modo com pagamento é o ledger que estorna. */
     commissionReturnedCents: integer().notNull().default(0),
+    /** DEC-161 B2: o que a loja devolveu ao cliente em pedido SEM pagamento no app (devolução concluída). Sai do resultado simulado; no modo pago quem faz isso é o ledger. */
+    directRefundedCents: integer().notNull().default(0),
     /** RN-T09: não comparecimento (retirada vencida ou ninguém para receber); `noShowWaivedAt` = o admin desfez. */
     noShowAt: timestamp({ withTimezone: true }),
     noShowReason: text({ enum: ['pickup_expired', 'nobody_home'] }),
@@ -128,6 +130,7 @@ export const orders = pgTable(
     // Defesa em profundidade: pedido direto nunca tem cobrança, split nem taxa de serviço.
     check('orders_settlement_chk', sql`${t.settlement} in ('in_app', 'direct') and ${t.deliveryBy} in ('webag', 'store') and (${t.settlement} = 'direct') = (${t.paymentMethod} = 'on_delivery') and (${t.settlement} <> 'direct' or (${t.paymentAttemptId} is null and ${t.applicationFeeCents} = 0 and ${t.serviceFeeCents} = 0 and ${t.discountCents} = 0))`),
     check('orders_commission_returned_chk', sql`${t.commissionReturnedCents} >= 0 and ${t.commissionReturnedCents} <= ${t.commissionCents}`),
+    check('orders_direct_refunded_chk', sql`${t.directRefundedCents} >= 0 and ${t.directRefundedCents} <= ${t.totalCents} and (${t.settlement} = 'direct' or ${t.directRefundedCents} = 0)`),
     index('orders_accept_deadline_idx').on(t.acceptDeadlineAt).where(sql`${t.status} = 'received'`),
     check('orders_money_chk', sql`${t.subtotalCents} >= 0 and ${t.deliveryFeeCents} >= 0 and ${t.serviceFeeCents} >= 0 and ${t.discountCents} >= 0 and ${t.totalCents} >= 0 and ${t.commissionCents} >= 0 and ${t.applicationFeeCents} >= 0`),
     check('orders_mode_chk', sql`(${t.mode} = 'delivery' and ${t.address} is not null) or (${t.mode} = 'pickup' and ${t.pickup} is not null)`),

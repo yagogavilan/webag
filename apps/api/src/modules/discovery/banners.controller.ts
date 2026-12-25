@@ -17,12 +17,13 @@ const bannerShape = {
   destinationId: z.uuid().nullish(),
   destinationCode: z.string().trim().min(1).max(20).nullish(),
   startsAt: date,
-  endsAt: date,
+  endsAt: date.nullish(),
   position: z.number().int().min(0).max(999).optional(),
   active: z.boolean().optional(),
 };
 const eventSchema = z.strictObject({ type: z.enum(['impression', 'click']) });
 const createSchema = z.strictObject(bannerShape);
+// `.optional()` por cima do `nullish` de `endsAt`: ausente = não muda; nulo = tira a data de fim.
 const updateSchema = z.strictObject(Object.fromEntries(Object.entries(bannerShape).map(([k, v]) => [k, v.optional()])) as { [K in keyof typeof bannerShape]: z.ZodOptional<(typeof bannerShape)[K]> });
 
 @Controller('v1')
@@ -63,6 +64,12 @@ export class BannersController {
   @Patch('admin/banners/:bannerId')
   update(@Param('bannerId') id: string, @Body(new ZodPipe(updateSchema)) body: z.infer<typeof updateSchema>, @Ctx() ctx: RequestContext) {
     return this.banners.update(uuidParam(id), body, ctx);
+  }
+
+  @AdminOnly('banners:write')
+  @Post('admin/banners/:bannerId/duplicate')
+  duplicate(@Param('bannerId') id: string, @Ctx() ctx: RequestContext) {
+    return this.banners.duplicate(uuidParam(id), ctx);
   }
 
   @AdminOnly('banners:write')

@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../../platform/http/pagination.js';
-import { alertKindInfo } from '../admin/index.js';
+import { alertKindInfo, FeatureFlagsService } from '../admin/index.js';
 
 export interface ReportFilters {
   from: string;
@@ -12,6 +12,8 @@ export interface ReportFilters {
   cityId?: string | undefined;
   storeId?: string | undefined;
   categoryId?: string | undefined;
+  /** DEC-161: `direct` = vendas do teste; `in_app` = reais. Sem escolha, o do modo de pagamento de agora. Nunca somadas. */
+  settlement?: 'in_app' | 'direct' | undefined;
 }
 
 const money = (amount: number) => ({ amount, currency: 'BRL' as const });
@@ -38,7 +40,14 @@ interface Range {
  */
 @Injectable()
 export class ReportsService {
-  constructor(@Inject(DRIZZLE) private readonly db: Db) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Db,
+    private readonly flags: FeatureFlagsService,
+  ) {}
+
+  private async selected<T extends ReportFilters>(f: T): Promise<T & { settlement: 'in_app' | 'direct' }> {
+    return { ...f, settlement: f.settlement ?? (await this.flags.currentSettlement()) };
+  }
 
   private range(f: ReportFilters): Range {
     return { start: dayStart(f.from), end: dayAfter(f.to) };
@@ -48,6 +57,7 @@ export class ReportsService {
   private orderFilter(f: ReportFilters): SQL {
     const parts: SQL[] = [];
     if (f.storeId) parts.push(sql`and o.store_id = ${f.storeId}::uuid`);
+    if (f.settlement) parts.push(sql`and o.settlement = ${f.settlement}`);
     if (f.cityId) parts.push(sql`and s.address_city_id = ${f.cityId}::uuid`);
     if (f.categoryId) {
       parts.push(sql`and exists (select 1 from order_items oi join categories c on c.id = oi.category_id where oi.order_id = o.id and (c.id = ${f.categoryId}::uuid or c.parent_id = ${f.categoryId}::uuid))`);
@@ -60,29 +70,35 @@ export class ReportsService {
     if (days < 0 || days > 366) throw errors.validation([{ field: 'to', message: 'Período de no máximo 366 dias, com o início antes do fim.' }]);
   }
 
-  private async core(f: ReportFilters, range: Range) {
-    const filter = this.orderFilter(f);
+  /** Uma consulta, separada por `settlement`: os KPIs saem só do escolhido; a receita, só das reais; a comissão simulada, só do teste. */
+  private async core(f: ReportFilters & { settlement: 'in_app' | 'direct' }, range: Range) {
+    const filter = this.orderFilter({ ...f, settlement: undefined });
     const res = await this.db.execute<{
-      reached: number; cancelled: number; refused: number; gmv: number; gmv_done: number; delivered: number;
-      commission: number; service_fee: number; delivery_fee: number; platform_discount: number; application_fee: number; simulated_orders: number; simulated_commission: number;
+      settlement: 'in_app' | 'direct'; reached: number; cancelled: number; refused: number; gmv: number; gmv_done: number; delivered: number;
+      commission: number; service_fee: number; delivery_fee: number; platform_discount: number; application_fee: number; net_commission: number;
     }>(sql`
-      select count(*)::int as reached,
+      select o.settlement, count(*)::int as reached,
         count(*) filter (where o.status = 'cancelled')::int as cancelled,
         count(*) filter (where o.status = 'refused')::int as refused,
         coalesce(sum(o.total_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as gmv,
         coalesce(sum(o.total_cents) filter (where o.status = 'delivered'), 0)::int as gmv_done,
         count(*) filter (where o.status = 'delivered')::int as delivered,
-        -- ADR-021: receita só de pedido com pagamento no app; a comissão dos pedidos diretos é SIMULADA e fica em coluna própria (entregues, menos devoluções).
-        coalesce(sum(o.commission_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as commission,
-        coalesce(sum(o.service_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as service_fee,
-        coalesce(sum(o.delivery_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as delivery_fee,
-        coalesce(sum(o.platform_discount_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as platform_discount,
-        coalesce(sum(o.application_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as application_fee,
-        count(*) filter (where o.settlement = 'direct' and o.status = 'delivered')::int as simulated_orders,
-        coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.settlement = 'direct' and o.status = 'delivered'), 0)::int as simulated_commission
+        coalesce(sum(o.commission_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as commission,
+        coalesce(sum(o.service_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as service_fee,
+        coalesce(sum(o.delivery_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as delivery_fee,
+        coalesce(sum(o.platform_discount_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as platform_discount,
+        coalesce(sum(o.application_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as application_fee,
+        -- ADR-021: comissão SIMULADA = pedidos entregues, menos as devoluções.
+        coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.status = 'delivered'), 0)::int as net_commission
       from orders o join stores s on s.id = o.store_id
-      where o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}`);
-    const r = res.rows[0]!;
+      where o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}
+      group by o.settlement`);
+    const empty = { reached: 0, cancelled: 0, refused: 0, gmv: 0, gmv_done: 0, delivered: 0, commission: 0, service_fee: 0, delivery_fee: 0, platform_discount: 0, application_fee: 0, net_commission: 0 };
+    const of = (which: 'in_app' | 'direct') => res.rows.find((row) => row.settlement === which) ?? empty;
+    const r = of(f.settlement);
+    const app = of('in_app');
+    const direct = of('direct');
+    const block = (row: typeof empty) => ({ orders: row.reached, deliveredOrders: row.delivered, gmvCents: row.gmv, gmvDeliveredCents: row.gmv_done });
 
     const stores = await this.db.execute<{ n: number }>(sql`
       select count(*)::int as n from stores s
@@ -107,16 +123,17 @@ export class ReportsService {
       newCustomers: customers.rows[0]?.n ?? 0,
       cancelledOrders: r.cancelled + r.refused,
       cancellationRatePct: reached === 0 ? 0 : Math.round(((r.cancelled + r.refused) * 1000) / reached) / 10,
-      simulated: { orders: r.simulated_orders, commissionCents: r.simulated_commission },
-      revenue: { commissionCents: r.commission, serviceFeeCents: r.service_fee, deliveryFeeCents: r.delivery_fee, platformDiscountCents: r.platform_discount, applicationFeeCents: r.application_fee },
+      simulated: { orders: direct.delivered, commissionCents: direct.net_commission },
+      revenue: { commissionCents: app.commission, serviceFeeCents: app.service_fee, deliveryFeeCents: app.delivery_fee, platformDiscountCents: app.platform_discount, applicationFeeCents: app.application_fee },
+      bySettlement: { test: block(direct), real: block(app) },
     };
   }
 
   /** Recompra em 30 dias (RN-15): coorte = clientes cujo 1º pedido ENTREGUE caiu no período E já passaram 30 dias dele. */
-  private async repurchase(f: ReportFilters, range: Range) {
+  private async repurchase(f: ReportFilters & { settlement: 'in_app' | 'direct' }, range: Range) {
     const res = await this.db.execute<{ cohort: number; repeated: number }>(sql`
       with firsts as (
-        select o.user_id, min(o.delivered_at) as first_at from orders o where o.status = 'delivered' and o.delivered_at is not null group by o.user_id),
+        select o.user_id, min(o.delivered_at) as first_at from orders o where o.status = 'delivered' and o.delivered_at is not null and o.settlement = ${f.settlement} group by o.user_id),
       cohort as (
         select f.user_id, f.first_at from firsts f
         where f.first_at >= ${range.start.toISOString()}::timestamptz and f.first_at < ${range.end.toISOString()}::timestamptz
@@ -124,14 +141,15 @@ export class ReportsService {
           ${f.cityId ? sql`and exists (select 1 from user_addresses a where a.user_id = f.user_id and a.city_id = ${f.cityId}::uuid)` : sql``}
           ${f.storeId ? sql`and exists (select 1 from orders o where o.user_id = f.user_id and o.status = 'delivered' and o.delivered_at = f.first_at and o.store_id = ${f.storeId}::uuid)` : sql``})
       select count(*)::int as cohort,
-        count(*) filter (where exists (select 1 from orders o2 where o2.user_id = cohort.user_id and o2.status = 'delivered' and o2.delivered_at > cohort.first_at and o2.delivered_at <= cohort.first_at + interval '30 days'))::int as repeated
+        count(*) filter (where exists (select 1 from orders o2 where o2.user_id = cohort.user_id and o2.settlement = ${f.settlement} and o2.status = 'delivered' and o2.delivered_at > cohort.first_at and o2.delivered_at <= cohort.first_at + interval '30 days'))::int as repeated
       from cohort`);
     const row = res.rows[0] ?? { cohort: 0, repeated: 0 };
     return { cohort: row.cohort, repurchased: row.repeated, ratePct: row.cohort === 0 ? null : Math.round((row.repeated * 1000) / row.cohort) / 10 };
   }
 
-  async operations(f: ReportFilters) {
-    this.validate(f);
+  async operations(input: ReportFilters) {
+    this.validate(input);
+    const f = await this.selected(input);
     const range = this.range(f);
     const length = range.end.getTime() - range.start.getTime();
     const previousRange = { start: new Date(range.start.getTime() - length), end: range.start };
@@ -142,12 +160,16 @@ export class ReportsService {
       this.repurchase(f, range),
       this.series(f, range),
       this.cancellations(f, range),
-      this.ledgerRevenue(f, range),
+      // O razão só tem venda real: não leva o filtro, para fechar com `revenue.orders`.
+      this.ledgerRevenue({ ...f, settlement: undefined }, range),
     ]);
     const delta = (now: number, before: number): number | null => (before === 0 ? null : Math.round(((now - before) * 1000) / before) / 10);
     return {
       period: { from: f.from, to: f.to },
       timezone: 'America/Sao_Paulo',
+      /** A que vendas os KPIs, a série e os cancelamentos se referem; `bySettlement` traz os dois blocos lado a lado. */
+      settlement: f.settlement,
+      bySettlement: Object.fromEntries(Object.entries(current.bySettlement).map(([key, b]) => [key, { orders: b.orders, deliveredOrders: b.deliveredOrders, gmv: money(b.gmvCents), gmvDelivered: money(b.gmvDeliveredCents) }])),
       empty: current.orders === 0 && current.newStores === 0 && current.newCustomers === 0,
       kpis: {
         orders: current.orders,
@@ -271,7 +293,7 @@ export class ReportsService {
     const start = sql`${range.start.toISOString()}::timestamptz`;
     const end = sql`${range.end.toISOString()}::timestamptz`;
     const res = await this.db.execute<Record<string, string | number | null>>(sql`
-      with o as (select * from orders where created_at >= ${start} and created_at < ${end})
+      with o as (select * from orders where settlement = 'direct' and created_at >= ${start} and created_at < ${end})
       select s.id as store_id, coalesce(s.name, '') as store_name,
              count(o.id)::int as orders,
              count(o.id) filter (where o.accepted_at is not null)::int as accepted,
@@ -282,7 +304,7 @@ export class ReportsService {
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'system')::int as cancelled_by_system,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'admin')::int as cancelled_by_admin,
              count(o.id) filter (where o.no_show_at is not null and o.no_show_waived_at is null)::int as no_shows,
-             coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.status = 'delivered' and o.settlement = 'direct'), 0)::int as simulated_commission,
+             coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.status = 'delivered'), 0)::int as simulated_commission,
              (select count(*)::int from store_follows sf join users u on u.id = sf.user_id where sf.store_id = s.id and sf.unfollowed_at is null and u.status = 'active') as followers,
              (select count(*)::int from store_notices n where n.store_id = s.id and n.status = 'sent' and n.sent_at >= ${start} and n.sent_at < ${end}) as notices_sent,
              (select count(*)::int from (select 1 from o x where x.store_id = s.id group by x.user_id having count(*) >= 2) r) as repeat_customers
@@ -338,21 +360,24 @@ export class ReportsService {
       order by o.paid_at desc, o.id desc limit ${limit}`);
   }
 
-  async orders(f: ReportFilters & { status?: string | undefined; cursor?: string | undefined; limit?: unknown }) {
-    this.validate(f);
+  async orders(input: ReportFilters & { status?: string | undefined; cursor?: string | undefined; limit?: unknown }) {
+    this.validate(input);
+    const f = await this.selected(input);
     const limit = parseLimit(f.limit);
     const rows = (await this.orderRows(f, f.status, decodeCursor<{ at: string; id: string }>(f.cursor), limit + 1)).rows;
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
+      settlement: f.settlement,
       data: page.map((r) => ({ id: r.id, number: r.number, store: { id: r.store_id, name: r.store_name }, status: r.status, mode: r.mode, total: money(r.total), commission: money(r.commission), commissionSimulated: r.settlement === 'direct', paidAt: new Date(r.paid_at).toISOString(), deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null, cancelledBy: r.cancelled_by, cancelReason: r.cancel_reason })),
       nextCursor: rows.length > limit && last ? encodeCursor({ at: new Date(last.paid_at).toISOString(), id: last.id }) : null,
     };
   }
 
   /** CSV com os MESMOS números (até 10.000 linhas; acima, 422 pedindo filtro menor). Fórmulas de planilha são neutralizadas. */
-  async ordersCsv(f: ReportFilters & { status?: string | undefined }): Promise<{ csv: string; rows: number }> {
-    this.validate(f);
+  async ordersCsv(input: ReportFilters & { status?: string | undefined }): Promise<{ csv: string; rows: number }> {
+    this.validate(input);
+    const f = await this.selected(input);
     const rows = (await this.orderRows(f, f.status, null, CSV_MAX_ROWS + 1)).rows;
     if (rows.length > CSV_MAX_ROWS) throw errors.unprocessable('EXPORT_TOO_LARGE', 'A exportação é grande demais', { detail: `Mais de ${CSV_MAX_ROWS} pedidos neste filtro. Reduza o período ou filtre por loja.` });
     const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -369,6 +394,7 @@ export class ReportsService {
     const lines = [
       ['indicador', 'valor'],
       ['periodo', `${f.from} a ${f.to}`],
+      ['vendas', r.settlement === 'direct' ? 'teste (simulado, sem pagamento no app)' : 'reais'],
       ['pedidos', String(k.orders)],
       ['gmv', reais(k.gmv.amount)],
       ['gmv_concluido', reais(k.gmvDelivered.amount)],
@@ -405,10 +431,11 @@ export class ReportsService {
    * comissão, taxa de entrega, taxa de serviço, `application_fee`, taxa do provedor, líquido da loja, estornos e status. Os valores do pedido
    * vêm do snapshot do pedido; taxa do provedor, líquido e estornos vêm do LEDGER (fonte da verdade, RN-10). Valores em reais (vírgula).
    */
-  async revenueCsv(f: ReportFilters): Promise<{ csv: string; rows: number }> {
-    this.validate(f);
+  async revenueCsv(input: ReportFilters): Promise<{ csv: string; rows: number }> {
+    this.validate(input);
+    const f = await this.selected(input);
     const range = this.range(f);
-    const filter = this.financeFilter(f);
+    const filter = sql`${this.financeFilter(f)} and o.settlement = ${f.settlement}`;
     const where = sql`o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}`;
     const [counted] = (await this.db.execute<{ n: number }>(sql`select count(*)::int as n from orders o join stores s on s.id = o.store_id where ${where}`)).rows;
     if ((counted?.n ?? 0) > CSV_MAX_ROWS) this.tooLarge(counted!.n);
@@ -419,9 +446,10 @@ export class ReportsService {
       select o.number, s.name as store_name, o.status, o.paid_at, o.subtotal_cents as subtotal, o.store_coupon_cents as store_coupon, o.platform_discount_cents as platform_discount, o.settlement,
              case when o.settlement = 'in_app' then o.commission_cents when o.status in ('cancelled', 'refused') then 0 else o.commission_cents - o.commission_returned_cents end as commission,
              o.delivery_fee_cents as delivery_fee, o.service_fee_cents as service_fee, o.application_fee_cents as application_fee, o.total_cents as total,
-             l.provider_fee, l.refunded,
-             -- Pedido direto não tem razão: o resultado SIMULADO da loja é total menos comissão simulada.
-             case when o.settlement = 'in_app' then l.merchant_net when o.status in ('cancelled', 'refused') then 0 else o.total_cents - o.commission_cents + o.commission_returned_cents end as merchant_net
+             l.provider_fee,
+             case when o.settlement = 'in_app' then l.refunded else o.direct_refunded_cents end as refunded,
+             -- Pedido direto não tem razão: resultado SIMULADO da loja = total - devolvido - comissão (mesma regra de directResultCents).
+             case when o.settlement = 'in_app' then l.merchant_net when o.status in ('cancelled', 'refused') then 0 else o.total_cents - o.direct_refunded_cents - o.commission_cents + o.commission_returned_cents end as merchant_net
       from orders o
       join stores s on s.id = o.store_id
       left join lateral (

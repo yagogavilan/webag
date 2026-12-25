@@ -441,6 +441,167 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
     });
   });
 
+  describe('devolução e o resultado simulado da loja (DEC-161 B2)', () => {
+    const period = () => `from=${today()}&to=${today()}`;
+
+    async function returnItem(shop: Shop & { owner: RegisteredUser }, user: RegisteredUser, orderId: string, itemIndex = 0): Promise<void> {
+      const options = (await ctx.http.get(`/v1/orders/${orderId}/exchange-options`).set(auth(user)).expect(200)).body;
+      const created = (await ctx.http.post(`/v1/orders/${orderId}/exchanges`).set({ ...auth(user), 'Idempotency-Key': randomUUID() }).send({ orderItemId: options.items[itemIndex].orderItemId, type: 'withdrawal', method: 'drop_at_store' }).expect(201)).body;
+      await ctx.http.post(`/v1/stores/${shop.store.id}/exchanges/${created.id}/receive`).set(auth(shop.owner)).send({ ok: true, code: created.storeCode }).expect(200);
+    }
+
+    async function results(shop: Shop & { owner: RegisteredUser }, orderId: string) {
+      const get = (url: string, who: { accessToken: string } = shop.owner) => ctx.http.get(url).set(auth(who)).expect(200);
+      const summary = (await get(`/v1/stores/${shop.store.id}/finance/summary?${period()}`)).body;
+      const line = (await get(`/v1/stores/${shop.store.id}/finance/statement?${period()}`)).body.data[0];
+      const csv = (await get(`/v1/stores/${shop.store.id}/finance/statement.csv?${period()}`)).text.trim().split('\r\n')[1]!.split(';');
+      const detail = (await get(`/v1/stores/${shop.store.id}/orders/${orderId}`)).body;
+      const revenue = (await get(`/v1/admin/reports/finance/revenue.csv?${period()}&storeId=${shop.store.id}`, finance)).text.trim().split('\r\n')[1]!.split(';');
+      const cents = (v: string) => Math.round(Number(v.replace(',', '.')) * 100);
+      return { summary: summary.simulated.result.amount as number, statement: line.net.amount as number, statementCsv: cents(csv[7]!), detail: detail.values.storeResult.amount as number, revenueCsv: cents(revenue[12]!) };
+    }
+    const all = (value: number) => ({ summary: value, statement: value, statementCsv: value, detail: value, revenueCsv: value });
+
+    it('desistência total: o resultado vai a zero, nunca sobe (antes: R$ 95 virava R$ 105)', async () => {
+      const shop = await directShop([{ name: 'Casaco', priceCents: 10_000, stock: 3 }]);
+      const o = await newOrder(shop);
+      await deliver(shop, o.user, o.orderId);
+      const total = (await orderRow(ctx, o.orderId)).totalCents;
+      expect(await results(shop, o.orderId)).toEqual(all(total - 1_000));
+      await returnItem(shop, o.user, o.orderId);
+      expect(await results(shop, o.orderId)).toEqual(all(0));
+    });
+
+    it('devolução de um entre dois itens: sai o valor do item, volta só a comissão dele', async () => {
+      const shop = await directShop([{ name: 'Blusa', priceCents: 6_000, stock: 3 }, { name: 'Meia', priceCents: 2_000, stock: 3 }]);
+      const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      for (const variant of shop.variants) await addToCart(ctx, c.user, variant, 1).expect(200);
+      const res = await place(c.user, c.addressId);
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const orderId = res.body.id as string;
+      await deliver(shop, c.user, orderId);
+      const before = (await orderRow(ctx, orderId)).totalCents - 800;
+      expect(await results(shop, orderId)).toEqual(all(before));
+      const options = (await ctx.http.get(`/v1/orders/${orderId}/exchange-options`).set(auth(c.user)).expect(200)).body;
+      const index = (options.items as { name: string }[]).findIndex((i) => i.name === 'Meia');
+      await returnItem(shop, c.user, orderId, index);
+      expect(await results(shop, orderId)).toEqual(all(before - 2_000 + 200));
+    });
+  });
+
+  describe('pedidos de API da DEC-160 e teto diário (DEC-162)', () => {
+    const at = (shop: Shop) => `lat=${shop.origin.lat}&lng=${shop.origin.lng}`;
+
+    it('favorita vem com aberta e nota; com a posição, também distância e entrega', async () => {
+      const shop = await directShop([{ name: 'Vela', priceCents: 1_500 }], { ratings: [5, 4, 5] });
+      const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      await ctx.http.put(`/v1/me/favorites/stores/${shop.store.id}`).set(auth(c.user)).expect(204);
+      const list = async (query = '') => (await ctx.http.get(`/v1/me/favorites?kind=store${query}`).set(auth(c.user)).expect(200)).body.data[0].store;
+      expect(await list()).toMatchObject({ open: true, opensAt: null, rating: { average: 4.7, count: 3, isNew: false }, pickupEnabled: true, distanceM: null, delivery: null });
+      const here = await list(`&${at(shop)}`);
+      expect(here.distanceM).toBeGreaterThan(700);
+      expect(here.delivery).toMatchObject({ available: true, feeCents: expect.any(Number) });
+      expect((await list('&lat=10&lng=10')).delivery).toBeNull();
+      await ctx.http.get(`/v1/me/favorites?lat=${shop.origin.lat}`).set(auth(c.user)).expect(400);
+    });
+
+    it('busca de lojas por preço e desconto, ordem por desconto; nota no cartão e várias categorias', async () => {
+      const [moda, casa, outra] = [await ensureCategory(ctx), await ensureCategory(ctx), await ensureCategory(ctx)];
+      const origin = isolatedPoint();
+      const storeAt = async (name: string, meters: number, products: { name: string; priceCents: number; promoPriceCents?: number; categoryId: string }[], categoryId: string) =>
+        makeStore(ctx, { name, at: await northOf(ctx, origin, meters), payment: false, categoryId, products, ratings: name === 'Dez' ? [5, 5, 5] : [] });
+      const cheap = await storeAt('Sem promo', 500, [{ name: 'Barato', priceCents: 2_000, categoryId: moda }], moda);
+      const ten = await storeAt('Dez', 700, [{ name: 'Dez off', priceCents: 10_000, promoPriceCents: 9_000, categoryId: casa }], casa);
+      const half = await storeAt('Metade', 900, [{ name: 'Meio', priceCents: 40_000, promoPriceCents: 20_000, categoryId: outra }], outra);
+      const stores = async (query: string) => ((await ctx.http.get(`/v1/search/stores?lat=${origin.lat}&lng=${origin.lng}&${query}`).expect(200)).body.data as { id: string; maxDiscountPct?: number }[]).map((s) => [s.id, s.maxDiscountPct]);
+      expect(await stores('sort=discount')).toEqual([[half.id, 50], [ten.id, 10], [cheap.id, 0]]);
+      expect(await stores('promoOnly=true&sort=distance')).toEqual([[ten.id, 10], [half.id, 50]]);
+      expect(await stores('minDiscountPct=30')).toEqual([[half.id, 50]]);
+      expect(await stores('maxPriceCents=9000&sort=distance')).toEqual([[cheap.id, 0], [ten.id, 10]]);
+      expect((await stores('sort=distance')).map(([, pct]) => pct)).toEqual([undefined, undefined, undefined]);
+      expect((await stores(`categoryIds=${moda},${outra}&sort=distance`)).map(([id]) => id)).toEqual([cheap.id, half.id]);
+      expect((await stores(`categoryIds=${moda}&categoryIds=${casa}&sort=distance`)).map(([id]) => id)).toEqual([cheap.id, ten.id]);
+      await ctx.http.get(`/v1/search/stores?lat=${origin.lat}&lng=${origin.lng}&minPriceCents=10&maxPriceCents=5`).expect(400);
+      await ctx.http.get(`/v1/search/stores?lat=${origin.lat}&lng=${origin.lng}&categoryIds=abc`).expect(400);
+      const cards = (await ctx.http.get(`/v1/search/products?lat=${origin.lat}&lng=${origin.lng}&categoryIds=${casa},${outra}&sort=distance`).expect(200)).body.data;
+      expect(cards.map((p: { name: string }) => p.name)).toEqual(['Dez off', 'Meio']);
+      expect(cards[0].store.rating).toEqual({ average: 5, count: 3, isNew: false });
+    });
+
+    it('pedido do cliente traz settlement e deliveryBy; a lista da loja traz a comissão e o detalhe o percentual', async () => {
+      const shop = await directShop([{ name: 'Quadro', priceCents: 8_000 }]);
+      const o = await newOrder(shop);
+      const mine = { settlement: 'direct', deliveryBy: 'store' };
+      expect(await customerOrder(o.user, o.orderId)).toMatchObject(mine);
+      expect((await ctx.http.get('/v1/orders').set(auth(o.user)).expect(200)).body.data[0]).toMatchObject(mine);
+      const row = (await ctx.http.get(`/v1/stores/${shop.store.id}/orders`).set(auth(shop.owner)).expect(200)).body.data[0];
+      expect(row).toMatchObject({ commission: { amount: 800 }, commissionSimulated: true });
+      const detail = (await ctx.http.get(`/v1/stores/${shop.store.id}/orders/${o.orderId}`).set(auth(shop.owner)).expect(200)).body;
+      expect(detail.values).toMatchObject({ commissionPct: 10, commission: { amount: 800 }, commissionReturned: { amount: 0 }, refunded: { amount: 0 } });
+    });
+
+    it('teto diário por conta: cancelar e pedir de novo não zera (429 DAILY_ORDER_LIMIT)', async () => {
+      await useParam(ctx, 'pedidos_sem_pagamento_dia_max', 2);
+      const shop = await directShop([{ name: 'Sabonete', priceCents: 1_000, stock: 20 }]);
+      const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      for (let i = 0; i < 2; i += 1) {
+        const o = await newOrder(shop, c);
+        await ctx.http.post(`/v1/orders/${o.orderId}/cancel`).set(auth(c.user)).send({}).expect(200);
+      }
+      await addToCart(ctx, c.user, shop.variants[0]!, 1).expect(200);
+      const blocked = await place(c.user, c.addressId);
+      expect(blocked.status, JSON.stringify(blocked.body)).toBe(429);
+      expect(blocked.body.code).toBe('DAILY_ORDER_LIMIT');
+      await ctx.db.update(orders).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(orders.userId, c.user.userId));
+      expect((await place(c.user, c.addressId)).status).toBe(201);
+      await useParam(ctx, 'pedidos_sem_pagamento_dia_max', 5);
+    });
+
+    it('lista de bloqueados: só quem atingiu o limite numa loja, dados mascarados; sai ao desbloquear', async () => {
+      const shop = await directShop([{ name: 'Cuia', priceCents: 1_000, stock: 20 }]);
+      const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      const url = '/v1/admin/direct-orders/blocked?limit=50';
+      const mine = async () => (await ctx.http.get(url).set(auth(support)).expect(200)).body.data.find((u: { userId: string }) => u.userId === c.user.userId);
+      const absent = async () => {
+        const o = await newOrder(shop, c);
+        await ctx.db.update(orders).set({ status: 'cancelled', noShowAt: new Date(), noShowReason: 'nobody_home' }).where(eq(orders.id, o.orderId));
+      };
+      await absent();
+      expect(await mine()).toBeUndefined();
+      await absent();
+      const entry = await mine();
+      expect(entry).toMatchObject({ blockedStores: [{ storeId: shop.store.id, occurrences: 2 }], reviewRequested: false });
+      expect(entry.emailMasked).toContain('***@');
+      expect(entry.emailMasked).not.toBe(c.user.email);
+      await ctx.http.get(url).set(auth(finance)).expect(403);
+      await ctx.http.get(url).set(auth(c.user)).expect(403);
+      await ctx.http.get(url).expect(401);
+      await ctx.http.post(`/v1/admin/users/${c.user.userId}/direct-orders/unblock`).set(auth(ops)).send({ reason: 'cliente explicou' }).expect(200);
+      expect(await mine()).toBeUndefined();
+    });
+
+    it('banner sem data de fim e cópia sem reenviar a imagem', async () => {
+      const { uploadBannerImage } = await import('./helpers/fixtures.js');
+      await ctx.db.update(banners).set({ active: false });
+      const imageAssetId = await uploadBannerImage(ctx, ops);
+      const body = { title: 'Sem fim', imageAssetId, destinationType: 'none', startsAt: new Date(Date.now() - 60_000).toISOString() };
+      const id = (await ctx.http.post('/v1/admin/banners').set(auth(ops)).send(body).expect(201)).body.id as string;
+      const find = async (bannerId: string) => (await ctx.http.get('/v1/admin/banners').set(auth(ops)).expect(200)).body.data.find((b: { id: string }) => b.id === bannerId);
+      expect(await find(id)).toMatchObject({ openEnded: true, live: true, imageAssetId });
+      expect((await ctx.http.get('/v1/banners').expect(200)).body.data.map((b: { id: string }) => b.id)).toContain(id);
+      const end = new Date(Date.now() + 86_400_000).toISOString();
+      await ctx.http.patch(`/v1/admin/banners/${id}`).set(auth(ops)).send({ endsAt: end }).expect(200);
+      await ctx.http.patch(`/v1/admin/banners/${id}`).set(auth(ops)).send({ title: 'Só o título' }).expect(200);
+      expect(await find(id)).toMatchObject({ openEnded: false, endsAt: end });
+      await ctx.http.patch(`/v1/admin/banners/${id}`).set(auth(ops)).send({ endsAt: null }).expect(200);
+      expect(await find(id)).toMatchObject({ openEnded: true });
+      const copy = (await ctx.http.post(`/v1/admin/banners/${id}/duplicate`).set(auth(ops)).expect(201)).body;
+      expect(await find(copy.id)).toMatchObject({ title: 'Só o título (cópia)', active: false, live: false, imageAssetId, openEnded: true });
+      await ctx.http.post(`/v1/admin/banners/${id}/duplicate`).set(auth(support)).expect(403);
+      await ctx.http.post(`/v1/admin/banners/${randomUUID()}/duplicate`).set(auth(ops)).expect(404);
+    });
+  });
+
   describe('versão do app, banners e filtros (WB-406, 408, 411)', () => {
     it('"Atualize o app": super admin define a mínima; o app abaixo dela é obrigado a atualizar', async () => {
       const get = async (query: string) => (await ctx.http.get(`/v1/config/app-version?${query}`).expect(200)).body;

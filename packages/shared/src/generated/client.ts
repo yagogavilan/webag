@@ -20,7 +20,7 @@
  * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.7.0
+ * OpenAPI spec version: 0.8.0
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -887,6 +887,31 @@ export interface StoreLocation {
   storeId: string;
   lat: number;
   lng: number;
+}
+
+export type BlockedCustomerPageDataItemBlockedStoresItem = {
+  storeId: string;
+  storeName: string;
+  occurrences: number;
+};
+
+export type BlockedCustomerPageDataItem = {
+  userId: string;
+  name: string;
+  /** @nullable */
+  emailMasked: string | null;
+  blockedStores: BlockedCustomerPageDataItemBlockedStoresItem[];
+  lastOccurrenceAt: string;
+  /** O cliente pediu revisão de alguma falta que conta */
+  reviewRequested: boolean;
+};
+
+export interface BlockedCustomerPage {
+  /** Faltas na mesma loja que bloqueiam */
+  limit: number;
+  /** @nullable */
+  nextCursor: string | null;
+  data: BlockedCustomerPageDataItem[];
 }
 
 export type DirectOrderStandingBlockedStoresItem = {
@@ -4554,7 +4579,12 @@ export type AdminBanner = Banner & ({
      */
   cityId: string | null;
   startsAt: string;
+  /** Sem data de fim vem como 9999-12-31T23:59:59.000Z, com `openEnded=true` */
   endsAt: string;
+  /** v1.2: sem data para terminar */
+  openEnded?: boolean;
+  /** v1.2: a imagem, para criar outro banner sem reenviar */
+  imageAssetId?: string;
   active: boolean;
   live: boolean;
   impressions?: number;
@@ -4604,7 +4634,11 @@ export interface CreateBannerRequest {
      */
   destinationCode?: string | null;
   startsAt: string;
-  endsAt: string;
+  /**
+     * v1.2: opcional; ausente na criação ou nulo = sem data para terminar
+     * @nullable
+     */
+  endsAt?: string | null;
   /**
      * @minimum 0
      * @maximum 999
@@ -4645,7 +4679,11 @@ export interface UpdateBannerRequest {
      */
   destinationCode?: string | null;
   startsAt?: string;
-  endsAt?: string;
+  /**
+     * v1.2: opcional; ausente = não muda; nulo = tira a data de fim
+     * @nullable
+     */
+  endsAt?: string | null;
   /**
      * @minimum 0
      * @maximum 999
@@ -4750,6 +4788,8 @@ export interface StoreCard {
   pickupEnabled: boolean;
   /** Troca voluntária ativa (prazo maior que 0) */
   acceptsExchange: boolean;
+  /** v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount` */
+  maxDiscountPct?: number;
 }
 
 export type ProductCardImageUrls = {[key: string]: string};
@@ -4769,6 +4809,8 @@ export type ProductCardStore = {
   etaMinMinutes?: number;
   etaMaxMinutes?: number;
   eta?: EtaRange;
+  /** v1.2: nota da loja */
+  rating?: Rating;
 };
 
 export interface ProductCard {
@@ -5127,6 +5169,23 @@ export type FavoriteStore = {
   id: string;
   name: string;
   logo: ImageUrls;
+  /**
+     * v1.2: aberta agora; nulo se a loja saiu do catálogo
+     * @nullable
+     */
+  open?: boolean | null;
+  /** @nullable */
+  opensAt?: string | null;
+  rating?: Rating | null;
+  /** @nullable */
+  pickupEnabled?: boolean | null;
+  /**
+     * Só com `lat`/`lng` e se a loja entrega ali
+     * @nullable
+     */
+  distanceM?: number | null;
+  /** Só com `lat`/`lng`; nulo = sem entrega para o ponto (ou posição não informada) */
+  delivery?: StoreDelivery | null;
 } | null;
 
 export type FavoriteProduct = {
@@ -5710,6 +5769,9 @@ export interface StoreOrderSummary {
   /** Nulo sem a permissão `sales_values` */
   total: Money | null;
   allowedActions: StoreOrderAction[];
+  /** v1.2: comissão do pedido (em `direct`, a simulada menos as devoluções; 0 se cancelado ou recusado). Nulo sem `sales_values` */
+  commission?: Money | null;
+  commissionSimulated?: boolean;
 }
 
 export interface StoreOrderPage {
@@ -5809,9 +5871,15 @@ export type StoreOrderValues = {
   total: Money;
   commission: Money;
   netBeforeProviderFee: Money;
+  /** v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja) */
+  commissionPct?: number;
   /** v1.2: comissão calculada e não cobrada (pedido `direct`) */
   commissionSimulated?: boolean;
-  /** v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja) */
+  /** v1.2: só `direct`: comissão simulada desfeita por devolução */
+  commissionReturned?: Money;
+  /** v1.2: só `direct`: o que a loja devolveu em devoluções concluídas */
+  refunded?: Money;
+  /** v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja) */
   storeResult?: Money;
 } | null;
 
@@ -6271,6 +6339,28 @@ export type OrderTracking = {
   timeline: OrderTrackingTimelineItem[];
 } | null;
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app
+ */
+export type OrderSettlement = typeof OrderSettlement[keyof typeof OrderSettlement];
+
+
+export const OrderSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega
+ */
+export type OrderDeliveryBy = typeof OrderDeliveryBy[keyof typeof OrderDeliveryBy];
+
+
+export const OrderDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type OrderMode = typeof OrderMode[keyof typeof OrderMode];
 
 
@@ -6408,6 +6498,10 @@ export interface Order {
   /** Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto. */
   tracking: OrderTracking;
   id: string;
+  /** v1.2: `direct` = pedido sem pagamento no app */
+  settlement?: OrderSettlement;
+  /** v1.2: `store` = a própria loja entrega */
+  deliveryBy?: OrderDeliveryBy;
   /** Código curto legível para falar com a loja e o suporte */
   number: string;
   status: OrderStatus;
@@ -6441,6 +6535,28 @@ export const OrderSummaryMode = {
   pickup: 'pickup',
 } as const;
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app
+ */
+export type OrderSummarySettlement = typeof OrderSummarySettlement[keyof typeof OrderSummarySettlement];
+
+
+export const OrderSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega
+ */
+export type OrderSummaryDeliveryBy = typeof OrderSummaryDeliveryBy[keyof typeof OrderSummaryDeliveryBy];
+
+
+export const OrderSummaryDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type OrderSummaryStore = {
   id: string;
   name: string;
@@ -6462,6 +6578,10 @@ export interface OrderSummary {
   number: string;
   status: OrderStatus;
   mode: OrderSummaryMode;
+  /** v1.2: `direct` = pedido sem pagamento no app */
+  settlement?: OrderSummarySettlement;
+  /** v1.2: `store` = a própria loja entrega */
+  deliveryBy?: OrderSummaryDeliveryBy;
   store: OrderSummaryStore;
   itemCount: number;
   firstItemName: string;
@@ -6982,17 +7102,61 @@ export type StoreSalesPeriod = {
   to?: string;
 };
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreSalesSettlement = typeof StoreSalesSettlement[keyof typeof StoreSalesSettlement];
+
+
+export const StoreSalesSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: vendas do teste no período (`direct`)
+ */
+export type StoreSalesTest = {
+  orders: number;
+  gross: Money;
+};
+
+/**
+ * v1.2: vendas reais no período (`in_app`)
+ */
+export type StoreSalesReal = {
+  orders: number;
+  gross: Money;
+};
+
 export interface StoreSales {
   period: StoreSalesPeriod;
   orders: number;
   gross: Money;
   averageTicket: Money;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreSalesSettlement;
+  /** v1.2: vendas do teste no período (`direct`) */
+  test?: StoreSalesTest;
+  /** v1.2: vendas reais no período (`in_app`) */
+  real?: StoreSalesReal;
 }
 
 export type StoreFinanceSummaryPeriod = {
   from?: string;
   to?: string;
 };
+
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreFinanceSummarySettlement = typeof StoreFinanceSummarySettlement[keyof typeof StoreFinanceSummarySettlement];
+
+
+export const StoreFinanceSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 /**
  * v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.
@@ -7002,6 +7166,9 @@ export type StoreFinanceSummarySimulated = {
   gross: Money;
   deliveryFee: Money;
   commission: Money;
+  /** v1.2: o que a loja devolveu (devoluções concluídas) */
+  refunds?: Money;
+  /** total - devolvido - comissão que sobrou */
   result: Money;
 };
 
@@ -7027,6 +7194,8 @@ export type StoreFinanceSummaryReceivable = {
 export interface StoreFinanceSummary {
   period: StoreFinanceSummaryPeriod;
   sales: StoreSales;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreFinanceSummarySettlement;
   /** v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`. */
   simulated?: StoreFinanceSummarySimulated;
   commission: StoreFinanceSummaryCommission;
@@ -7369,6 +7538,17 @@ export type StoreSalesDailyPeriod = {
   to?: string;
 };
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreSalesDailySettlement = typeof StoreSalesDailySettlement[keyof typeof StoreSalesDailySettlement];
+
+
+export const StoreSalesDailySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type StoreSalesDailyDataItem = {
   date: string;
   orders: number;
@@ -7378,6 +7558,8 @@ export type StoreSalesDailyDataItem = {
 export interface StoreSalesDaily {
   period: StoreSalesDailyPeriod;
   timezone: string;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreSalesDailySettlement;
   data: StoreSalesDailyDataItem[];
 }
 
@@ -7711,9 +7893,35 @@ export interface HighlightPatch {
   active?: boolean;
 }
 
+export interface SettlementTotals {
+  orders: number;
+  deliveredOrders: number;
+  gmv: Money;
+  gmvDelivered: Money;
+}
+
 export type OperationsReportPeriod = {
   from?: string;
   to?: string;
+};
+
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type OperationsReportSettlement = typeof OperationsReportSettlement[keyof typeof OperationsReportSettlement];
+
+
+export const OperationsReportSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados
+ */
+export type OperationsReportBySettlement = {
+  test: SettlementTotals;
+  real: SettlementTotals;
 };
 
 export type OperationsReportKpisRepurchase = {
@@ -7818,6 +8026,10 @@ export type OperationsReportCancellationsItem = {
 export interface OperationsReport {
   period: OperationsReportPeriod;
   timezone: string;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: OperationsReportSettlement;
+  /** DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados */
+  bySettlement?: OperationsReportBySettlement;
   empty: boolean;
   kpis: OperationsReportKpis;
   /** % contra o período anterior de mesma duração; nulo quando o anterior é zero */
@@ -7860,8 +8072,21 @@ export interface ReportOrder {
   cancelReason: string | null;
 }
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type ReportOrderPageSettlement = typeof ReportOrderPageSettlement[keyof typeof ReportOrderPageSettlement];
+
+
+export const ReportOrderPageSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export interface ReportOrderPage {
   data: ReportOrder[];
+  /** v1.2: a que vendas os números se referem */
+  settlement?: ReportOrderPageSettlement;
   /** @nullable */
   nextCursor: string | null;
 }
@@ -12929,6 +13154,31 @@ export type SearchStoresParams = {
   q?: string;
   categoryId?: string;
   /**
+   * v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.
+   * @minItems 1
+   * @maxItems 20
+   */
+  categoryIds?: string[];
+  /**
+   * v1.2: só loja com produto visível a partir deste preço vigente. Preço e desconto valem para o MESMO produto (e para as categorias pedidas).
+   * @minimum 0
+   * @maximum 9999999
+   */
+  minPriceCents?: number;
+  /**
+   * @minimum 0
+   * @maximum 9999999
+   */
+  maxPriceCents?: number;
+  /** v1.2: só loja com promoção vigente */
+  promoOnly?: SearchStoresPromoOnly;
+  /**
+   * v1.2: só loja com produto com ao menos este desconto em %
+   * @minimum 1
+   * @maximum 90
+   */
+  minDiscountPct?: number;
+  /**
    * @minimum 0.5
    * @maximum 50
    */
@@ -12955,6 +13205,13 @@ export type SearchStoresParams = {
    */
   limit?: LimitParameter;
 };
+
+export type SearchStoresPromoOnly = typeof SearchStoresPromoOnly[keyof typeof SearchStoresPromoOnly];
+
+
+export const SearchStoresPromoOnly = {
+  true: 'true',
+} as const;
 
 export type SearchStoresFreeShipping = typeof SearchStoresFreeShipping[keyof typeof SearchStoresFreeShipping];
 
@@ -12986,6 +13243,7 @@ export const SearchStoresSort = {
   rating: 'rating',
   fee: 'fee',
   eta: 'eta',
+  discount: 'discount',
 } as const;
 
 export type SearchProductsParams = {
@@ -13004,6 +13262,12 @@ export type SearchProductsParams = {
   /** @maxLength 80 */
   q?: string;
   categoryId?: string;
+  /**
+   * v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.
+   * @minItems 1
+   * @maxItems 20
+   */
+  categoryIds?: string[];
   /**
    * @minimum 0
    * @maximum 9999999
@@ -13176,6 +13440,17 @@ export type ListBrowseProductReviewsParams = {
 
 export type ListFavoritesParams = {
   kind?: ListFavoritesKind;
+  /**
+   * v1.2: com `lng`, a loja favorita vem com distância e entrega para este ponto (os dois ou nenhum)
+   * @minimum -90
+   * @maximum 90
+   */
+  lat?: number;
+  /**
+   * @minimum -180
+   * @maximum 180
+   */
+  lng?: number;
   /**
    * Cursor opaco devolvido em `nextCursor`
    * @maxLength 200
@@ -13474,20 +13749,42 @@ export type GetStoreSalesParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreSalesSettlement;
 };
+
+export type GetStoreSalesSettlement = typeof GetStoreSalesSettlement[keyof typeof GetStoreSalesSettlement];
+
+
+export const GetStoreSalesSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreFinanceSummaryParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Escolhe o bloco `sales`; `simulated` é sempre o teste e `commission`/`net` sempre o real. Sem o parâmetro, o do modo de pagamento de agora. */
+  settlement?: GetStoreFinanceSummarySettlement;
 };
+
+export type GetStoreFinanceSummarySettlement = typeof GetStoreFinanceSummarySettlement[keyof typeof GetStoreFinanceSummarySettlement];
+
+
+export const GetStoreFinanceSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreStatementParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada. */
+  settlement?: GetStoreStatementSettlement;
   /**
    * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
    * @minimum 1
@@ -13498,12 +13795,30 @@ export type GetStoreStatementParams = {
   cursor?: string;
 };
 
+export type GetStoreStatementSettlement = typeof GetStoreStatementSettlement[keyof typeof GetStoreStatementSettlement];
+
+
+export const GetStoreStatementSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type GetStoreStatementCsvParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada. */
+  settlement?: GetStoreStatementCsvSettlement;
 };
+
+export type GetStoreStatementCsvSettlement = typeof GetStoreStatementCsvSettlement[keyof typeof GetStoreStatementCsvSettlement];
+
+
+export const GetStoreStatementCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type DownloadDataExport200 = { [key: string]: unknown };
 
@@ -13538,12 +13853,24 @@ export type GetStoreSalesDailyParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreSalesDailySettlement;
 };
+
+export type GetStoreSalesDailySettlement = typeof GetStoreSalesDailySettlement[keyof typeof GetStoreSalesDailySettlement];
+
+
+export const GetStoreSalesDailySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreTopProductsParams = {
   from: string;
   /** No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreTopProductsSettlement;
   /**
    * @minimum 1
    * @maximum 20
@@ -13551,10 +13878,26 @@ export type GetStoreTopProductsParams = {
   limit?: number;
 };
 
+export type GetStoreTopProductsSettlement = typeof GetStoreTopProductsSettlement[keyof typeof GetStoreTopProductsSettlement];
+
+
+export const GetStoreTopProductsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type GetStoreTopProducts200Period = {
   from?: string;
   to?: string;
 };
+
+export type GetStoreTopProducts200Settlement = typeof GetStoreTopProducts200Settlement[keyof typeof GetStoreTopProducts200Settlement];
+
+
+export const GetStoreTopProducts200Settlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreTopProducts200DataItem = {
   productId: string;
@@ -13566,6 +13909,7 @@ export type GetStoreTopProducts200DataItem = {
 
 export type GetStoreTopProducts200 = {
   period: GetStoreTopProducts200Period;
+  settlement?: GetStoreTopProducts200Settlement;
   data: GetStoreTopProducts200DataItem[];
 };
 
@@ -13767,18 +14111,30 @@ export type GetOperationsReportParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetOperationsReportSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
   /** Pedidos com item da categoria (ou de uma filha) */
   categoryId?: string;
 };
+
+export type GetOperationsReportSettlement = typeof GetOperationsReportSettlement[keyof typeof GetOperationsReportSettlement];
+
+
+export const GetOperationsReportSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ExportOperationsReportCsvParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportOperationsReportCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -13786,11 +14142,21 @@ export type ExportOperationsReportCsvParams = {
   categoryId?: string;
 };
 
+export type ExportOperationsReportCsvSettlement = typeof ExportOperationsReportCsvSettlement[keyof typeof ExportOperationsReportCsvSettlement];
+
+
+export const ExportOperationsReportCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ListReportOrdersParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ListReportOrdersSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -13804,6 +14170,14 @@ export type ListReportOrdersParams = {
   limit?: number;
   cursor?: string;
 };
+
+export type ListReportOrdersSettlement = typeof ListReportOrdersSettlement[keyof typeof ListReportOrdersSettlement];
+
+
+export const ListReportOrdersSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ListReportOrdersStatus = typeof ListReportOrdersStatus[keyof typeof ListReportOrdersStatus];
 
@@ -13825,6 +14199,8 @@ export type ExportReportOrdersCsvParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportReportOrdersCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -13833,13 +14209,31 @@ export type ExportReportOrdersCsvParams = {
   status?: string;
 };
 
+export type ExportReportOrdersCsvSettlement = typeof ExportReportOrdersCsvSettlement[keyof typeof ExportReportOrdersCsvSettlement];
+
+
+export const ExportReportOrdersCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ExportFinanceRevenueCsvParams = {
   from: string;
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportFinanceRevenueCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
 };
+
+export type ExportFinanceRevenueCsvSettlement = typeof ExportFinanceRevenueCsvSettlement[keyof typeof ExportFinanceRevenueCsvSettlement];
+
+
+export const ExportFinanceRevenueCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ExportFinanceRefundsCsvParams = {
   from: string;
@@ -14371,6 +14765,20 @@ export const GetAppVersionPlatform = {
   android: 'android',
   ios: 'ios',
 } as const;
+
+export type ListBlockedCustomersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
 
 export type GetAdminCommissionReportParams = {
   from: string;
@@ -26024,6 +26432,60 @@ export const deleteBanner = async (bannerId: string, options?: Parameters<typeof
 
 
 
+export type duplicateBannerResponse201 = {
+  data: Banner
+  status: 201
+}
+
+export type duplicateBannerResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type duplicateBannerResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type duplicateBannerResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type duplicateBannerResponseSuccess = (duplicateBannerResponse201) & {
+  headers: Headers;
+};
+export type duplicateBannerResponseError = (duplicateBannerResponse401 | duplicateBannerResponse403 | duplicateBannerResponse404) & {
+  headers: Headers;
+};
+
+export type duplicateBannerResponse = (duplicateBannerResponseSuccess | duplicateBannerResponseError)
+
+export const getDuplicateBannerUrl = (bannerId: string,) => {
+
+
+
+
+  return `/v1/admin/banners/${bannerId}/duplicate`
+}
+
+/**
+ * Permissão de admin: `banners:write`. Cria uma cópia com a mesma imagem, destino, período e ordem, título com "(cópia)" e DESATIVADA (ative pelo PATCH). Auditado.
+ * @summary Duplicar banner sem reenviar a imagem (admin)
+ */
+export const duplicateBanner = async (bannerId: string, options?: Parameters<typeof apiFetch>[1]): Promise<duplicateBannerResponse> => {
+
+  return apiFetch<duplicateBannerResponse>(getDuplicateBannerUrl(bannerId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type getHomeResponse200 = {
   data: Home
   status: 200
@@ -26120,7 +26582,7 @@ export const getSearchStoresUrl = (params: SearchStoresParams,) => {
 }
 
 /**
- * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa). Paginação por cursor opaco. Limite de 90 req/min por IP.
+ * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa), `discount` (v1.2: maior desconto vigente primeiro). Com filtro de preço/desconto ou `sort=discount`, cada loja traz `maxDiscountPct`. `minPriceCents` acima de `maxPriceCents`: 400. Paginação por cursor opaco. Limite de 90 req/min por IP.
  * @summary Buscar lojas que entregam na posição (público)
  */
 export const searchStores = async (params: SearchStoresParams, options?: Parameters<typeof apiFetch>[1]): Promise<searchStoresResponse> => {
@@ -28173,7 +28635,7 @@ export const getCreateOrderUrl = () => {
  *
  * **Pagamento:** PIX devolve `payment.pix` (copia e cola, QR e validade). Cartão exige `card.token` gerado pelo checkout/Brick do Mercado Pago no aparelho; o servidor nunca recebe nem guarda número de cartão. O status só muda por webhook assinado do provedor (não há rota para 'confirmar' pagamento). O estado inicial é `awaiting_payment`; vira `received` quando o pagamento é aprovado.
  *
- * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
+ * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
  *
  * SEC-170: cupom de primeira compra é reconferido ao criar o pedido, sob a trava do cupom, com CEP + número (sem complemento), telefone, aparelho, `payerDocument` (guardado só como HMAC) e pedidos ainda não pagos de outras contas: 422 `COUPON_FIRST_PURCHASE_ONLY`.
  *
@@ -39252,6 +39714,67 @@ export const setStoreLocation = async (storeId: string,
 
 
 
+export type listBlockedCustomersResponse200 = {
+  data: BlockedCustomerPage
+  status: 200
+}
+
+export type listBlockedCustomersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listBlockedCustomersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listBlockedCustomersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listBlockedCustomersResponseSuccess = (listBlockedCustomersResponse200) & {
+  headers: Headers;
+};
+export type listBlockedCustomersResponseError = (listBlockedCustomersResponse400 | listBlockedCustomersResponse401 | listBlockedCustomersResponse403) & {
+  headers: Headers;
+};
+
+export type listBlockedCustomersResponse = (listBlockedCustomersResponseSuccess | listBlockedCustomersResponseError)
+
+export const getListBlockedCustomersUrl = (params?: ListBlockedCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/direct-orders/blocked?${stringifiedParams}` : `/v1/admin/direct-orders/blocked`
+}
+
+/**
+ * v1.2: quem atingiu `nao_comparecimento_bloqueio` faltas em 30 dias em ao menos uma loja (a mesma regra do checkout), a falta mais recente primeiro. Nome e e-mail mascarados. O detalhe e o desbloqueio ficam em `/v1/admin/users/{userId}/direct-orders`.
+ * @summary Clientes bloqueados no modo direto (por loja)
+ */
+export const listBlockedCustomers = async (params?: ListBlockedCustomersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBlockedCustomersResponse> => {
+
+  return apiFetch<listBlockedCustomersResponse>(getListBlockedCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getDirectOrderStandingResponse200 = {
   data: DirectOrderStanding
   status: 200
@@ -39706,7 +40229,7 @@ export const getRemoveStoreNoticeUrl = (targetId: string,) => {
 }
 
 /**
- * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado.
+ * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja e exige também `store-notices:write` (só super admin, DEC-162): sem ela, 403 e nada é removido. Auditado.
  * @summary Remover a novidade de uma loja (WB-416), com ou sem denúncia
  */
 export const removeStoreNotice = async (targetId: string,

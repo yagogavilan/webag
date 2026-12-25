@@ -6,13 +6,13 @@ import { runMigrations } from '../src/platform/database/migrate.js';
 import { TEST_ENV } from './test-env.js';
 
 /**
- * I3 (review R1.1) / regra 5 do modelo de dados: os scripts `drizzle/down/0058..0066.sql` funcionam (0064 a 0066 são da v1.1 R2, ADR-019). Num banco descartável: aplica do zero (como o job `migrate`),
+ * I3 (review R1.1) / regra 5 do modelo de dados: os scripts `drizzle/down/0058..0070.sql` funcionam (0064 a 0066 são da v1.1 R2, ADR-019). Num banco descartável: aplica do zero (como o job `migrate`),
  * insere dados, reverte 0066, 0065, 0064, 0063, 0062, 0061, 0060, 0059 e 0058 (nessa ordem, cada uma numa transação, como `psql -1`), confere que a estrutura saiu e que as linhas das
  * tabelas que sobrevivem continuam, e reaplica tudo (o registro do Drizzle foi apagado pelo próprio script). Com os papéis, roda como `webag_migrator`.
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GRANTS_SQL = path.resolve(ROOT, '../../infra/postgres/40-roles-grants.sql');
-const DOWNS = ['0069', '0068', '0067', '0066', '0065', '0064', '0063', '0062', '0061', '0060', '0059', '0058'];
+const DOWNS = ['0070', '0069', '0068', '0067', '0066', '0065', '0064', '0063', '0062', '0061', '0060', '0059', '0058'];
 const scratch = `${(process.env.TEST_DB_NAME ?? 'webag_test').replace(/_test$/, '')}_down_test`;
 
 const urlFor = (base: string): string => {
@@ -31,7 +31,7 @@ async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Pro
   }
 }
 
-describe('reversão das migrações 0058 a 0069 (I3)', () => {
+describe('reversão das migrações 0058 a 0070 (I3)', () => {
   let rolesReady = false;
   const runnerUrl = () => (rolesReady ? urlFor(TEST_ENV.migratorDatabaseUrl) : urlFor(TEST_ENV.adminDatabaseUrl));
 
@@ -54,11 +54,11 @@ describe('reversão das migrações 0058 a 0069 (I3)', () => {
     c
       .query<{ k: string }>(
         `SELECT 'col:' || table_name || '.' || column_name AS k FROM information_schema.columns
-          WHERE (table_name, column_name) IN (('stores','version'),('audit_log','store_id'),('products','version'),('products','via'),('products','created_by_admin_id'),('products','duplicated_from'),('categories','template'),('categories','description_required'),('categories','description_min_chars'),('coupons','campaign_id'),('coupons','visibility'),('coupons','code_origin'),('orders','campaign_id'),('orders','coupon_snapshot'),('orders','settlement'),('orders','delivery_by'),('orders','direct_address_key'),('orders','direct_device_hash'),('orders','commission_returned_cents'),('orders','no_show_at'),('orders','no_show_reason'),('orders','no_show_waived_at'),('orders','no_show_waived_by'),('stores','location_source'),('feature_flags','confirmed_provider'),('orders','no_show_review_requested_at'),('orders','no_show_review_note'))
+          WHERE (table_name, column_name) IN (('stores','version'),('audit_log','store_id'),('products','version'),('products','via'),('products','created_by_admin_id'),('products','duplicated_from'),('categories','template'),('categories','description_required'),('categories','description_min_chars'),('coupons','campaign_id'),('coupons','visibility'),('coupons','code_origin'),('orders','campaign_id'),('orders','coupon_snapshot'),('orders','settlement'),('orders','delivery_by'),('orders','direct_address_key'),('orders','direct_device_hash'),('orders','commission_returned_cents'),('orders','no_show_at'),('orders','no_show_reason'),('orders','no_show_waived_at'),('orders','no_show_waived_by'),('stores','location_source'),('feature_flags','confirmed_provider'),('orders','no_show_review_requested_at'),('orders','no_show_review_note'),('orders','direct_refunded_cents'))
          UNION ALL SELECT 'table:' || table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('admin_view_sessions','store_admin_changes','store_change_digest','product_creation_metrics','product_bulk_batches','product_bulk_batch_items','campaigns','campaign_store_enrollments','campaign_acceptances','campaign_budget_days','campaign_store_months','coupon_reservations','campaign_budget_entries','coupon_fraud_claims','coupon_identifier_sightings','coupon_fraud_signals','analytics_interest_events','product_barcodes','product_price_history','reference_barcodes','dashboard_daily_facts','dashboard_distinct_daily','dashboard_item_facts','dashboard_refresh_state','dashboard_widgets','dashboards','app_releases','test_guests','store_follows','store_notices','store_notice_recipients','store_notice_limits','store_notice_defaults','promo_pages','promo_page_items')
          UNION ALL SELECT 'fn:' || proname FROM pg_proc WHERE proname IN ('campaign_budget_violations', 'orders_clear_antiabuse_keys')
          UNION ALL SELECT 'index:' || indexname FROM pg_indexes WHERE indexname IN ('audit_log_store_at_idx','products_store_drafts_idx','product_moderation_events_product_idx','product_bulk_batches_store_idx','product_bulk_batch_items_product_idx','orders_campaign_idx','coupons_campaign_idx','product_price_history_open_uq','orders_updated_idx','orders_paid_idx','campaign_store_enrollments_scope_uq','orders_direct_open_user_idx','orders_direct_open_address_idx','orders_direct_open_device_idx','orders_no_show_idx','test_guests_email_uq','test_guests_phone_uq','test_guests_claimed_idx','test_guests_created_idx','store_follows_id_uq','store_notices_quota_idx','store_notice_recipients_cap_idx','promo_pages_created_idx')
-         UNION ALL SELECT 'check:' || conname FROM pg_constraint WHERE conname IN ('products_name_len','products_version_positive','products_via_valid','coupons_visibility_enum','coupons_code_origin_enum','campaign_acceptances_enrollment_scope_fk','campaigns_store_funded_no_webag_budget','orders_settlement_chk','orders_commission_returned_chk','test_guests_contact_chk','test_guests_email_key_chk','store_notices_status_chk','store_notice_limits_order','promo_pages_period')
+         UNION ALL SELECT 'check:' || conname FROM pg_constraint WHERE conname IN ('products_name_len','products_version_positive','products_via_valid','coupons_visibility_enum','coupons_code_origin_enum','campaign_acceptances_enrollment_scope_fk','campaigns_store_funded_no_webag_budget','orders_settlement_chk','orders_commission_returned_chk','test_guests_contact_chk','test_guests_email_key_chk','store_notices_status_chk','store_notice_limits_order','promo_pages_period','orders_direct_refunded_chk')
          UNION ALL SELECT 'trigger:' || tgname FROM pg_trigger WHERE tgname IN ('product_price_history_close_only', 'orders_clear_antiabuse_keys')
          ORDER BY 1`,
       )
@@ -75,7 +75,7 @@ describe('reversão das migrações 0058 a 0069 (I3)', () => {
     const url = runnerUrl();
     await withClient(url, async (c) => {
       const full = await structure(c);
-      expect(full).toHaveLength(27 + 35 + 23 + 14 + 2 + 2); // colunas, tabelas, índices, CHECKs e a função de invariante
+      expect(full).toHaveLength(28 + 35 + 23 + 15 + 2 + 2); // colunas, tabelas, índices, CHECKs e a função de invariante
       const totalJournal = await journalRows(c);
 
       // Dados "de produção": usuário, loja (versão), produto (rascunho), linha de auditoria com store_id.
@@ -136,7 +136,7 @@ describe('reversão das migrações 0058 a 0069 (I3)', () => {
     // Reaplica: o migrator volta a achar as quatro pendentes (e a 0061 deixa o CHECK como NOT VALID, com aviso, por causa do legado).
     await runMigrations(url);
     await withClient(url, async (c) => {
-      expect(await structure(c)).toHaveLength(27 + 35 + 23 + 14 + 2 + 2);
+      expect(await structure(c)).toHaveLength(28 + 35 + 23 + 15 + 2 + 2);
       expect(await counts(c)).toEqual({ u: 1, s: 1, a: 1, p: 3 });
       expect((await c.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'products_name_len'`)).rows[0].convalidated).toBe(false);
       // Saneado o legado, o VALIDATE passa (o passo do guia de deploy §16).

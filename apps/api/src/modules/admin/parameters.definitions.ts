@@ -37,6 +37,7 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   // v1.2 (ADR-021): modo sem pagamento no app (`pagamento_no_app` desligada). Antiabuso do pedido sem cobrança.
   int('pedidos_abertos_sem_pagamento_max', 3, 1, 10, 'Pedidos sem pagamento no app abertos ao mesmo tempo, por conta, por endereço e por aparelho', 'WB-404'),
   int('pedido_sem_pagamento_max_cents', 100000, 1000, 200000, 'Valor máximo do pedido sem pagamento no app (centavos)', 'WB-404'),
+  int('pedidos_sem_pagamento_dia_max', 5, 1, 50, 'Pedidos sem pagamento no app por conta em 24 horas (contam também os cancelados e recusados)', 'DEC-162'),
   int('nao_comparecimento_bloqueio', 2, 1, 5, 'Não comparecimentos em 30 dias que bloqueiam novos pedidos sem pagamento no app', 'RN-T09'),
   int('banners_ativos_max', 6, 1, 10, 'Banners no ar ao mesmo tempo, por cidade', 'RN-T12'),
   int('regiao_atendida_raio_km', 50, 5, 200, 'Raio em volta de Francisco Morato em que um ponto de loja informado à mão é aceito (km)', 'WB-421'),

@@ -303,7 +303,10 @@ describe('v1.2: novidades das lojas', () => {
     expect(queue).toContainEqual(expect.objectContaining({ targetId: bad.id, excerpt: 'Oferta duvidosa' }));
     const remove = (who: TestAdmin) => ctx.http.post(`/v1/admin/content-reports/store_notice/${bad.id}/remove`).set(auth(who)).send({ reasonCode: 'illegal', note: 'preço falso', disableSends: true });
     await remove(finance).expect(403);
-    expect((await remove(ops).expect(200)).body).toMatchObject({ status: 'removed', reports: 1 });
+    // DEC-162: Operação remove, mas não desliga o envio; a recusa não remove nada.
+    await remove(ops).expect(403);
+    expect((await ctx.http.get(`/v1/browse/notices/${bad.id}`).expect(200)).body.id).toBe(bad.id);
+    expect((await remove(superAdmin).expect(200)).body).toMatchObject({ status: 'removed', reports: 1 });
     expect((await ctx.http.get(`/v1/browse/notices/${bad.id}`).expect(410)).body.code).toBe('NOTICE_REMOVED');
     expect(await quota(s)).toMatchObject({ state: 'disabled' });
     const history = (await ctx.http.get(`/v1/stores/${s.id}/notices`).set(auth(s.owner)).expect(200)).body.data;

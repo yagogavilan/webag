@@ -13,6 +13,7 @@ import { etaOfOrder, readyByAtOf } from './domain/eta-view.js';
 import { orderCancelRequests, orderEvents, orderItems, orders } from './db/schema.js';
 import { nextStatuses, type OrderStatus } from './domain/state.js';
 import type { OrderEvent } from './order-events.bus.js';
+import { directResultCents, orderCommissionPct, simulatedCommissionCents } from '../finance/index.js';
 import { OrdersService, type OrderRow } from './orders.service.js';
 
 const PICKUP_CODE_MAX_FAILS = 5;
@@ -141,6 +142,9 @@ export class StoreOrdersService {
         itemCount: rows.reduce((n, i) => n + i.quantity, 0),
         firstItemName: rows[0]?.name ?? '',
         total: showValues ? money(order.totalCents) : null,
+        /** DEC-160: comissão do pedido (no direto, a simulada que sobrou das devoluções); nula sem `sales_values`. */
+        commission: showValues ? money(order.settlement === 'direct' ? simulatedCommissionCents(order) : order.commissionCents) : null,
+        commissionSimulated: order.settlement === 'direct',
         // Na visão do admin (WB-352) o visualizador não age: sempre vazio.
         allowedActions: mode === 'view_as' ? [] : storeActions(order),
       };
@@ -219,7 +223,7 @@ export class StoreOrdersService {
       // O código de retirada NUNCA é mostrado à loja: é o cliente quem o informa no balcão.
       pickup: order.mode === 'pickup' && order.pickup ? order.pickup : null,
       values: showValues
-        ? { subtotal: money(order.subtotalCents), delivery: money(order.deliveryFeeCents), storeDiscount: money(order.storeCouponCents), total: money(order.totalCents), commission: money(order.commissionCents), netBeforeProviderFee: money(finance.merchantNetBeforeProviderFeeCents ?? 0), commissionSimulated: order.settlement === 'direct', ...(order.settlement === 'direct' ? { storeResult: money(order.totalCents - (order.commissionCents - order.commissionReturnedCents)) } : {}) }
+        ? { subtotal: money(order.subtotalCents), delivery: money(order.deliveryFeeCents), storeDiscount: money(order.storeCouponCents), total: money(order.totalCents), commission: money(order.commissionCents), netBeforeProviderFee: money(finance.merchantNetBeforeProviderFeeCents ?? 0), commissionPct: orderCommissionPct(items.map((i) => i.commissionPctBp), order.commissionCents, order.subtotalCents - order.storeCouponCents), commissionSimulated: order.settlement === 'direct', ...(order.settlement === 'direct' ? { commissionReturned: money(order.commissionReturnedCents), refunded: money(order.directRefundedCents), storeResult: money(directResultCents(order)) } : {}) }
         : null,
       couponCode: order.couponCode,
       timeline: events.map((e) => ({ status: e.toStatus, at: e.at.toISOString(), actor: e.actor, reason: e.reason })),

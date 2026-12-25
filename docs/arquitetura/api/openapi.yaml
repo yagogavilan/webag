@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Webag API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Contrato da API do Webag (fonte da verdade, ver skill `contrato-api` e ADR-007).
     Recursos de negócio ficam sob `/v1`. Endpoints operacionais (`/health`) ficam fora do versionamento.
@@ -5581,6 +5581,27 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /v1/admin/banners/{bannerId}/duplicate:
+    parameters:
+      - { name: bannerId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [home]
+      operationId: duplicateBanner
+      x-admin-permission: 'banners:write'
+      summary: Duplicar banner sem reenviar a imagem (admin)
+      description: "Permissão de admin: `banners:write`. Cria uma cópia com a mesma imagem, destino, período e ordem, título com \"(cópia)\" e DESATIVADA (ative pelo PATCH). Auditado."
+      responses:
+        '201':
+          description: Cópia criada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Banner' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/home:
     get:
       tags: [home]
@@ -5607,19 +5628,24 @@ paths:
       tags: [search]
       operationId: searchStores
       summary: Buscar lojas que entregam na posição (público)
-      description: "Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa). Paginação por cursor opaco. Limite de 90 req/min por IP."
+      description: "Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa), `discount` (v1.2: maior desconto vigente primeiro). Com filtro de preço/desconto ou `sort=discount`, cada loja traz `maxDiscountPct`. `minPriceCents` acima de `maxPriceCents`: 400. Paginação por cursor opaco. Limite de 90 req/min por IP."
       security: []
       parameters:
         - { $ref: '#/components/parameters/Lat' }
         - { $ref: '#/components/parameters/Lng' }
         - { name: q, in: query, schema: { type: string, maxLength: 80 } }
         - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: categoryIds, in: query, description: 'v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.', explode: false, schema: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 20 } }
+        - { name: minPriceCents, in: query, description: 'v1.2: só loja com produto visível a partir deste preço vigente. Preço e desconto valem para o MESMO produto (e para as categorias pedidas).', schema: { type: integer, minimum: 0, maximum: 9999999 } }
+        - { name: maxPriceCents, in: query, schema: { type: integer, minimum: 0, maximum: 9999999 } }
+        - { name: promoOnly, in: query, description: 'v1.2: só loja com promoção vigente', schema: { type: string, enum: ['true'] } }
+        - { name: minDiscountPct, in: query, description: 'v1.2: só loja com produto com ao menos este desconto em %', schema: { type: integer, minimum: 1, maximum: 90 } }
         - { name: maxDistanceKm, in: query, schema: { type: number, minimum: 0.5, maximum: 50 } }
         - { name: freeShipping, in: query, schema: { type: string, enum: ['true'] } }
         - { name: minRating, in: query, schema: { type: number, minimum: 1, maximum: 5 } }
         - { name: acceptsExchange, in: query, schema: { type: string, enum: ['true'] } }
         - { name: openNow, in: query, description: 'v1.2: só lojas abertas agora', schema: { type: string, enum: ['true'] } }
-        - { name: sort, in: query, schema: { type: string, enum: [relevance, distance, rating, fee, eta], default: relevance } }
+        - { name: sort, in: query, schema: { type: string, enum: [relevance, distance, rating, fee, eta, discount], default: relevance } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
       responses:
@@ -5644,6 +5670,7 @@ paths:
         - { $ref: '#/components/parameters/Lng' }
         - { name: q, in: query, schema: { type: string, maxLength: 80 } }
         - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: categoryIds, in: query, description: 'v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.', explode: false, schema: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 20 } }
         - { name: minPriceCents, in: query, schema: { type: integer, minimum: 0, maximum: 9999999 } }
         - { name: maxPriceCents, in: query, schema: { type: integer, minimum: 0, maximum: 9999999 } }
         - { name: maxDistanceKm, in: query, schema: { type: number, minimum: 0.5, maximum: 50 } }
@@ -5809,6 +5836,8 @@ paths:
       description: "Mais recentes primeiro, paginado por cursor. `kind` filtra por loja ou produto. Favorito de loja ou produto que saiu do ar vem com `unavailable=true` (selo 'Indisponível') e pode ser removido. Teto de 200 por conta."
       parameters:
         - { name: kind, in: query, schema: { type: string, enum: [store, product] } }
+        - { name: lat, in: query, description: 'v1.2: com `lng`, a loja favorita vem com distância e entrega para este ponto (os dois ou nenhum)', schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lng, in: query, schema: { type: number, minimum: -180, maximum: 180 } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
       responses:
@@ -6393,7 +6422,7 @@ paths:
 
         **Pagamento:** PIX devolve `payment.pix` (copia e cola, QR e validade). Cartão exige `card.token` gerado pelo checkout/Brick do Mercado Pago no aparelho; o servidor nunca recebe nem guarda número de cartão. O status só muda por webhook assinado do provedor (não há rota para 'confirmar' pagamento). O estado inicial é `awaiting_payment`; vira `received` quando o pagamento é aprovado.
 
-        **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
+        **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
 
         SEC-170: cupom de primeira compra é reconferido ao criar o pedido, sob a trava do cupom, com CEP + número (sem complemento), telefone, aparelho, `payerDocument` (guardado só como HMAC) e pedidos ainda não pagos de outras contas: 422 `COUPON_FIRST_PURCHASE_ONLY`.
 
@@ -7198,6 +7227,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. Período de no máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
       responses:
         '200':
           description: OK
@@ -7222,6 +7252,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. Período de no máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Escolhe o bloco `sales`; `simulated` é sempre o teste e `commission`/`net` sempre o real. Sem o parâmetro, o do modo de pagamento de agora.', schema: { type: string, enum: [in_app, direct] } }
       responses:
         '200':
           description: OK
@@ -7246,6 +7277,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. Período de no máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada.', schema: { type: string, enum: [in_app, direct] } }
         - { $ref: '#/components/parameters/Limit' }
         - { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
       responses:
@@ -7272,6 +7304,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. Período de no máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada.', schema: { type: string, enum: [in_app, direct] } }
       responses:
         '200':
           description: CSV
@@ -7799,6 +7832,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
       responses:
         '200':
           description: Série
@@ -7823,6 +7857,7 @@ paths:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 20, default: 5 } }
       responses:
         '200':
@@ -7834,6 +7869,7 @@ paths:
                 required: [period, data]
                 properties:
                   period: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
+                  settlement: { type: string, enum: [in_app, direct] }
                   data:
                     type: array
                     items:
@@ -8425,6 +8461,7 @@ paths:
       parameters:
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: cityId, in: query, description: 'Cidade da loja', schema: { type: string, format: uuid } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
         - { name: categoryId, in: query, description: 'Pedidos com item da categoria (ou de uma filha)', schema: { type: string, format: uuid } }
@@ -8449,6 +8486,7 @@ paths:
       parameters:
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: cityId, in: query, description: 'Cidade da loja', schema: { type: string, format: uuid } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
         - { name: categoryId, in: query, description: 'Pedidos com item da categoria (ou de uma filha)', schema: { type: string, format: uuid } }
@@ -8476,6 +8514,7 @@ paths:
       parameters:
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: cityId, in: query, description: 'Cidade da loja', schema: { type: string, format: uuid } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
         - { name: categoryId, in: query, description: 'Pedidos com item da categoria (ou de uma filha)', schema: { type: string, format: uuid } }
@@ -8504,6 +8543,7 @@ paths:
       parameters:
         - { name: from, in: query, required: true, description: 'Dia inicial (Brasília), inclusivo.', schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: 'Dia final (Brasília), inclusivo. No máximo 366 dias.', schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: cityId, in: query, description: 'Cidade da loja', schema: { type: string, format: uuid } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
         - { name: categoryId, in: query, description: 'Pedidos com item da categoria (ou de uma filha)', schema: { type: string, format: uuid } }
@@ -8534,6 +8574,7 @@ paths:
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: settlement, in: query, description: 'DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.', schema: { type: string, enum: [in_app, direct] } }
         - { name: cityId, in: query, description: 'Cidade da loja', schema: { type: string, format: uuid } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
       responses:
@@ -11028,6 +11069,28 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           description: Ponto fora da região ou loja sem endereço
+  /v1/admin/direct-orders/blocked:
+    get:
+      tags: [admin-ops]
+      operationId: listBlockedCustomers
+      x-admin-permission: 'users:read'
+      summary: "Clientes bloqueados no modo direto (por loja)"
+      description: "v1.2: quem atingiu `nao_comparecimento_bloqueio` faltas em 30 dias em ao menos uma loja (a mesma regra do checkout), a falta mais recente primeiro. Nome e e-mail mascarados. O detalhe e o desbloqueio ficam em `/v1/admin/users/{userId}/direct-orders`."
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BlockedCustomerPage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/admin/users/{userId}/direct-orders:
     get:
       tags: [admin-ops]
@@ -11201,7 +11264,7 @@ paths:
       operationId: removeStoreNotice
       x-admin-permission: 'moderation:write'
       summary: "Remover a novidade de uma loja (WB-416), com ou sem denúncia"
-      description: "`moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado."
+      description: "`moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja e exige também `store-notices:write` (só super admin, DEC-162): sem ela, 403 e nada é removido. Auditado."
       parameters:
         - { name: targetId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -12622,6 +12685,32 @@ components:
         storeId: { type: string, format: uuid }
         lat: { type: number }
         lng: { type: number }
+    BlockedCustomerPage:
+      type: object
+      required: [data, nextCursor, limit]
+      properties:
+        limit: { type: integer, description: 'Faltas na mesma loja que bloqueiam' }
+        nextCursor: { type: [string, 'null'] }
+        data:
+          type: array
+          items:
+            type: object
+            required: [userId, name, emailMasked, blockedStores, lastOccurrenceAt, reviewRequested]
+            properties:
+              userId: { type: string, format: uuid }
+              name: { type: string }
+              emailMasked: { type: [string, 'null'] }
+              blockedStores:
+                type: array
+                items:
+                  type: object
+                  required: [storeId, storeName, occurrences]
+                  properties:
+                    storeId: { type: string, format: uuid }
+                    storeName: { type: string }
+                    occurrences: { type: integer }
+              lastOccurrenceAt: { type: string, format: date-time }
+              reviewRequested: { type: boolean, description: 'O cliente pediu revisão de alguma falta que conta' }
     DirectOrderStanding:
       type: object
       required: [blocked, blockedStores, limit, openOrders, occurrences]
@@ -15440,7 +15529,9 @@ components:
           properties:
             cityId: { type: [string, 'null'], format: uuid, description: Nulo = todas as cidades }
             startsAt: { type: string, format: date-time }
-            endsAt: { type: string, format: date-time }
+            endsAt: { type: string, format: date-time, description: 'Sem data de fim vem como 9999-12-31T23:59:59.000Z, com `openEnded=true`' }
+            openEnded: { type: boolean, description: 'v1.2: sem data para terminar' }
+            imageAssetId: { type: string, format: uuid, description: 'v1.2: a imagem, para criar outro banner sem reenviar' }
             active: { type: boolean }
             live: { type: boolean }
             impressions: { type: integer }
@@ -15455,7 +15546,7 @@ components:
     CreateBannerRequest:
       type: object
       additionalProperties: false
-      required: [title, imageAssetId, destinationType, startsAt, endsAt]
+      required: [title, imageAssetId, destinationType, startsAt]
       properties:
         title: { type: string, minLength: 1, maxLength: 80 }
         imageAssetId: { type: string, format: uuid }
@@ -15464,7 +15555,7 @@ components:
         destinationId: { type: [string, 'null'], format: uuid }
         destinationCode: { type: [string, 'null'], minLength: 1, maxLength: 20 }
         startsAt: { type: string, format: date-time }
-        endsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time, description: 'v1.2: opcional; ausente na criação ou nulo = sem data para terminar' }
         position: { type: integer, minimum: 0, maximum: 999 }
         active: { type: boolean }
     UpdateBannerRequest:
@@ -15479,7 +15570,7 @@ components:
         destinationId: { type: [string, 'null'], format: uuid }
         destinationCode: { type: [string, 'null'], minLength: 1, maxLength: 20 }
         startsAt: { type: string, format: date-time }
-        endsAt: { type: string, format: date-time }
+        endsAt: { type: [string, 'null'], format: date-time, description: 'v1.2: opcional; ausente = não muda; nulo = tira a data de fim' }
         position: { type: integer, minimum: 0, maximum: 999 }
         active: { type: boolean }
     Rating:
@@ -15556,6 +15647,7 @@ components:
         delivery: { $ref: '#/components/schemas/StoreDelivery' }
         pickupEnabled: { type: boolean }
         acceptsExchange: { type: boolean, description: Troca voluntária ativa (prazo maior que 0) }
+        maxDiscountPct: { type: integer, description: 'v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount`' }
     ProductCard:
       type: object
       required: [id, name, image, price, originalPrice, discountPercent, categoryId, store]
@@ -15583,6 +15675,7 @@ components:
             etaMinMinutes: { type: integer, description: 'DEC-053' }
             etaMaxMinutes: { type: integer }
             eta: { $ref: '#/components/schemas/EtaRange' }
+            rating: { $ref: '#/components/schemas/Rating', description: 'v1.2: nota da loja' }
     Home:
       type: object
       required: [mode, empty, nearbyStores, newStores, offers, bestSellers, availableCategoryIds]
@@ -15823,6 +15916,12 @@ components:
                 id: { type: string, format: uuid }
                 name: { type: string }
                 logo: { $ref: '#/components/schemas/ImageUrls' }
+                open: { type: [boolean, 'null'], description: 'v1.2: aberta agora; nulo se a loja saiu do catálogo' }
+                opensAt: { type: [string, 'null'], format: date-time }
+                rating: { oneOf: [{ $ref: '#/components/schemas/Rating' }, { type: 'null' }] }
+                pickupEnabled: { type: [boolean, 'null'] }
+                distanceM: { type: [integer, 'null'], description: 'Só com `lat`/`lng` e se a loja entrega ali' }
+                delivery: { oneOf: [{ $ref: '#/components/schemas/StoreDelivery' }, { type: 'null' }], description: 'Só com `lat`/`lng`; nulo = sem entrega para o ponto (ou posição não informada)' }
         product:
           oneOf:
             - type: 'null'
@@ -16074,6 +16173,8 @@ components:
         firstItemName: { type: string }
         total: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }], description: 'Nulo sem a permissão `sales_values`' }
         allowedActions: { type: array, items: { $ref: '#/components/schemas/StoreOrderAction' } }
+        commission: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }], description: 'v1.2: comissão do pedido (em `direct`, a simulada menos as devoluções; 0 se cancelado ou recusado). Nulo sem `sales_values`' }
+        commissionSimulated: { type: boolean }
     StoreOrderPage:
       type: object
       required: [data, nextCursor]
@@ -16163,8 +16264,11 @@ components:
                 total: { $ref: '#/components/schemas/Money' }
                 commission: { $ref: '#/components/schemas/Money' }
                 netBeforeProviderFee: { $ref: '#/components/schemas/Money' }
+                commissionPct: { type: number, description: 'v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)' }
                 commissionSimulated: { type: boolean, description: 'v1.2: comissão calculada e não cobrada (pedido `direct`)' }
-                storeResult: { $ref: '#/components/schemas/Money', description: 'v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)' }
+                commissionReturned: { $ref: '#/components/schemas/Money', description: 'v1.2: só `direct`: comissão simulada desfeita por devolução' }
+                refunded: { $ref: '#/components/schemas/Money', description: 'v1.2: só `direct`: o que a loja devolveu em devoluções concluídas' }
+                storeResult: { $ref: '#/components/schemas/Money', description: 'v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)' }
         couponCode: { type: [string, 'null'] }
         timeline: { type: array, items: { $ref: '#/components/schemas/OrderTimelineEntry' } }
         cancellation:
@@ -16377,6 +16481,8 @@ components:
                       status: { $ref: '#/components/schemas/DeliveryStatus' }
                       at: { type: string, format: date-time }
         id: { type: string, format: uuid }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: `direct` = pedido sem pagamento no app' }
+        deliveryBy: { type: string, enum: [webag, store], description: 'v1.2: `store` = a própria loja entrega' }
         number: { type: string, description: 'Código curto legível para falar com a loja e o suporte', example: 'WB-4F7K2' }
         status: { $ref: '#/components/schemas/OrderStatus' }
         mode: { type: string, enum: [delivery, pickup] }
@@ -16458,6 +16564,8 @@ components:
         number: { type: string }
         status: { $ref: '#/components/schemas/OrderStatus' }
         mode: { type: string, enum: [delivery, pickup] }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: `direct` = pedido sem pagamento no app' }
+        deliveryBy: { type: string, enum: [webag, store], description: 'v1.2: `store` = a própria loja entrega' }
         store:
           type: object
           required: [id, name, logo]
@@ -16780,12 +16888,16 @@ components:
         orders: { type: integer }
         gross: { $ref: '#/components/schemas/Money' }
         averageTicket: { $ref: '#/components/schemas/Money' }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: a que vendas os números se referem' }
+        test: { type: object, description: 'v1.2: vendas do teste no período (`direct`)', required: [orders, gross], properties: { orders: { type: integer }, gross: { $ref: '#/components/schemas/Money' } } }
+        real: { type: object, description: 'v1.2: vendas reais no período (`in_app`)', required: [orders, gross], properties: { orders: { type: integer }, gross: { $ref: '#/components/schemas/Money' } } }
     StoreFinanceSummary:
       type: object
       required: [period, sales, commission, providerFees, refunds, net, receivable]
       properties:
         period: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
         sales: { $ref: '#/components/schemas/StoreSales' }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: a que vendas os números se referem' }
         simulated:
           type: object
           description: 'v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.'
@@ -16795,7 +16907,8 @@ components:
             gross: { $ref: '#/components/schemas/Money' }
             deliveryFee: { $ref: '#/components/schemas/Money' }
             commission: { $ref: '#/components/schemas/Money' }
-            result: { $ref: '#/components/schemas/Money' }
+            refunds: { $ref: '#/components/schemas/Money', description: 'v1.2: o que a loja devolveu (devoluções concluídas)' }
+            result: { $ref: '#/components/schemas/Money', description: 'total - devolvido - comissão que sobrou' }
         commission:
           type: object
           properties:
@@ -17044,6 +17157,7 @@ components:
       properties:
         period: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
         timezone: { type: string, example: America/Sao_Paulo }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: a que vendas os números se referem' }
         data:
           type: array
           items:
@@ -17275,12 +17389,28 @@ components:
         endsAt: { type: string, format: date-time }
         position: { type: integer, minimum: 0, maximum: 999 }
         active: { type: boolean }
+    SettlementTotals:
+      type: object
+      required: [orders, deliveredOrders, gmv, gmvDelivered]
+      properties:
+        orders: { type: integer }
+        deliveredOrders: { type: integer }
+        gmv: { $ref: '#/components/schemas/Money' }
+        gmvDelivered: { $ref: '#/components/schemas/Money' }
     OperationsReport:
       type: object
       required: [period, timezone, empty, kpis, variation, revenue, series, cancellations]
       properties:
         period: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
         timezone: { type: string }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: a que vendas os números se referem' }
+        bySettlement:
+          type: object
+          description: 'DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados'
+          required: [test, real]
+          properties:
+            test: { $ref: '#/components/schemas/SettlementTotals' }
+            real: { $ref: '#/components/schemas/SettlementTotals' }
         empty: { type: boolean }
         kpis:
           type: object
@@ -17379,6 +17509,7 @@ components:
       required: [data, nextCursor]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/ReportOrder' } }
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: a que vendas os números se referem' }
         nextCursor: { type: [string, 'null'] }
     CardIntentRequest:
       type: object

@@ -20,7 +20,7 @@
  * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.7.0
+ * OpenAPI spec version: 0.8.0
  */
 import * as zod from 'zod';
 
@@ -7676,7 +7676,9 @@ export const ListAdminBannersResponse = zod.object({
 }).and(zod.object({
   "cityId": zod.uuid().nullable().describe('Nulo = todas as cidades'),
   "startsAt": zod.iso.datetime({"offset":true}),
-  "endsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).describe('Sem data de fim vem como 9999-12-31T23:59:59.000Z, com `openEnded=true`'),
+  "openEnded": zod.boolean().optional().describe('v1.2: sem data para terminar'),
+  "imageAssetId": zod.uuid().optional().describe('v1.2: a imagem, para criar outro banner sem reenviar'),
   "active": zod.boolean(),
   "live": zod.boolean(),
   "impressions": zod.int().optional(),
@@ -7708,7 +7710,7 @@ export const CreateBannerBody = zod.object({
   "destinationId": zod.uuid().nullish(),
   "destinationCode": zod.string().min(1).max(createBannerBodyDestinationCodeMax).nullish(),
   "startsAt": zod.iso.datetime({"offset":true}),
-  "endsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).nullish().describe('v1.2: opcional; ausente na criação ou nulo = sem data para terminar'),
   "position": zod.int().min(createBannerBodyPositionMin).max(createBannerBodyPositionMax).optional(),
   "active": zod.boolean().optional()
 })
@@ -7753,7 +7755,7 @@ export const UpdateBannerBody = zod.object({
   "destinationId": zod.uuid().nullish(),
   "destinationCode": zod.string().min(1).max(updateBannerBodyDestinationCodeMax).nullish(),
   "startsAt": zod.iso.datetime({"offset":true}).optional(),
-  "endsAt": zod.iso.datetime({"offset":true}).optional(),
+  "endsAt": zod.iso.datetime({"offset":true}).nullish().describe('v1.2: opcional; ausente = não muda; nulo = tira a data de fim'),
   "position": zod.int().min(updateBannerBodyPositionMin).max(updateBannerBodyPositionMax).optional(),
   "active": zod.boolean().optional()
 })
@@ -7782,6 +7784,29 @@ export const DeleteBannerParams = zod.object({
 })
 
 export const DeleteBannerResponse = zod.void()
+
+
+/**
+ * Permissão de admin: `banners:write`. Cria uma cópia com a mesma imagem, destino, período e ordem, título com "(cópia)" e DESATIVADA (ative pelo PATCH). Auditado.
+ * @summary Duplicar banner sem reenviar a imagem (admin)
+ */
+export const DuplicateBannerParams = zod.object({
+  "bannerId": zod.uuid()
+})
+
+export const DuplicateBannerResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL pública WebP')
+}),
+  "destination": zod.object({
+  "type": zod.enum(['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign']).describe('v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega'),
+  "id": zod.uuid().nullable(),
+  "code": zod.string().nullable().describe('Código do cupom ou da lista automática')
+}),
+  "position": zod.int()
+})
 
 
 /**
@@ -7848,7 +7873,8 @@ export const GetHomeResponse = zod.object({
   "unavailableReason": zod.union([zod.literal('OUT_OF_RANGE'),zod.literal('LOGISTICS_CLOSED'),zod.literal('LOGISTICS_PAUSED'),zod.literal(null)]).nullish().describe('F4: por que não entrega agora, com `available=false`. `LOGISTICS_CLOSED`: fora do horário ou o fim da faixa passa do fechamento (`logisticsOpensAt` traz a volta); `LOGISTICS_PAUSED`: entregas pausadas pelo admin (sem previsão); `OUT_OF_RANGE`: fora do raio/alcance ou a loja não faz entrega. Nulo quando entrega. Campo novo opcional.')
 }),
   "pickupEnabled": zod.boolean(),
-  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)')
+  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)'),
+  "maxDiscountPct": zod.int().optional().describe('v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount`')
 })).optional().describe('Destaques fixados pelo admin (WB-115 C4): vêm antes dos automáticos e só se a loja é visível neste ponto'),
   "highlightProducts": zod.array(zod.object({
   "id": zod.uuid(),
@@ -7879,7 +7905,12 @@ export const GetHomeResponse = zod.object({
   "maxMinutes": zod.int(),
   "fromAt": zod.iso.datetime({"offset":true}),
   "toAt": zod.iso.datetime({"offset":true})
-}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').')
+}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),
+  "rating": zod.object({
+  "average": zod.number().nullable().describe('Média com 1 casa; nula antes de `avaliacao_min_exibicao` (3) avaliações'),
+  "count": zod.int(),
+  "isNew": zod.boolean().describe('Mostrar "Novo" no lugar da nota')
+}).optional().describe('v1.2: nota da loja')
 })
 })).optional(),
   "nearbyStores": zod.array(zod.object({
@@ -7915,7 +7946,8 @@ export const GetHomeResponse = zod.object({
   "unavailableReason": zod.union([zod.literal('OUT_OF_RANGE'),zod.literal('LOGISTICS_CLOSED'),zod.literal('LOGISTICS_PAUSED'),zod.literal(null)]).nullish().describe('F4: por que não entrega agora, com `available=false`. `LOGISTICS_CLOSED`: fora do horário ou o fim da faixa passa do fechamento (`logisticsOpensAt` traz a volta); `LOGISTICS_PAUSED`: entregas pausadas pelo admin (sem previsão); `OUT_OF_RANGE`: fora do raio/alcance ou a loja não faz entrega. Nulo quando entrega. Campo novo opcional.')
 }),
   "pickupEnabled": zod.boolean(),
-  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)')
+  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)'),
+  "maxDiscountPct": zod.int().optional().describe('v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount`')
 })).max(getHomeResponseNearbyStoresMax),
   "newStores": zod.array(zod.object({
   "id": zod.uuid(),
@@ -7950,7 +7982,8 @@ export const GetHomeResponse = zod.object({
   "unavailableReason": zod.union([zod.literal('OUT_OF_RANGE'),zod.literal('LOGISTICS_CLOSED'),zod.literal('LOGISTICS_PAUSED'),zod.literal(null)]).nullish().describe('F4: por que não entrega agora, com `available=false`. `LOGISTICS_CLOSED`: fora do horário ou o fim da faixa passa do fechamento (`logisticsOpensAt` traz a volta); `LOGISTICS_PAUSED`: entregas pausadas pelo admin (sem previsão); `OUT_OF_RANGE`: fora do raio/alcance ou a loja não faz entrega. Nulo quando entrega. Campo novo opcional.')
 }),
   "pickupEnabled": zod.boolean(),
-  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)')
+  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)'),
+  "maxDiscountPct": zod.int().optional().describe('v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount`')
 })).max(getHomeResponseNewStoresMax),
   "offers": zod.array(zod.object({
   "id": zod.uuid(),
@@ -7981,7 +8014,12 @@ export const GetHomeResponse = zod.object({
   "maxMinutes": zod.int(),
   "fromAt": zod.iso.datetime({"offset":true}),
   "toAt": zod.iso.datetime({"offset":true})
-}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').')
+}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),
+  "rating": zod.object({
+  "average": zod.number().nullable().describe('Média com 1 casa; nula antes de `avaliacao_min_exibicao` (3) avaliações'),
+  "count": zod.int(),
+  "isNew": zod.boolean().describe('Mostrar "Novo" no lugar da nota')
+}).optional().describe('v1.2: nota da loja')
 })
 })).max(getHomeResponseOffersMax),
   "bestSellers": zod.array(zod.object({
@@ -8013,7 +8051,12 @@ export const GetHomeResponse = zod.object({
   "maxMinutes": zod.int(),
   "fromAt": zod.iso.datetime({"offset":true}),
   "toAt": zod.iso.datetime({"offset":true})
-}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').')
+}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),
+  "rating": zod.object({
+  "average": zod.number().nullable().describe('Média com 1 casa; nula antes de `avaliacao_min_exibicao` (3) avaliações'),
+  "count": zod.int(),
+  "isNew": zod.boolean().describe('Mostrar "Novo" no lugar da nota')
+}).optional().describe('v1.2: nota da loja')
 })
 })).max(getHomeResponseBestSellersMax),
   "availableCategoryIds": zod.array(zod.uuid())
@@ -8021,7 +8064,7 @@ export const GetHomeResponse = zod.object({
 
 
 /**
- * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa). Paginação por cursor opaco. Limite de 90 req/min por IP.
+ * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa), `discount` (v1.2: maior desconto vigente primeiro). Com filtro de preço/desconto ou `sort=discount`, cada loja traz `maxDiscountPct`. `minPriceCents` acima de `maxPriceCents`: 400. Paginação por cursor opaco. Limite de 90 req/min por IP.
  * @summary Buscar lojas que entregam na posição (público)
  */
 export const searchStoresQueryLatMin = -90;
@@ -8031,6 +8074,16 @@ export const searchStoresQueryLngMin = -180;
 export const searchStoresQueryLngMax = 180;
 
 export const searchStoresQueryQMax = 80;
+
+export const searchStoresQueryCategoryIdsMax = 20;
+
+export const searchStoresQueryMinPriceCentsMin = 0;
+export const searchStoresQueryMinPriceCentsMax = 9999999;
+
+export const searchStoresQueryMaxPriceCentsMin = 0;
+export const searchStoresQueryMaxPriceCentsMax = 9999999;
+
+export const searchStoresQueryMinDiscountPctMax = 90;
 
 export const searchStoresQueryMaxDistanceKmMin = 0.5;
 export const searchStoresQueryMaxDistanceKmMax = 50;
@@ -8050,12 +8103,17 @@ export const SearchStoresQueryParams = zod.object({
   "lng": zod.number().min(searchStoresQueryLngMin).max(searchStoresQueryLngMax).describe('Longitude da posição do cliente'),
   "q": zod.string().max(searchStoresQueryQMax).optional(),
   "categoryId": zod.uuid().optional(),
+  "categoryIds": zod.array(zod.uuid()).min(1).max(searchStoresQueryCategoryIdsMax).optional().describe('v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.'),
+  "minPriceCents": zod.int().min(searchStoresQueryMinPriceCentsMin).max(searchStoresQueryMinPriceCentsMax).optional().describe('v1.2: só loja com produto visível a partir deste preço vigente. Preço e desconto valem para o MESMO produto (e para as categorias pedidas).'),
+  "maxPriceCents": zod.int().min(searchStoresQueryMaxPriceCentsMin).max(searchStoresQueryMaxPriceCentsMax).optional(),
+  "promoOnly": zod.enum(['true']).optional().describe('v1.2: só loja com promoção vigente'),
+  "minDiscountPct": zod.int().min(1).max(searchStoresQueryMinDiscountPctMax).optional().describe('v1.2: só loja com produto com ao menos este desconto em %'),
   "maxDistanceKm": zod.number().min(searchStoresQueryMaxDistanceKmMin).max(searchStoresQueryMaxDistanceKmMax).optional(),
   "freeShipping": zod.enum(['true']).optional(),
   "minRating": zod.number().min(1).max(searchStoresQueryMinRatingMax).optional(),
   "acceptsExchange": zod.enum(['true']).optional(),
   "openNow": zod.enum(['true']).optional().describe('v1.2: só lojas abertas agora'),
-  "sort": zod.enum(['relevance', 'distance', 'rating', 'fee', 'eta']).default(searchStoresQuerySortDefault),
+  "sort": zod.enum(['relevance', 'distance', 'rating', 'fee', 'eta', 'discount']).default(searchStoresQuerySortDefault),
   "cursor": zod.string().max(searchStoresQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
   "limit": zod.int().min(1).max(searchStoresQueryLimitMax).default(searchStoresQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
 })
@@ -8094,7 +8152,8 @@ export const SearchStoresResponse = zod.object({
   "unavailableReason": zod.union([zod.literal('OUT_OF_RANGE'),zod.literal('LOGISTICS_CLOSED'),zod.literal('LOGISTICS_PAUSED'),zod.literal(null)]).nullish().describe('F4: por que não entrega agora, com `available=false`. `LOGISTICS_CLOSED`: fora do horário ou o fim da faixa passa do fechamento (`logisticsOpensAt` traz a volta); `LOGISTICS_PAUSED`: entregas pausadas pelo admin (sem previsão); `OUT_OF_RANGE`: fora do raio/alcance ou a loja não faz entrega. Nulo quando entrega. Campo novo opcional.')
 }),
   "pickupEnabled": zod.boolean(),
-  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)')
+  "acceptsExchange": zod.boolean().describe('Troca voluntária ativa (prazo maior que 0)'),
+  "maxDiscountPct": zod.int().optional().describe('v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount`')
 })),
   "nextCursor": zod.string().nullable()
 })
@@ -8111,6 +8170,8 @@ export const searchProductsQueryLngMin = -180;
 export const searchProductsQueryLngMax = 180;
 
 export const searchProductsQueryQMax = 80;
+
+export const searchProductsQueryCategoryIdsMax = 20;
 
 export const searchProductsQueryMinPriceCentsMin = 0;
 export const searchProductsQueryMinPriceCentsMax = 9999999;
@@ -8138,6 +8199,7 @@ export const SearchProductsQueryParams = zod.object({
   "lng": zod.number().min(searchProductsQueryLngMin).max(searchProductsQueryLngMax).describe('Longitude da posição do cliente'),
   "q": zod.string().max(searchProductsQueryQMax).optional(),
   "categoryId": zod.uuid().optional(),
+  "categoryIds": zod.array(zod.uuid()).min(1).max(searchProductsQueryCategoryIdsMax).optional().describe('v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.'),
   "minPriceCents": zod.int().min(searchProductsQueryMinPriceCentsMin).max(searchProductsQueryMinPriceCentsMax).optional(),
   "maxPriceCents": zod.int().min(searchProductsQueryMaxPriceCentsMin).max(searchProductsQueryMaxPriceCentsMax).optional(),
   "maxDistanceKm": zod.number().min(searchProductsQueryMaxDistanceKmMin).max(searchProductsQueryMaxDistanceKmMax).optional(),
@@ -8182,7 +8244,12 @@ export const SearchProductsResponse = zod.object({
   "maxMinutes": zod.int(),
   "fromAt": zod.iso.datetime({"offset":true}),
   "toAt": zod.iso.datetime({"offset":true})
-}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').')
+}).optional().describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),
+  "rating": zod.object({
+  "average": zod.number().nullable().describe('Média com 1 casa; nula antes de `avaliacao_min_exibicao` (3) avaliações'),
+  "count": zod.int(),
+  "isNew": zod.boolean().describe('Mostrar "Novo" no lugar da nota')
+}).optional().describe('v1.2: nota da loja')
 })
 })),
   "nextCursor": zod.string().nullable()
@@ -8546,6 +8613,12 @@ export const ListBrowseProductReviewsResponse = zod.object({
  * Mais recentes primeiro, paginado por cursor. `kind` filtra por loja ou produto. Favorito de loja ou produto que saiu do ar vem com `unavailable=true` (selo 'Indisponível') e pode ser removido. Teto de 200 por conta.
  * @summary Meus favoritos (WB-019)
  */
+export const listFavoritesQueryLatMin = -90;
+export const listFavoritesQueryLatMax = 90;
+
+export const listFavoritesQueryLngMin = -180;
+export const listFavoritesQueryLngMax = 180;
+
 export const listFavoritesQueryCursorMax = 200;
 
 export const listFavoritesQueryLimitDefault = 20;
@@ -8555,6 +8628,8 @@ export const listFavoritesQueryLimitMax = 50;
 
 export const ListFavoritesQueryParams = zod.object({
   "kind": zod.enum(['store', 'product']).optional(),
+  "lat": zod.number().min(listFavoritesQueryLatMin).max(listFavoritesQueryLatMax).optional().describe('v1.2: com `lng`, a loja favorita vem com distância e entrega para este ponto (os dois ou nenhum)'),
+  "lng": zod.number().min(listFavoritesQueryLngMin).max(listFavoritesQueryLngMax).optional(),
   "cursor": zod.string().max(listFavoritesQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
   "limit": zod.int().min(1).max(listFavoritesQueryLimitMax).default(listFavoritesQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
 })
@@ -8569,7 +8644,33 @@ export const ListFavoritesResponse = zod.object({
   "name": zod.string(),
   "logo": zod.object({
   "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL WebP; vazio se sem imagem')
-})
+}),
+  "open": zod.boolean().nullish().describe('v1.2: aberta agora; nulo se a loja saiu do catálogo'),
+  "opensAt": zod.iso.datetime({"offset":true}).nullish(),
+  "rating": zod.union([zod.object({
+  "average": zod.number().nullable().describe('Média com 1 casa; nula antes de `avaliacao_min_exibicao` (3) avaliações'),
+  "count": zod.int(),
+  "isNew": zod.boolean().describe('Mostrar "Novo" no lugar da nota')
+}),zod.null()]).optional(),
+  "pickupEnabled": zod.boolean().nullish(),
+  "distanceM": zod.int().nullish().describe('Só com `lat`/`lng` e se a loja entrega ali'),
+  "delivery": zod.union([zod.object({
+  "eta": zod.union([zod.object({
+  "minMinutes": zod.int(),
+  "maxMinutes": zod.int(),
+  "fromAt": zod.iso.datetime({"offset":true}),
+  "toAt": zod.iso.datetime({"offset":true})
+}).describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),zod.null()]).optional().describe('DEC-053: faixa calculada para a posição; nulo quando a loja não entrega aí.'),
+  "logisticsOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('BUG-016: com `available=false` por horário da logística, quando a entrega volta ("Entrega volta às HH:MM"); nulo em pausa do admin ou quando entrega normalmente.'),
+  "available": zod.boolean().describe('Entrega na posição consultada (dentro do raio e de uma faixa)'),
+  "feeCents": zod.int().nullable().describe('Taxa para a posição, antes de "grátis acima de X"'),
+  "freeShipping": zod.boolean().describe('Taxa R$ 0 nessa posição'),
+  "freeAboveCents": zod.int().describe('0 = sem frete grátis por valor'),
+  "minOrderCents": zod.int(),
+  "etaMinMinutes": zod.int(),
+  "etaMaxMinutes": zod.int(),
+  "unavailableReason": zod.union([zod.literal('OUT_OF_RANGE'),zod.literal('LOGISTICS_CLOSED'),zod.literal('LOGISTICS_PAUSED'),zod.literal(null)]).nullish().describe('F4: por que não entrega agora, com `available=false`. `LOGISTICS_CLOSED`: fora do horário ou o fim da faixa passa do fechamento (`logisticsOpensAt` traz a volta); `LOGISTICS_PAUSED`: entregas pausadas pelo admin (sem previsão); `OUT_OF_RANGE`: fora do raio/alcance ou a loja não faz entrega. Nulo quando entrega. Campo novo opcional.')
+}),zod.null()]).optional().describe('Só com `lat`/`lng`; nulo = sem entrega para o ponto (ou posição não informada)')
 })]),
   "product": zod.union([zod.null(),zod.object({
   "id": zod.uuid(),
@@ -10113,7 +10214,12 @@ export const ListStoreOrdersResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),zod.null()]).describe('Nulo sem a permissão `sales_values`'),
-  "allowedActions": zod.array(zod.enum(['accept', 'refuse', 'prepare', 'dispatch', 'ready', 'complete', 'cancel']))
+  "allowedActions": zod.array(zod.enum(['accept', 'refuse', 'prepare', 'dispatch', 'ready', 'complete', 'cancel'])),
+  "commission": zod.union([zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),zod.null()]).optional().describe('v1.2: comissão do pedido (em `direct`, a simulada menos as devoluções; 0 se cancelado ou recusado). Nulo sem `sales_values`'),
+  "commissionSimulated": zod.boolean().optional()
 })),
   "nextCursor": zod.string().nullable()
 })
@@ -10233,11 +10339,20 @@ export const GetStoreOrderResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10379,11 +10494,20 @@ export const AcceptOrderResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10509,11 +10633,20 @@ export const RefuseOrderResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10644,11 +10777,20 @@ export const AdvanceOrderResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10765,11 +10907,20 @@ export const ConfirmReturnReceivedByStoreResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10896,11 +11047,20 @@ export const CancelOrderByStoreResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -10927,7 +11087,7 @@ export const CancelOrderByStoreResponse = zod.object({
  *
  * **Pagamento:** PIX devolve `payment.pix` (copia e cola, QR e validade). Cartão exige `card.token` gerado pelo checkout/Brick do Mercado Pago no aparelho; o servidor nunca recebe nem guarda número de cartão. O status só muda por webhook assinado do provedor (não há rota para 'confirmar' pagamento). O estado inicial é `awaiting_payment`; vira `received` quando o pagamento é aprovado.
  *
- * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
+ * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
  *
  * SEC-170: cupom de primeira compra é reconferido ao criar o pedido, sob a trava do cupom, com CEP + número (sem complemento), telefone, aparelho, `payerDocument` (guardado só como HMAC) e pedidos ainda não pagos de outras contas: 422 `COUPON_FIRST_PURCHASE_ONLY`.
  *
@@ -11048,6 +11208,8 @@ export const CreateOrderResponse = zod.object({
 }))
 })]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
   "id": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
@@ -11212,6 +11374,8 @@ export const ListOrdersResponse = zod.object({
   "number": zod.string(),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "store": zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
@@ -11319,6 +11483,8 @@ export const GetOrderResponse = zod.object({
 }))
 })]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
   "id": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
@@ -11572,6 +11738,8 @@ export const CancelOrderLateResponse = zod.object({
 }))
 })]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
   "id": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
@@ -11812,11 +11980,20 @@ export const AcceptStoreOrderCancelRequestResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -11942,11 +12119,20 @@ export const RejectStoreOrderCancelRequestResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "commissionPct": zod.number().optional().describe('v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja)'),
   "commissionSimulated": zod.boolean().optional().describe('v1.2: comissão calculada e não cobrada (pedido `direct`)'),
+  "commissionReturned": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: comissão simulada desfeita por devolução'),
+  "refunded": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: só `direct`: o que a loja devolveu em devoluções concluídas'),
   "storeResult": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).optional().describe('v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)')
+}).optional().describe('v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja)')
 }).describe('Só com `sales_values`. `netBeforeProviderFee` = bruto da loja - comissão (a tarifa do provedor sai depois).')]),
   "couponCode": zod.string().nullable(),
   "timeline": zod.array(zod.object({
@@ -12051,6 +12237,8 @@ export const CancelOrderResponse = zod.object({
 }))
 })]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
   "id": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
@@ -13553,7 +13741,8 @@ export const GetStoreSalesParams = zod.object({
 
 export const GetStoreSalesQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
-  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.')
+  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.')
 })
 
 export const GetStoreSalesResponse = zod.object({
@@ -13569,7 +13758,22 @@ export const GetStoreSalesResponse = zod.object({
   "averageTicket": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
+  "test": zod.object({
+  "orders": zod.int(),
+  "gross": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.')
+}).optional().describe('v1.2: vendas do teste no período (`direct`)'),
+  "real": zod.object({
+  "orders": zod.int(),
+  "gross": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.')
+}).optional().describe('v1.2: vendas reais no período (`in_app`)')
 })
 
 
@@ -13583,7 +13787,8 @@ export const GetStoreFinanceSummaryParams = zod.object({
 
 export const GetStoreFinanceSummaryQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
-  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.')
+  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Escolhe o bloco `sales`; `simulated` é sempre o teste e `commission`/`net` sempre o real. Sem o parâmetro, o do modo de pagamento de agora.')
 })
 
 export const GetStoreFinanceSummaryResponse = zod.object({
@@ -13604,8 +13809,24 @@ export const GetStoreFinanceSummaryResponse = zod.object({
   "averageTicket": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
+  "test": zod.object({
+  "orders": zod.int(),
+  "gross": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.')
+}).optional().describe('v1.2: vendas do teste no período (`direct`)'),
+  "real": zod.object({
+  "orders": zod.int(),
+  "gross": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.')
+}).optional().describe('v1.2: vendas reais no período (`in_app`)')
 }),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
   "simulated": zod.object({
   "orders": zod.int(),
   "gross": zod.object({
@@ -13620,10 +13841,14 @@ export const GetStoreFinanceSummaryResponse = zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
 }).describe('Valor monetário em centavos.'),
+  "refunds": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).optional().describe('v1.2: o que a loja devolveu (devoluções concluídas)'),
   "result": zod.object({
   "amount": zod.int().describe('Centavos'),
   "currency": zod.enum(['BRL'])
-}).describe('Valor monetário em centavos.')
+}).describe('total - devolvido - comissão que sobrou')
 }).optional().describe('v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.'),
   "commission": zod.object({
   "charged": zod.object({
@@ -13697,6 +13922,7 @@ export const getStoreStatementQueryCursorMax = 200;
 export const GetStoreStatementQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
   "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada.'),
   "limit": zod.int().min(1).max(getStoreStatementQueryLimitMax).default(getStoreStatementQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)'),
   "cursor": zod.string().max(getStoreStatementQueryCursorMax).optional()
 })
@@ -13749,7 +13975,8 @@ export const GetStoreStatementCsvParams = zod.object({
 
 export const GetStoreStatementCsvQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
-  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.')
+  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. Período de no máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada.')
 })
 
 export const GetStoreStatementCsvResponse = zod.string()
@@ -14180,7 +14407,8 @@ export const GetStoreSalesDailyParams = zod.object({
 
 export const GetStoreSalesDailyQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
-  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.')
+  "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.')
 })
 
 export const GetStoreSalesDailyResponse = zod.object({
@@ -14189,6 +14417,7 @@ export const GetStoreSalesDailyResponse = zod.object({
   "to": zod.iso.date().optional()
 }),
   "timezone": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
   "data": zod.array(zod.object({
   "date": zod.iso.date(),
   "orders": zod.int(),
@@ -14216,6 +14445,7 @@ export const getStoreTopProductsQueryLimitMax = 20;
 export const GetStoreTopProductsQueryParams = zod.object({
   "from": zod.iso.date(),
   "to": zod.iso.date().describe('No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "limit": zod.int().min(1).max(getStoreTopProductsQueryLimitMax).default(getStoreTopProductsQueryLimitDefault)
 })
 
@@ -14224,6 +14454,7 @@ export const GetStoreTopProductsResponse = zod.object({
   "from": zod.iso.date().optional(),
   "to": zod.iso.date().optional()
 }),
+  "settlement": zod.enum(['in_app', 'direct']).optional(),
   "data": zod.array(zod.object({
   "productId": zod.uuid(),
   "name": zod.string(),
@@ -15260,6 +15491,7 @@ export const RecordBannerEventResponse = zod.void()
 export const GetOperationsReportQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
   "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "cityId": zod.uuid().optional().describe('Cidade da loja'),
   "storeId": zod.uuid().optional(),
   "categoryId": zod.uuid().optional().describe('Pedidos com item da categoria (ou de uma filha)')
@@ -15271,6 +15503,33 @@ export const GetOperationsReportResponse = zod.object({
   "to": zod.iso.date().optional()
 }),
   "timezone": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
+  "bySettlement": zod.object({
+  "test": zod.object({
+  "orders": zod.int(),
+  "deliveredOrders": zod.int(),
+  "gmv": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "gmvDelivered": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.')
+}),
+  "real": zod.object({
+  "orders": zod.int(),
+  "deliveredOrders": zod.int(),
+  "gmv": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "gmvDelivered": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.')
+})
+}).optional().describe('DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados'),
   "empty": zod.boolean(),
   "kpis": zod.object({
   "orders": zod.int(),
@@ -15380,6 +15639,7 @@ export const GetOperationsReportResponse = zod.object({
 export const ExportOperationsReportCsvQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
   "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "cityId": zod.uuid().optional().describe('Cidade da loja'),
   "storeId": zod.uuid().optional(),
   "categoryId": zod.uuid().optional().describe('Pedidos com item da categoria (ou de uma filha)')
@@ -15399,6 +15659,7 @@ export const listReportOrdersQueryLimitMax = 100;
 export const ListReportOrdersQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
   "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "cityId": zod.uuid().optional().describe('Cidade da loja'),
   "storeId": zod.uuid().optional(),
   "categoryId": zod.uuid().optional().describe('Pedidos com item da categoria (ou de uma filha)'),
@@ -15431,6 +15692,7 @@ export const ListReportOrdersResponse = zod.object({
   "cancelledBy": zod.string().nullable(),
   "cancelReason": zod.string().nullable()
 })),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: a que vendas os números se referem'),
   "nextCursor": zod.string().nullable()
 })
 
@@ -15442,6 +15704,7 @@ export const ListReportOrdersResponse = zod.object({
 export const ExportReportOrdersCsvQueryParams = zod.object({
   "from": zod.iso.date().describe('Dia inicial (Brasília), inclusivo.'),
   "to": zod.iso.date().describe('Dia final (Brasília), inclusivo. No máximo 366 dias.'),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "cityId": zod.uuid().optional().describe('Cidade da loja'),
   "storeId": zod.uuid().optional(),
   "categoryId": zod.uuid().optional().describe('Pedidos com item da categoria (ou de uma filha)'),
@@ -15458,6 +15721,7 @@ export const ExportReportOrdersCsvResponse = zod.unknown()
 export const ExportFinanceRevenueCsvQueryParams = zod.object({
   "from": zod.iso.date(),
   "to": zod.iso.date(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas.'),
   "cityId": zod.uuid().optional().describe('Cidade da loja'),
   "storeId": zod.uuid().optional()
 })
@@ -21050,6 +21314,40 @@ export const SetStoreLocationResponse = zod.object({
 
 
 /**
+ * v1.2: quem atingiu `nao_comparecimento_bloqueio` faltas em 30 dias em ao menos uma loja (a mesma regra do checkout), a falta mais recente primeiro. Nome e e-mail mascarados. O detalhe e o desbloqueio ficam em `/v1/admin/users/{userId}/direct-orders`.
+ * @summary Clientes bloqueados no modo direto (por loja)
+ */
+export const listBlockedCustomersQueryCursorMax = 200;
+
+export const listBlockedCustomersQueryLimitDefault = 20;
+export const listBlockedCustomersQueryLimitMax = 50;
+
+
+
+export const ListBlockedCustomersQueryParams = zod.object({
+  "cursor": zod.string().max(listBlockedCustomersQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listBlockedCustomersQueryLimitMax).default(listBlockedCustomersQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListBlockedCustomersResponse = zod.object({
+  "limit": zod.int().describe('Faltas na mesma loja que bloqueiam'),
+  "nextCursor": zod.string().nullable(),
+  "data": zod.array(zod.object({
+  "userId": zod.uuid(),
+  "name": zod.string(),
+  "emailMasked": zod.string().nullable(),
+  "blockedStores": zod.array(zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
+  "occurrences": zod.int()
+})),
+  "lastOccurrenceAt": zod.iso.datetime({"offset":true}),
+  "reviewRequested": zod.boolean().describe('O cliente pediu revisão de alguma falta que conta')
+}))
+})
+
+
+/**
  * @summary Não comparecimentos e bloqueio do cliente no modo direto (WB-404)
  */
 export const GetDirectOrderStandingParams = zod.object({
@@ -21271,6 +21569,8 @@ export const RequestNoShowReviewResponse = zod.object({
 }))
 })]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
   "id": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('v1.2: `direct` = pedido sem pagamento no app'),
+  "deliveryBy": zod.enum(['webag', 'store']).optional().describe('v1.2: `store` = a própria loja entrega'),
   "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
   "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
   "mode": zod.enum(['delivery', 'pickup']),
@@ -21480,7 +21780,7 @@ export const RemoveTestGuestResponse = zod.void()
 
 
 /**
- * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja. Auditado.
+ * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja e exige também `store-notices:write` (só super admin, DEC-162): sem ela, 403 e nada é removido. Auditado.
  * @summary Remover a novidade de uma loja (WB-416), com ou sem denúncia
  */
 export const RemoveStoreNoticeParams = zod.object({

@@ -1,4 +1,4 @@
-# Modelo de dados — Webag (estado atual: migrações 0000 a 0067)
+# Modelo de dados — Webag (estado atual: migrações 0000 a 0070)
 
 Dono: backend-dev | Revisado: 2026-11-19 (Tech Lead, Onda 7: mapa das migrações, Onda 2 e Onda 4 completas) | Fonte da verdade: `apps/api/src/modules/*/db/schema.ts` (Drizzle) + `apps/api/drizzle/*.sql` (migrações versionadas, aplicadas por `pnpm db:migrate`; nunca alterar banco à mão).
 
@@ -260,6 +260,16 @@ Regras: o bloqueio por não comparecimento é por (cliente, loja); `cliente_ause
 | `promo_pages`, `promo_page_items` | Página (título 40, texto 200, imagem, cidade, período, ativa) e itens ordenados (loja OU produto). Não guardam preço |
 
 Também: `banners.destination_type` aceita `promo` e `campaign`; `media_assets.purpose` aceita `store_notice`; `content_reports.target_type` aceita `store_notice`. Parâmetros: `aviso_loja_janela`, `aviso_cliente_max_dia`, `aviso_cliente_max_semana`. Reversão: `drizzle/down/0069.sql` (perde os dados dessas tabelas).
+
+## v1.2 rodada de fechamento (migração 0070, DEC-161 e DEC-162)
+| O quê | Regra |
+|---|---|
+| `orders.direct_refunded_cents` | O que a loja devolveu em pedido `direct` (devolução concluída). `orders_direct_refunded_chk`: 0 a `total_cents` e só em `direct`. Resultado simulado = `total - devolvido - (commission - commission_returned)`, 0 se cancelado ou recusado (`finance/domain/direct.ts`) |
+| `exchange_requests.refund_cents` | Também preenchido na devolução de pedido `direct` (sem `refunded_at`: a Webag não estorna nada) |
+| Banner sem data de fim | Sem coluna nova: `banners.ends_at` = 9999-12-31T23:59:59Z (a API responde `openEnded`) |
+| Vendas do teste x reais | Relatórios e financeiro filtram por `orders.settlement`; sem parâmetro, o do modo de pagamento atual. Razão contábil só tem `in_app` |
+
+Parâmetro novo: `pedidos_sem_pagamento_dia_max` (5). Sem backfill: devoluções `direct` concluídas antes da 0070 (só em bancos de desenvolvimento) não descontam. Reversão: `drizzle/down/0070.sql`.
 
 ## Mapa das migrações (0000 a 0053)
 Aplicadas em ordem por `pnpm db:migrate` (Drizzle). O arquivo `apps/api/drizzle/<n>_*.sql` é a verdade; esta tabela só orienta a leitura.

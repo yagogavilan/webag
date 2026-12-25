@@ -57,6 +57,14 @@ export class FeatureFlagsService {
     return this.isEnabled(PAYMENT_IN_APP_FLAG);
   }
 
+  /**
+   * DEC-161: as vendas que os relatórios e o financeiro mostram quando ninguém escolhe: com o pagamento no app ligado, as REAIS (`in_app`);
+   * desligado, as do teste (`direct`). Assim o teste nunca se mistura com dinheiro depois da virada.
+   */
+  async currentSettlement(): Promise<'in_app' | 'direct'> {
+    return (await this.paymentInApp()) ? 'in_app' : 'direct';
+  }
+
   /** O valor gravado, sem a condição do provedor (só para o painel). */
   async storedValue(key: string): Promise<boolean> {
     const [row] = await this.db.select().from(featureFlags).where(eq(featureFlags.key, key));

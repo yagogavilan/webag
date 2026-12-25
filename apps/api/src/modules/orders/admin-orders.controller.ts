@@ -66,6 +66,19 @@ export class AdminDirectOrdersController {
   }
 }
 
+const blockedQuery = z.strictObject({ cursor: z.string().max(200).optional(), limit: limitQuery });
+
+@Controller('v1/admin/direct-orders')
+export class AdminBlockedCustomersController {
+  constructor(private readonly standing: DirectStandingService) {}
+
+  @AdminOnly('users:read')
+  @Get('blocked')
+  blocked(@Query(new ZodPipe(blockedQuery)) query: z.infer<typeof blockedQuery>) {
+    return this.standing.blocked(query);
+  }
+}
+
 /** Pedidos no admin: lista e detalhe (B5, WB-108) e as ações de intervenção (SEC-039, WB-109). */
 @Controller('v1/admin/orders')
 export class AdminOrdersController {

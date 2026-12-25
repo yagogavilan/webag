@@ -16,11 +16,13 @@ const base = {
   cityId: z.uuid().optional(),
   storeId: z.uuid().optional(),
   categoryId: z.uuid().optional(),
+  settlement: z.enum(['in_app', 'direct']).optional(),
 };
 const filters = z.strictObject(base);
 const periodQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date() });
 const listQuery = z.strictObject({ ...base, status: z.enum(ORDER_STATUSES).optional(), cursor: z.string().max(300).optional(), limit: limitQuery });
 const financeQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), cityId: z.uuid().optional(), storeId: z.uuid().optional() });
+const revenueQuery = financeQuery.extend({ settlement: z.enum(['in_app', 'direct']).optional() });
 const commissionQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), storeId: z.uuid().optional() });
 const csvQuery = z.strictObject({ ...base, status: z.enum(ORDER_STATUSES).optional() });
 
@@ -102,7 +104,7 @@ export class ReportsController {
   @AdminOnly('reports:finance')
   @RateLimit({ name: 'admin-report-export', limit: 30, windowSeconds: 3600 })
   @Get('finance/revenue.csv')
-  async revenueCsv(@Query(new ZodPipe(financeQuery)) query: z.infer<typeof financeQuery>, @Ctx() ctx: RequestContext, @Res({ passthrough: true }) res: Response): Promise<string> {
+  async revenueCsv(@Query(new ZodPipe(revenueQuery)) query: z.infer<typeof revenueQuery>, @Ctx() ctx: RequestContext, @Res({ passthrough: true }) res: Response): Promise<string> {
     const { csv, rows } = await this.reports.revenueCsv(query);
     await this.audit.recordStandalone(ctx, { action: 'report.export', targetType: 'report', targetId: 'finance_revenue', after: { ...query, rows } });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

@@ -342,6 +342,11 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       const [mine] = await tx.select({ id: orders.id }).from(orders).where(and(eq(orders.userId, userId), open)).orderBy(desc(orders.createdAt)).limit(1);
       throw new AppError(409, 'OPEN_ORDER_LIMIT', 'Você já tem pedidos em andamento', { detail: 'Conclua ou cancele um para pedir de novo.', ...(mine ? { extensions: { orderId: mine.id } } : {}) });
     }
+    // DEC-162: teto em 24 h por conta, em qualquer estado (cancelar e pedir de novo não zera). Depois dos tetos de abertos, que têm saída imediata.
+    const [today] = await tx.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.settlement, 'direct'), sql`${orders.createdAt} > now() - interval '24 hours'`));
+    if ((today?.n ?? 0) >= (await this.params.getNumber('pedidos_sem_pagamento_dia_max'))) {
+      throw new AppError(429, 'DAILY_ORDER_LIMIT', 'Limite de pedidos do dia', { detail: 'Você chegou ao limite de pedidos de hoje neste período de teste. Tente de novo amanhã.', retryAfterSeconds: 3600 });
+    }
   }
 
   /** Não comparecimentos que ainda contam (últimos 30 dias, não desfeitos pelo admin). */
@@ -1370,6 +1375,8 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       number: order.number,
       status: order.status,
       mode: order.mode,
+      settlement: order.settlement,
+      deliveryBy: order.deliveryBy,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       store: { id: order.storeId, name: store?.name ?? '', logo: { urls: (logo ? this.media.publicVariants(logo) : null) ?? {} }, whatsapp: store?.whatsapp ?? null },
@@ -1567,6 +1574,8 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
         number: order.number,
         status: order.status,
         mode: order.mode,
+        settlement: order.settlement,
+        deliveryBy: order.deliveryBy,
         store: { id: order.storeId, name: store?.name ?? '', logo: { urls: (logo ? this.media.publicVariants(logo) : null) ?? {} } },
         itemCount: orderItemRows.reduce((n, i) => n + i.quantity, 0),
         firstItemName: orderItemRows[0]?.name ?? '',

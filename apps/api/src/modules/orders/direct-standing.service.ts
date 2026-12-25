@@ -3,6 +3,8 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-o
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
+import { decodeCursor, encodeCursor, parseLimit } from '../../platform/http/pagination.js';
+import { maskEmail, maskName } from '../../platform/http/pii-mask.js';
 import { AuditService, ParametersService } from '../admin/index.js';
 import { users } from '../identity/db/schema.js';
 import { stores } from '../stores/db/schema.js';
@@ -22,6 +24,36 @@ export class DirectStandingService {
     private readonly params: ParametersService,
     private readonly audit: AuditService,
   ) {}
+
+  /** DEC-160: clientes bloqueados hoje em ao menos uma loja (mesma regra do checkout), a falta mais recente primeiro. Dados mascarados. */
+  async blocked(query: { cursor?: string | undefined; limit?: unknown }) {
+    const limit = parseLimit(query.limit);
+    const cursor = decodeCursor<{ at: string; id: string }>(query.cursor);
+    const atLeast = await this.params.getNumber('nao_comparecimento_bloqueio');
+    const res = await this.db.execute<{ user_id: string; name: string; email: string; last_at: string; review: boolean; stores: { storeId: string; storeName: string; occurrences: number }[] }>(sql`
+      with blocked as (
+        select o.user_id, o.store_id, count(*)::int as n, max(o.no_show_at) as last_at, bool_or(o.no_show_review_requested_at is not null) as review
+          from orders o
+         where o.no_show_at is not null and o.no_show_waived_at is null and o.no_show_at > now() - interval '30 days'
+         group by o.user_id, o.store_id
+        having count(*) >= ${atLeast}::int)
+      select b.user_id, u.name, u.email, max(b.last_at)::text as last_at, bool_or(b.review) as review,
+             json_agg(json_build_object('storeId', b.store_id, 'storeName', coalesce(s.name, ''), 'occurrences', b.n) order by s.name, b.store_id) as stores
+        from blocked b
+        join users u on u.id = b.user_id
+        join stores s on s.id = b.store_id
+       group by b.user_id, u.name, u.email
+      ${cursor ? sql`having (max(b.last_at), b.user_id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
+       order by max(b.last_at) desc, b.user_id desc
+       limit ${limit + 1}`);
+    const page = res.rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      data: page.map((r) => ({ userId: r.user_id, name: maskName(r.name), emailMasked: maskEmail(r.email), blockedStores: r.stores, lastOccurrenceAt: new Date(r.last_at).toISOString(), reviewRequested: r.review })),
+      nextCursor: res.rows.length > limit && last ? encodeCursor({ at: last.last_at, id: last.user_id }) : null,
+      limit: atLeast,
+    };
+  }
 
   async standing(userId: string) {
     const [user] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, userId));

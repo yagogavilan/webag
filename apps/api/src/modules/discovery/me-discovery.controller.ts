@@ -5,10 +5,13 @@ import { ZodPipe } from '../../platform/http/zod.pipe.js';
 import { RateLimit } from '../../platform/ratelimit/rate-limit.guard.js';
 import { uuidParam } from '../stores/index.js';
 import { FavoritesService } from './favorites.service.js';
+import { geoQuery } from './geo.js';
 import { SearchHistoryService } from './search-history.service.js';
 import { limitQuery } from '../../platform/http/pagination.js';
 
-const listQuery = z.strictObject({ kind: z.enum(['store', 'product']).optional(), cursor: z.string().max(200).optional(), limit: limitQuery });
+const listQuery = z
+  .strictObject({ kind: z.enum(['store', 'product']).optional(), lat: geoQuery.lat.optional(), lng: geoQuery.lng.optional(), cursor: z.string().max(200).optional(), limit: limitQuery })
+  .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'Informe lat e lng juntos.', path: ['lat'] });
 const recordSchema = z.strictObject({ term: z.string().trim().min(2, 'Digite ao menos 2 letras.').max(80) });
 
 /** Favoritos e histórico de buscas da conta logada (WB-019, WB-015). O dono é sempre o `userId` do token. */
@@ -21,7 +24,8 @@ export class MeDiscoveryController {
 
   @Get('favorites')
   list(@CurrentPrincipal() principal: Principal, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
-    return this.favorites.list(principal.userId, q);
+    const { lat, lng, ...filters } = q;
+    return this.favorites.list(principal.userId, { ...filters, point: lat !== undefined && lng !== undefined ? { lat, lng } : undefined });
   }
 
   @HttpCode(204)

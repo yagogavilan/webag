@@ -24,12 +24,15 @@ export interface BannerInput {
   destinationId?: string | null;
   destinationCode?: string | null;
   startsAt: Date;
-  endsAt: Date;
+  /** Ausente ou nulo = sem data para terminar (gravado como `NO_END`). */
+  endsAt?: Date | null;
   position?: number;
   active?: boolean;
 }
 
 const PUBLIC_TTL_SECONDS = 60;
+/** DEC-160: banner sem data de fim. Um fim muito distante mantém todas as consultas de vigência (e o limite RN-T12) iguais. */
+const NO_END = new Date('9999-12-31T23:59:59.000Z');
 const MAX_ACTIVE_PER_SCOPE = 10;
 
 /** Banners da home (WB-011 leitura pública com cache curto; WB-115 gestão pelo admin com auditoria). */
@@ -109,6 +112,8 @@ export class BannersService {
       cityId: banner.cityId,
       startsAt: banner.startsAt.toISOString(),
       endsAt: banner.endsAt.toISOString(),
+      openEnded: banner.endsAt.getTime() >= NO_END.getTime(),
+      imageAssetId: banner.imageAssetId,
       active: banner.active,
       impressions: banner.impressions,
       clicks: banner.clicks,
@@ -120,7 +125,7 @@ export class BannersService {
 
   private async validate(input: BannerInput): Promise<MediaAsset> {
     const asset = await this.media.requireReadyBanner(input.imageAssetId);
-    if (input.endsAt <= input.startsAt) throw errors.validation([{ field: 'endsAt', message: 'O fim precisa ser depois do início.' }]);
+    if ((input.endsAt ?? NO_END) <= input.startsAt) throw errors.validation([{ field: 'endsAt', message: 'O fim precisa ser depois do início.' }]);
     if (input.cityId) {
       const [city] = await this.db.select({ id: cities.id }).from(cities).where(eq(cities.id, input.cityId));
       if (!city) throw errors.validation([{ field: 'cityId', message: 'Cidade não encontrada.' }]);
@@ -163,7 +168,7 @@ export class BannersService {
           from (select ${input.cityId ?? null}::uuid as city_id
                 union select city_id from banners where ${input.cityId ?? null}::uuid is null) c
           left join banners b on b.active and (b.city_id is null or b.city_id = c.city_id)
-               and b.starts_at < ${input.endsAt.toISOString()}::timestamptz and b.ends_at > greatest(${input.startsAt.toISOString()}::timestamptz, now())
+               and b.starts_at < ${(input.endsAt ?? NO_END).toISOString()}::timestamptz and b.ends_at > greatest(${input.startsAt.toISOString()}::timestamptz, now())
                and (${selfId}::uuid is null or b.id <> ${selfId}::uuid)
          group by c.city_id) t`);
     if ((res.rows[0]?.n ?? 0) >= max) throw errors.unprocessable('BANNER_LIMIT_REACHED', 'Limite de banners no ar', { detail: `Já há ${max} banners no ar neste período. Desative um antes de publicar outro.` });
@@ -178,7 +183,7 @@ export class BannersService {
       destinationId: ['none', 'coupon', 'campaign'].includes(input.destinationType) ? null : (input.destinationId ?? null),
       destinationCode: ['coupon', 'campaign'].includes(input.destinationType) ? (input.destinationCode ?? null) : null,
       startsAt: input.startsAt,
-      endsAt: input.endsAt,
+      endsAt: input.endsAt ?? NO_END,
       position: input.position ?? 0,
       active: input.active ?? true,
     };
@@ -209,7 +214,7 @@ export class BannersService {
         destinationId: patch.destinationId === undefined ? before.destinationId : patch.destinationId,
         destinationCode: patch.destinationCode === undefined ? before.destinationCode : patch.destinationCode,
         startsAt: patch.startsAt ?? before.startsAt,
-        endsAt: patch.endsAt ?? before.endsAt,
+        endsAt: patch.endsAt === undefined ? before.endsAt : (patch.endsAt ?? NO_END),
         position: patch.position ?? before.position,
         active: patch.active ?? before.active,
       };
@@ -219,6 +224,27 @@ export class BannersService {
       if (!after) throw new Error('Banner não atualizado');
       await this.audit.record(tx, ctx, { action: 'banner.update', targetType: 'banner', targetId: id, before: { ...before }, after: { ...after } });
       return this.present(after, asset);
+    });
+    await this.cache.bump('banners');
+    return result;
+  }
+
+  /** WB-411 C3: cópia com a MESMA imagem e o mesmo destino, desativada (não entra no ar nem no limite até o admin ativar). */
+  async duplicate(id: string, ctx: RequestContext) {
+    const result = await this.db.transaction(async (tx) => {
+      const [source] = await tx.select().from(banners).where(eq(banners.id, id));
+      if (!source) throw errors.notFound('Banner não encontrado.');
+      // Só o conteúdo: id, datas de registro, contadores e autor são os da cópia.
+      const { imageAssetId, cityId, destinationType, destinationId, destinationCode, startsAt, endsAt, position } = source;
+      const suffix = ' (cópia)';
+      const [row] = await tx
+        .insert(banners)
+        .values({ imageAssetId, cityId, destinationType, destinationId, destinationCode, startsAt, endsAt, position, title: `${source.title.slice(0, 80 - suffix.length)}${suffix}`, active: false, createdBy: ctx.principal?.userId ?? null })
+        .returning();
+      if (!row) throw new Error('Banner não duplicado');
+      await this.audit.record(tx, ctx, { action: 'banner.create', targetType: 'banner', targetId: row.id, after: { ...row, duplicatedFrom: id } });
+      const [asset] = await tx.select().from(mediaAssets).where(eq(mediaAssets.id, row.imageAssetId));
+      return this.present(row, asset ?? null);
     });
     await this.cache.bump('banners');
     return result;

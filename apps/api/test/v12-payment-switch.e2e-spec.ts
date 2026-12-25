@@ -90,5 +90,24 @@ describe('v1.2: virar o pagamento no app (fake) sem tocar nos pedidos diretos', 
     const lines = (await ctx.http.get(`/v1/stores/${account.store.id}/finance/statement?${period}`).set(auth(account.owner)).expect(200)).body.data as { orderId: string; commissionSimulated: boolean; payoutStatus: string }[];
     expect(lines.find((l) => l.orderId === paidId)).toMatchObject({ commissionSimulated: false, payoutStatus: 'pending' });
     expect(lines.find((l) => l.orderId === directId)).toMatchObject({ commissionSimulated: true, payoutStatus: 'direct' });
+
+    // DEC-161: depois da virada o teste não se mistura com as vendas reais.
+    const get = async (url: string, who: { accessToken: string } = account.owner) => (await ctx.http.get(url).set(auth(who)).expect(200)).body;
+    expect(summary).toMatchObject({ settlement: 'in_app', sales: { orders: 1, test: { orders: 1 }, real: { orders: 1 } } });
+    expect(await get(`/v1/stores/${account.store.id}/finance/sales?${period}&settlement=direct`)).toMatchObject({ settlement: 'direct', orders: 1 });
+    expect((await get(`/v1/stores/${account.store.id}/finance/sales/daily?${period}`)).data[0].orders).toBe(1);
+    expect((await get(`/v1/stores/${account.store.id}/finance/statement?${period}&settlement=direct`)).data.map((l: { orderId: string }) => l.orderId)).toEqual([directId]);
+    for (const [query, orderId] of [['', paidId], ['&settlement=direct', directId]] as const) {
+      const base = `${period}&storeId=${account.store.id}${query}`;
+      const operations = await get(`/v1/admin/reports/operations?${base}`, finance);
+      expect(operations.kpis.orders).toBe(1);
+      expect(operations.bySettlement).toMatchObject({ test: { orders: 1 }, real: { orders: 1 } });
+      expect(operations.revenue.simulated.orders).toBe(1);
+      expect(operations.revenue.orders.commission.amount).toBe(operations.revenue.ledger.commission.amount);
+      expect(operations.series.reduce((n: number, day: { orders: number }) => n + day.orders, 0)).toBe(1);
+      expect((await get(`/v1/admin/reports/orders?${base}`, finance)).data.map((o: { id: string }) => o.id)).toEqual([orderId]);
+      const csv = (await ctx.http.get(`/v1/admin/reports/finance/revenue.csv?${base}`).set(auth(finance)).expect(200)).text;
+      expect(csv.trim().split('\r\n')).toHaveLength(2);
+    }
   });
 });

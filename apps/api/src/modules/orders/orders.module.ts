@@ -10,7 +10,7 @@ import { MediaModule } from '../media/index.js';
 import { PaymentsModule } from '../payments/index.js';
 import { IdentityModule } from '../identity/index.js';
 import { StoresModule } from '../stores/index.js';
-import { AdminDirectOrdersController, AdminOrdersController } from './admin-orders.controller.js';
+import { AdminBlockedCustomersController, AdminDirectOrdersController, AdminOrdersController } from './admin-orders.controller.js';
 import { DirectStandingService } from './direct-standing.service.js';
 import { AdminOrdersReadService } from './admin-orders-read.service.js';
 import { OrderEventBus } from './order-events.bus.js';
@@ -24,7 +24,7 @@ import { OrdersService } from './orders.service.js';
 
 @Module({
   imports: [AdminModule, IdentityModule, CampaignsModule, CartModule, CatalogModule, FinanceModule, IdempotencyModule, LogisticsModule, MediaModule, PaymentsModule, StoresModule],
-  controllers: [OrdersController, CardIntentController, StoreOrdersController, AdminOrdersController, AdminDirectOrdersController],
+  controllers: [OrdersController, CardIntentController, StoreOrdersController, AdminOrdersController, AdminDirectOrdersController, AdminBlockedCustomersController],
   providers: [OrdersService, LateDeliveryService, StoreOrdersService, StoreIndicatorsService, OrderEventBus, CardIntentService, AdminOrdersReadService, DirectStandingService],
   exports: [OrdersService, LateDeliveryService, StoreOrdersService, StoreIndicatorsService, OrderEventBus],
 })
