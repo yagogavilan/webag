@@ -57,7 +57,8 @@ html.clean #telas{display:none}
 .cbox{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--n2);background:#fff;color:var(--noite)}
 .cbox.full{background:var(--alS);color:#3D2700;box-shadow:inset 0 0 0 2px var(--al)}
 .cbox .num{font:800 34px/1 var(--fd);letter-spacing:-.03em}
-.cbox .num small{font:700 14px/1 var(--fu);letter-spacing:0;white-space:nowrap}
+.cbox .num small{display:block;margin-top:4px;font:700 14px/18px var(--fu);letter-spacing:0}
+.uso{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}.uso .bar{width:96px;height:6px}
 .lim3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
 .sim{margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--n1);color:var(--noite)}
 .sim .kv dt{color:var(--n7)}
@@ -575,8 +576,8 @@ function getP(path){return path.split('.').reduce((o,k)=>o==null?o:o[k],S)}
 function setP(path,v){const k=path.split('.');const last=k.pop();const o=k.reduce((a,b)=>a[b],S);o[last]=v}
 function field(path,label,o){o=o||{};const id='f_'+path.replace(/\W/g,'_');const v=getP(path);const er=S.err[path];
  const inp=o.sel?`<select class="inp" id="${id}" data-bind="${path}"${o.re?' data-re="1"':''}>${o.sel.map(x=>{const val=Array.isArray(x)?x[0]:x,lab=Array.isArray(x)?x[1]:x;return `<option value="${esc(val)}"${String(val)===String(v)?' selected':''}>${esc(lab)}</option>`}).join('')}</select>`
-  :o.ta?`<textarea class="inp" id="${id}" data-bind="${path}" rows="3"${o.ph?` placeholder="${esc(o.ph)}"`:''}${er?' aria-invalid="true"':''}>${esc(v)}</textarea>`
-  :`<input class="inp" id="${id}" data-bind="${path}" type="${o.type||'text'}"${o.mode?` inputmode="${o.mode}"`:''}${o.ph?` placeholder="${esc(o.ph)}"`:''} value="${esc(v)}"${er?' aria-invalid="true"':''} aria-describedby="${id}_h ${id}_e"${o.t?` data-testid="${o.t}"`:''}>`;
+  :o.ta?`<textarea class="inp" id="${id}" data-bind="${path}" rows="3"${o.max?` maxlength="${o.max}"`:''}${o.ph?` placeholder="${esc(o.ph)}"`:''}${er?' aria-invalid="true"':''}>${esc(v)}</textarea>`
+  :`<input class="inp" id="${id}" data-bind="${path}" type="${o.type||'text'}"${o.max?` maxlength="${o.max}"`:''}${o.mode?` inputmode="${o.mode}"`:''}${o.ph?` placeholder="${esc(o.ph)}"`:''} value="${esc(v)}"${er?' aria-invalid="true"':''} aria-describedby="${id}_h ${id}_e"${o.t?` data-testid="${o.t}"`:''}>`;
  return `<div class="fld"><label class="lbl ${o.srl?'sr':''}" for="${id}">${label}</label>${o.pre?`<div class="pre"><span aria-hidden="true">${o.pre}</span>${inp}</div>`:o.suf?`<div class="suf">${inp}<span aria-hidden="true">${o.suf}</span></div>`:inp}${o.help?`<p class="help" id="${id}_h">${o.help}</p>`:''}<p class="err" id="${id}_e" ${er?'':'hidden'}>${ic('danger',16)}<span>${er||''}</span></p></div>`}
 
 /* ===== ESTADO E PERFIS ===== */
@@ -1107,8 +1108,35 @@ function apCaso(id){const l=S.ad.fila.find(x=>x.id===id);if(!l)return {t:'Caso',
  (l.risco?`<div style="margin-bottom:16px">${note('al','danger','<p class="b">'+l.risco+'</p><p>Outra loja usa o mesmo CNPJ. Confira o item "Loja sem duplicidade".</p>')}</div>`:'')+
  `<div class="dash" style="margin-top:0"><section class="card stack" aria-label="Documentos"><div class="chips">${l.docs.map((d,i)=>`<button type="button" class="chip" data-a="docSel" data-d="${i}" aria-pressed="${i===dsel}">${ic('doc',16)}${d}</button>`).join('')}</div><div style="display:grid;place-items:center;min-height:300px;border-radius:20px;background:var(--estudio)"><div role="img" aria-label="Documento de exemplo: ${esc(l.docs[dsel])}" style="width:280px;padding:18px;border-radius:16px;background:#fff;box-shadow:4px 4px 0 var(--noite)"><div class="row nw"><span class="mono" style="--sc:var(--n5);width:56px;height:68px;line-height:68px">${ic('user',28)}</span><div class="grow stack8"><i style="display:block;height:10px;border-radius:5px;background:var(--n2)"></i><i style="display:block;height:10px;width:70%;border-radius:5px;background:var(--n2)"></i><i style="display:block;height:10px;width:50%;border-radius:5px;background:var(--n2)"></i></div></div><p class="cap mut" style="margin-top:14px">Exemplo ilustrativo: ${esc(l.docs[dsel])}</p></div></div><div class="row">${btn('Baixar','toast1',{d:'Download registrado na auditoria.',k:'ghost',sz:'sm',i:'download'})}</div></section>
  <div class="stack"><section class="card soft"><h2 class="h3">Dados da loja</h2><dl class="kv" style="margin-top:10px"><dt>CNPJ</dt><dd>${S.ad.rev?l.doc:maskDoc(l.doc)} <button type="button" class="lnk" data-a="revelar" style="min-height:0">${S.ad.rev?'Ocultar':'Revelar'}</button></dd><dt>Responsável</dt><dd>${esc(l.resp)}</dd><dt>Categoria</dt><dd>${esc(l.cat)}</dd><dt>Endereço</dt><dd>${esc(l.end)}</dd><dt>Comissão</dt><dd>10% (padrão)</dd></dl></section>
+ ${geoCard(l)}
  <section class="card"><div class="row sb"><h2 class="h3">Checklist</h2><span class="cap b ${ok===6?'ok-t':'mut'}" aria-live="polite">Conferido ${ok} de 6</span></div><div class="stack8" style="margin-top:10px">${CHK.map(c=>`<fieldset style="border:0;padding:6px 0;border-bottom:1px solid var(--n2)" ${dec||RO()?'disabled':''}><legend class="b">${c[1]}</legend><div class="g2" style="gap:8px;margin-top:6px"><label class="radio"><input type="radio" name="c_${c[0]}" data-a="chk" data-d="${id}|${c[0]}|ok" ${l.chk[c[0]]==='ok'?'checked':''}>Conferido</label><label class="radio"><input type="radio" name="c_${c[0]}" data-a="chk" data-d="${id}|${c[0]}|bad" ${l.chk[c[0]]==='bad'?'checked':''}>Problema</label></div></fieldset>`).join('')}</div>${dec||ok===6||RO()?'':`<button type="button" class="lnk" data-a="chkTudo" data-d="${id}">Atalho do protótipo: marcar os 6</button>`}</section>
  ${dec||RO()?'':`<section class="card ink stack">${btn('Aprovar loja','apAprovar',{d:id,k:'lime',sz:'lg',i:'check',block:1})}${S.ad.aprErr?`<p class="err" role="alert" style="color:#FFB4AB">${ic('danger',16)}<span>${S.ad.aprErr}</span></p>`:`<p class="cap mut" style="text-align:center">${ok<6?'Confira os 6 itens para aprovar.':'Checklist completa.'}</p>`}${btn('Pedir correção','apCorr',{d:id,k:'wline',block:1})}${btn('Recusar loja','apRec',{d:id,k:'wline',block:1})}</section>`}</div></div>`}}
+/* ===== Localização da loja sem geocodificador pago (WB-421 C2, DEC-156) ===== */
+S.ad.geo={'L-8812':{lat:-23.2817,lon:-46.7433,por:'Marcada pelo lojista, na loja'}};
+/* Caixa aproximada de Francisco Morato, Franco da Rocha, Caieiras e Cajamar [HIPÓTESE]; o servidor é quem decide */
+const naRegiao=(a,o)=>a>=-23.48&&a<=-23.2&&o>=-46.98&&o<=-46.66;
+const gNum=v=>{const t=String(v).trim().replace(',','.');return /^-?\d{1,3}(\.\d+)?$/.test(t)?+t:NaN};
+const mapUrl=(a,o)=>'https://www.openstreetmap.org/?mlat='+a+'&mlon='+o+'#map=18/'+a+'/'+o;
+const mapHref=()=>{const a=gNum(S.geo.lat),o=gNum(S.geo.lon);return isNaN(a)||isNaN(o)?'':mapUrl(a,o)};
+function geoCard(l){const g=S.ad.geo[l.id];if(!S.geo||S.geo.id!==l.id){S.geo={id:l.id,lat:g?String(g.lat):'',lon:g?String(g.lon):'',motivo:''};S.err={}}
+ const url=mapHref(),ro=RO(),campos=`<div class="g2">${field('geo.lat','Latitude',{ph:'-23.281700',t:'store.geo-lat'})}${field('geo.lon','Longitude',{ph:'-46.743300',t:'store.geo-lon'})}</div>`;
+ return `<section class="card stack" data-testid="store.geo"><div class="row sb"><h2 class="h3">Localização da loja</h2>${g?tag('ok','check','Definida'):tag('al','danger','Sem localização')}</div>
+ <p class="cap mut">${g?esc(g.por):'Peça ao lojista para usar "Usar minha localização" na loja, ou informe aqui. No app de mapas, toque e segure sobre a loja, copie os números e cole em Latitude.'}</p>
+ ${ro?campos.replace(/<input /g,'<input disabled '):campos}
+ <a class="lnk" id="geoMap" target="_blank" rel="noopener noreferrer" data-testid="store.geo-map"${url?` href="${url}"`:' hidden'}>${ic('map',18)}Abrir no mapa para conferir</a>
+ ${ro?'':`${field('geo.motivo','Motivo (fica na auditoria)',{ph:'Ex.: lojista não conseguiu marcar pelo celular',t:'store.geo-reason'})}<div class="row">${btn('Salvar localização','geoSave',{d:l.id,k:'sec',t:'store.geo-save'})}</div>`}</section>`}
+CALC.push(p=>{if(p!=='geo.lat'&&p!=='geo.lon')return;
+ /* colar "lat, lon" num campo só preenche os dois */
+ const m=/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/.exec(p==='geo.lat'?S.geo.lat:S.geo.lon);
+ if(m){S.geo.lat=m[1];S.geo.lon=m[2];$('#f_geo_lat').value=m[1];$('#f_geo_lon').value=m[2]}
+ const a=$('#geoMap');if(!a)return;const u=mapHref();if(u)a.setAttribute('href',u);a.hidden=!u});
+A.geoSave=id=>{const f=S.geo,a=gNum(f.lat),o=gNum(f.lon),e={};
+ if(!(a>=-90&&a<=90))e['geo.lat']='Use só o número, como -23.281700.';
+ if(!(o>=-180&&o<=180))e['geo.lon']='Use só o número, como -46.743300.';
+ if(!e['geo.lat']&&!e['geo.lon']&&!naRegiao(a,o))e['geo.lat']='Esse ponto fica fora da região atendida. Confira os números e o sinal de menos.';
+ if(String(f.motivo).trim().length<5)e['geo.motivo']='Escreva o motivo.';
+ S.err=e;if(Object.keys(e).length)return focusErr();
+ S.ad.geo[id]={lat:a,lon:o,por:'Informada pela Operação Webag'};f.motivo='';audit('Operação Webag','Definiu a localização da loja',id+': '+a+', '+o);render();toast('Localização salva.')};
 A.docSel=d=>{S.ad.sel=+d;render()};A.revelar=()=>{S.ad.rev=!S.ad.rev;if(S.ad.rev)audit('Operação Webag','Revelou CNPJ','loja '+S.arg);render()};
 A.chk=d=>{const p=d.split('|'),l=S.ad.fila.find(x=>x.id===p[0]);l.chk[p[1]]=p[2];S.ad.aprErr='';render()};
 A.chkTudo=id=>{const l=S.ad.fila.find(x=>x.id===id);CHK.forEach(c=>l.chk[c[0]]='ok');S.ad.aprErr='';render()};
@@ -1221,7 +1249,7 @@ function bnItem(x,i){const s=stOf(x);return `<li class="bitem" draggable="true" 
  <div class="inf"><p class="b">${esc(x.t)}</p><p class="cap mut">${esc(destLbl(x))}</p><p class="cap mut">${periodo(x)} · ${x.cl} toques</p><div style="margin-top:6px">${tag(s[1],s[2],s[0])}</div></div>
  <div class="acts">${sw(x.on,'bnSw',x.id,'Banner '+x.t+' ativo')}${btn('Editar','bnEdit',{d:x.id,k:'ghost',sz:'sm',label:'Editar '+x.t})}${btn('Duplicar','bnDup',{d:x.id,k:'ghost',sz:'sm',label:'Duplicar '+x.t})}<button type="button" class="btn ghost sm" data-a="bnDel" data-d="${x.id}" aria-label="Excluir ${esc(x.t)}">${ic('trash',18)}</button></div></li>`}
 V.admin.banners=function(){const t=S.ad.tabBn==='promos'?'promos':'banners';let b;
- if(t==='banners')b=lead('O app mostra os banners nesta ordem. Arraste ou use as setas. '+noAr()+' de 8 no ar.',btn('Ver no celular','bnPrev',{k:'ghost',i:'eye'})+btn('Novo banner','bnEdit',{d:'novo',i:'plus',t:'banner-new'}))+
+ if(t==='banners')b=lead('O app mostra os banners nesta ordem. Arraste ou use as setas. '+noAr()+' de 6 no ar.',btn('Ver no celular','bnPrev',{k:'ghost',i:'eye'})+btn('Novo banner','bnEdit',{d:'novo',i:'plus',t:'banner-new'}))+
   (S.ad.ban.length?`<ol class="blist">${S.ad.ban.map(bnItem).join('')}</ol>`:empty('Nenhum banner','O app não mostra o espaço: a Início começa nas categorias.',btn('Novo banner','bnEdit',{d:'novo'})));
  else b=lead('Uma página com os produtos ou lojas que você escolher. Ligue um banner a ela.',btn('Nova página','pgEdit',{d:'novo',i:'plus',t:'promo-new'}))+
   (S.ad.pro.length?`<div class="g3">${S.ad.pro.map(x=>{const s=stOf(x);return `<article class="card p0"><div class="crop" style="border-radius:0;background:${x.bg||'var(--n1)'}">${bArt(x)}</div><div style="padding:14px 16px"><div class="row sb nw"><p class="b">${esc(x.t)}</p>${sw(x.on,'pgSw',x.id,'Página '+x.t+' ativa')}</div><p class="cap mut">${x.itens.filter(i=>i.startsWith('L:')).length} lojas, ${x.itens.filter(i=>!i.startsWith('L:')).length} produtos · ${periodo(x)}</p><div style="margin:6px 0 10px">${tag(s[1],s[2],s[0])}</div><div class="row">${btn('Editar','pgEdit',{d:x.id,k:'ghost',sz:'sm'})}${btn('Criar banner','bnFor',{d:x.id,k:'sec',sz:'sm'})}</div></div></article>`}).join('')}</div>`:empty('Nenhuma página ainda','Monte uma página com produtos ou lojas e ligue um banner a ela.',btn('Nova página','pgEdit',{d:'novo'})));
@@ -1234,7 +1262,7 @@ document.addEventListener('dragover',e=>{const el=e.target.closest&&e.target.clo
 document.addEventListener('drop',e=>{const el=e.target.closest&&e.target.closest('[data-drag]');if(!el||DRAG==null)return;e.preventDefault();const from=DRAG;DRAG=null;bnSwap(from,+el.dataset.drag)});
 document.addEventListener('dragend',()=>{DRAG=null;$$('.bitem').forEach(b=>b.classList.remove('over'))});
 A.bnDup=id=>{const i=S.ad.ban.findIndex(b=>b.id==id);S.ad.ban.splice(i+1,0,Object.assign({},S.ad.ban[i],{id:Date.now(),t:(S.ad.ban[i].t+' (cópia)').slice(0,40),on:false,cl:0}));render();toast('Cópia criada, pausada.')};
-A.bnSw=id=>{const x=S.ad.ban.find(b=>b.id==id);if(!x.on&&noAr()>=8&&(!x.ini||x.ini<=DAY(0))){toast('Já há 8 banners no ar. Pause um para publicar outro.',{icon:'danger'});return}x.on=!x.on;toast(x.on?'Banner ativado.':'Banner pausado.');render()};
+A.bnSw=id=>{const x=S.ad.ban.find(b=>b.id==id);if(!x.on&&noAr()>=6&&(!x.ini||x.ini<=DAY(0))){toast('Já há 6 banners no ar. Pause um para publicar outro.',{icon:'danger'});return}x.on=!x.on;toast(x.on?'Banner ativado.':'Banner pausado.');render()};
 A.bnDel=id=>{const x=S.ad.ban.find(b=>b.id==id);modal(`<h2 class="t">Excluir este banner?</h2><p class="mut">"${esc(x.t)}" sai do app agora.</p><div class="acts">${btn('Manter','closeModal',{k:'ghost'})}${btn('Excluir banner','bnDelOk',{d:id,k:'badf'})}</div>`,{label:'Excluir banner'})};
 A.bnDelOk=id=>{S.ad.ban=S.ad.ban.filter(b=>b.id!=id);closeModal();render();toast('Banner excluído.')};
 A.bnPrev=()=>{const l=S.ad.ban.filter(x=>stOf(x)[0]==='No ar');modal(`<h2 class="t">Como está no app</h2><p class="mut" style="margin-bottom:12px">${l.length?'Arraste a imagem para o lado para ver os '+l.length+' banners no ar.':'Nenhum banner no ar: a Início começa nas categorias.'}</p>${phoneHome(l)}<div class="acts">${btn('Fechar','closeModal',{k:'ghost'})}</div>`,{label:'Prévia no celular'})};
@@ -1243,7 +1271,7 @@ A.bnPrev=()=>{const l=S.ad.ban.filter(x=>stOf(x)[0]==='No ar');modal(`<h2 class=
 function destFields(){const o=S.bn;const opts=destOpts(o.dt);return `${field('bn.dt','Ao tocar, abrir',{sel:Object.entries(DT)})}<div style="height:12px"></div>${field('bn.dv',DT[o.dt].replace(' (lista automática)',''),{sel:[['','Escolha']].concat(opts)})}`}
 function bnOpen(o){S.bn=Object.assign({id:null,t:'',dt:'promo',dv:'',ini:'',fim:'',on:true,cl:0,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50,reg:'Todas as regiões',dirty:false},o);S.err={};
  modal(`<h2 class="t">${S.bn.id?'Editar banner':'Novo banner'}</h2><div class="edg"><div class="stack"><div id="bn_img">${imgField('bn')}</div>
- ${field('bn.t','Título do banner',{ph:'Ex.: Semana de ofertas',help:'Até 40 letras. É o que o leitor de tela fala e o que aparece se a imagem falhar.',t:'banner-title'})}
+ ${field('bn.t','Título do banner',{ph:'Ex.: Semana de ofertas',help:'Até 40 letras. É o que o leitor de tela fala e o que aparece se a imagem falhar.',max:40,t:'banner-title'})}
  <div id="bnDest">${destFields()}</div>
  <div class="g2">${field('bn.ini','Começa em',{type:'date',help:'Vazio: agora'})}${field('bn.fim','Termina em',{type:'date',help:'Vazio: sem fim'})}</div>
  ${field('bn.reg','Cidades',{sel:['Todas as regiões','Francisco Morato','Franco da Rocha','Caieiras','Cajamar']})}
@@ -1257,7 +1285,7 @@ A.edClose=()=>{const o=S[S.ed];if(!o||!o.dirty){closeModal();return}if(!$('#disc
 A.edDrop=()=>closeModal();
 A.edKeep=()=>{const d=$('#discard');if(d)d.remove()};
 function edError(id,m){const e=$('#'+id);if(e){e.innerHTML=ic('danger',16)+'<span>'+m+'</span>';e.hidden=false;e.scrollIntoView({block:'nearest'})}}
-A.bnSave=on=>{const o=S.bn;const m=!o.img&&!o.k?'Escolha a imagem do banner.':!o.t.trim()?'Escreva o título do banner.':!o.dv?'Escolha para onde o banner leva.':o.fim&&o.fim<(o.ini||DAY(0))?'O fim precisa ser depois do começo.':on==='1'&&noAr()>=8&&!S.ad.ban.some(b=>b.id===o.id&&stOf(b)[0]==='No ar')?'Já há 8 banners no ar. Pause um ou salve pausado.':'';
+A.bnSave=on=>{const o=S.bn;const m=!o.img&&!o.k?'Escolha a imagem do banner.':!o.t.trim()?'Escreva o título do banner.':!o.dv?'Escolha para onde o banner leva.':o.fim&&o.fim<(o.ini||DAY(0))?'O fim precisa ser depois do começo.':on==='1'&&noAr()>=6&&!S.ad.ban.some(b=>b.id===o.id&&stOf(b)[0]==='No ar')?'Já há 6 banners no ar. Pause um ou salve pausado.':'';
  if(m)return edError('bnErr',m);
  const x=Object.assign({},o,{t:o.t.trim().slice(0,40),on:on==='1'});delete x.dirty;delete x.reg;
  if(x.id){S.ad.ban[S.ad.ban.findIndex(b=>b.id===x.id)]=x}else{x.id=Date.now();S.ad.ban.unshift(x)}
@@ -1273,8 +1301,8 @@ A.pgItem=id=>{const i=S.pg.itens.indexOf(id),loja=id.startsWith('L:');if(i<0&&S.
 A.pgUp=i=>{i=+i;const a=S.pg.itens;a.splice(i-1,0,a.splice(i,1)[0]);pgPaint()};
 function pgOpen(o){S.pg=Object.assign({id:null,t:'',txt:'',itens:[],ini:'',fim:'',on:true,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50,q:'',dirty:false},o,{itens:(o.itens||[]).slice()});S.err={};
  modal(`<h2 class="t">${S.pg.id?'Editar página':'Nova página de promoção'}</h2><div class="edg"><div class="stack"><div id="pg_img">${imgField('pg')}</div>
- ${field('pg.t','Título',{ph:'Ex.: Semana de ofertas',help:'Até 60 letras.',t:'promo-title'})}
- ${field('pg.txt','Texto',{ta:true,ph:'Diga o que a pessoa vai encontrar. Até 500 letras. Só anuncie o que o app cumpre.'})}
+ ${field('pg.t','Título',{ph:'Ex.: Semana de ofertas',help:'Até 40 letras.',max:40,t:'promo-title'})}
+ ${field('pg.txt','Texto',{ta:true,ph:'Diga o que a pessoa vai encontrar.',help:'Até 200 letras. Só anuncie o que o app cumpre.',max:200,t:'promo-text'})}<p class="cap mut" id="pgCount" style="margin-top:-10px">${S.pg.txt.length} de 200</p>
  ${field('pg.q','Buscar lojas e produtos para escolher',{ph:'Nome do produto ou da loja'})}
  <div id="pgList">${pgList()}</div>
  <div class="g2">${field('pg.ini','Começa em',{type:'date',help:'Vazio: agora'})}${field('pg.fim','Termina em',{type:'date',help:'Vazio: sem fim'})}</div>
@@ -1285,13 +1313,14 @@ A.pgEdit=id=>pgOpen(id==='novo'?{}:S.ad.pro.find(p=>p.id==id));
 A.pgSw=id=>{const x=S.ad.pro.find(p=>p.id==id);x.on=!x.on;toast(x.on?'Página ativada.':'Página pausada. O banner dela sai do app.');render()};
 A.pgSave=()=>{const o=S.pg;const m=!o.img&&!o.k?'Escolha a imagem da página.':!o.t.trim()?'Escreva o título da página.':!o.itens.length?'Escolha pelo menos 1 produto ou loja.':o.fim&&o.fim<(o.ini||DAY(0))?'O fim precisa ser depois do começo.':'';
  if(m)return edError('pgErr',m);
- const x=Object.assign({},o,{t:o.t.trim().slice(0,60),txt:o.txt.slice(0,500)});delete x.dirty;delete x.q;
+ const x=Object.assign({},o,{t:o.t.trim().slice(0,40),txt:o.txt.slice(0,200)});delete x.dirty;delete x.q;
  if(x.id){S.ad.pro[S.ad.pro.findIndex(p=>p.id===x.id)]=x}else{x.id=Date.now();S.ad.pro.unshift(x)}
  S.ad.tabBn='promos';closeModal();render();
  modal(`<h2 class="t">Página publicada</h2><p class="mut">Para as pessoas chegarem até ela, crie um banner na Início.</p><div class="acts">${btn('Agora não','closeModal',{k:'ghost'})}${btn('Criar banner para ela','bnFor',{d:x.id})}</div>`,{label:'Página publicada'})};
 
 CALC.push(p=>{const m=/^(bn|pg)\.(\w+)$/.exec(p);if(!m||!S[m[1]])return;const pre=m[1],k=m[2];
  if(k==='q'){$('#pgList').innerHTML=pgList();return}
+ if(pre==='pg'&&k==='txt'){const c=$('#pgCount');if(c)c.textContent=S.pg.txt.length+' de 200'}
  S[pre].dirty=true;
  if(pre==='bn'&&k==='dt'&&S.bn._dt!==S.bn.dt){S.bn._dt=S.bn.dt;S.bn.dv='';$('#bnDest').innerHTML=destFields()}
  if(pre==='bn'&&k==='ini'){const b=$('#bnPub');if(b)b.textContent=S.bn.ini>DAY(0)?'Agendar banner':'Publicar banner'}
@@ -1307,28 +1336,38 @@ const ntfOff=l=>!l.on||l.lim.d===0;
 const cheias=l=>WIN.filter(w=>l.use[w[0]]>=l.lim[w[0]]).sort((a,b)=>freeAt(b[0])-freeAt(a[0]));
 const ntfSt=l=>!l.on?['bad','close','Envio desligado']:l.lim.d===0?['bad','close','Limite zero']:cheias(l).length?['al','clock','Limite atingido']:['ok','check','Pode enviar'];
 const mkN=(id,n,on,d,s,m,subs)=>({id:id,n:n,on:on,lim:{d:1,s:2,m:8},use:{d:d,s:s,m:m},subs:subs,env:[],log:[]});
-S.ad.ntf={def:{d:'1',s:'2',m:'8'},defLog:[],lojas:[mkN('moda-morato','Moda Morato',true,0,1,3,38),mkN('casa-bela','Casa Bela Utilidades',true,1,2,5,21),mkN('eletro-polvilho','Eletro Polvilho',true,0,0,1,9),mkN('papelaria-estrela','Papelaria Estrela',true,0,0,0,6),mkN('pet-cantinho','Pet Cantinho',false,0,0,2,14),mkN('pe-leve','Pé Leve Calçados',true,0,1,4,27),mkN('bella','Bella Cosméticos',true,0,2,8,33),mkN('tenis-cia','Tênis & Cia',true,0,0,2,18),mkN('pe-de-moleque','Brinquedos Pé de Moleque',true,0,0,0,0),mkN('rosalina','Presentes Rosalina',true,0,1,1,4)]};
+S.ad.ntf={def:{d:'1',s:'2',m:'8'},defLog:[],lojas:[mkN('moda-morato','Moda Morato',true,0,1,3,38),mkN('casa-bela','Casa Bela Utilidades',true,1,2,5,21),mkN('eletro-polvilho','Eletro Polvilho',true,0,0,1,9),mkN('papelaria-estrela','Papelaria Estrela',true,0,0,0,6),mkN('pet-cantinho','Pet Cantinho',false,0,0,2,14),mkN('pe-leve','Pé Leve Calçados',true,0,1,4,27),mkN('bella','Bella Cosméticos',true,0,2,8,33),mkN('tenis-cia','Tênis & Cia',true,0,0,2,18),mkN('pe-de-moleque','Brinquedos Pé de Moleque',false,0,0,0,0),mkN('rosalina','Presentes Rosalina',true,0,1,1,4)]};
 {const l=S.ad.ntf.lojas[0];l.env=[{id:3,d:dBR(DAY(-1))+', 10:12',autor:'Fátima Souza',txt:'Chegaram as peças de linho, do P ao GG.',n:37,st:'env',loja:true},{id:2,d:dBR(DAY(-9))+', 14:30',autor:'Fátima Souza',txt:'Sábado tem jeans novo na loja.',n:31,st:'env',loja:false},{id:1,d:dBR(DAY(-16))+', 09:00',autor:'Fátima Souza',txt:'Vestidos de verão na vitrine.',n:24,st:'env',loja:false}];
  l.log=[{t:N-6*24*HOUR,quem:'Operação Webag',oque:'Limite por semana',antes:'1',depois:'2'},{t:N-20*24*HOUR,quem:'Operação Webag',oque:'Envio',antes:'Desligado',depois:'Ligado'}]}
 S.demo={};S.ad.tabNtf='lojas';
 const eu=()=>S.ad.ntf.lojas[0];
 S.nov={txt:'',ok:false,aceitou:true,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50};
 const whenTxt=()=>{const h=new Date().getHours();return h<9?'Agendar para hoje às 9h':h>=20?'Agendar para amanhã às 9h':'agora'};
-const novPrev=()=>{const o=S.nov,t=o.txt.trim()||'Seu texto aparece aqui.';return `<p class="kick" style="margin-bottom:8px">Aviso no celular</p><div class="push"><span class="mono">MM</span><div><b>${esc(S.loja.nome)}</b>${esc(t.length>90?t.slice(0,89)+'…':t)}</div></div><p class="kick" style="margin:16px 0 8px">Na página da loja, por 7 dias</p><div class="card p0">${o.img||o.k?`<div class="crop" style="border-radius:0;background:${o.bg||'var(--n1)'}">${bArt(o)}</div>`:''}<div style="padding:12px 14px"><p>${esc(t)}</p></div></div>`};
-const counters=l=>`<div class="cnt" data-testid="news.counters">${WIN.map(w=>{const k=w[0],a=l.lim[k],u=l.use[k],r=Math.max(0,a-u);return `<div class="cbox ${r?'':'full'}" data-testid="news.counter-${k}"><p class="cap b">${w[1]}</p><p class="num"><span class="sr">Restam </span>${r}<small> de ${a}</small></p><div class="bar r" aria-hidden="true"><i style="width:${a?Math.min(100,u/a*100):100}%"></i></div><p class="cap">${r?(r===1?'envio livre':'envios livres'):'Libera '+libera(k)}</p></div>`}).join('')}</div>`;
+const novPrev=()=>{const o=S.nov,t=o.txt.trim()||'Seu texto aparece aqui.',semAviso=ntfOff(eu())||!eu().subs;return `${semAviso?'':`<p class="kick" style="margin-bottom:8px">Aviso no celular</p><div class="push"><span class="mono">MM</span><div><b>${esc(S.loja.nome)}</b>${esc(t.length>90?t.slice(0,89)+'…':t)}</div></div>`}<p class="kick" style="margin:${semAviso?'0':'16px'} 0 8px">Na página da loja, por 7 dias</p><div class="card p0">${o.img||o.k?`<div class="crop" style="border-radius:0;background:${o.bg||'var(--n1)'}">${bArt(o)}</div>`:''}<div style="padding:12px 14px"><p>${esc(t)}</p></div></div>`};
+/* Os três contadores (lojista e admin): "X de Y usados", barra = parte usada, texto de estado sem contradição */
+const CHEIO={d:'Limite de hoje atingido',s:'Limite da semana atingido',m:'Limite do mês atingido'};
+const pctUso=(u,a)=>a?Math.min(100,u/a*100):0;
+function estUso(l,k){const a=l.lim[k],r=Math.max(0,a-l.use[k]);
+ if(!l.on)return 'Envio desligado';
+ if(!l.lim.d)return 'Limite zero';
+ if(!r)return CHEIO[k]+'. Libera '+libera(k);
+ const w=cheias(l)[0];
+ if(w)return 'Parado: limite '+w[2]+' atingido';
+ return r===1?'1 envio livre':r+' envios livres'}
+const counters=l=>`<div class="cnt" data-testid="news.counters">${WIN.map(w=>{const k=w[0],a=l.lim[k],u=l.use[k];return `<div class="cbox ${l.on&&a&&u>=a?'full':''}" data-testid="news.counter-${k}"><p class="cap b">${w[1]}</p><p class="num">${u}<small>de ${a} usados</small></p><div class="bar r" aria-hidden="true"><i style="width:${pctUso(u,a)}%"></i></div><p class="cap">${estUso(l,k)}</p></div>`}).join('')}</div>`;
 const envSt=h=>h.st==='ag'?tag('al','clock','Agendada · '+h.n+' clientes'):h.st==='cancel'?tag('','close','Cancelada, não contou'):h.st==='pagina'?tag('','shop','Só na página da loja'):tag('ok','check','Recebida por '+h.n);
 
 /* ===== LOJISTA: NOVIDADES (só o dono) ===== */
 A.novTab=d=>go('lojista/novidades'+(d==='enviar'?'':'/'+d));
-function novForm(l){const o=S.nov,off=ntfOff(l),ch=cheias(l),w=ch[0],zero=l.subs===0,q=whenTxt();
- const bloq=off?`<div class="note bad" data-testid="news.disabled">${ic('close',22)}<div class="grow"><p class="b">O envio de avisos está desativado para sua loja.</p><p>Quem libera é a Webag. Seu texto fica guardado.</p><div style="margin-top:10px">${btn('Falar com o suporte','toast1',{d:'Abre a conversa com o suporte da Webag.',k:'ghost',sz:'sm'})}</div></div></div>`
+function novForm(l){const o=S.nov,off=ntfOff(l),ch=cheias(l),w=off?null:ch[0],zero=l.subs===0,q=whenTxt();
+ const bloq=off?`<div class="note al" data-testid="news.disabled">${ic('info',22)}<div class="grow"><p class="b">A notificação no celular está desligada para sua loja.</p><p>Você ainda pode publicar a novidade na página da loja. Ninguém recebe aviso no celular. Quem liga a notificação é a Webag.</p><div style="margin-top:10px">${btn('Falar com o suporte','toast1',{d:'Abre a conversa com o suporte da Webag.',k:'ghost',sz:'sm'})}</div></div></div>`
   :w?`<div class="note al" data-testid="news.limit">${ic('clock',22)}<div class="grow"><p class="b">Limite ${w[2]} atingido (${l.use[w[0]]} de ${l.lim[w[0]]}).</p><p>Libera ${libera(w[0])}. Seu texto fica guardado.</p></div></div>`:'';
- const label=zero?'Publicar na página da loja':q==='agora'?'Enviar para '+l.subs+' clientes':q;
+ const label=off?'Publicar só na página da loja':zero?'Publicar na página da loja':q==='agora'?'Enviar para '+l.subs+' clientes':q;
  return (off?'':counters(l))+(bloq?`<div style="margin:14px 0">${bloq}</div>`:`<p class="cap mut" style="margin:10px 0 16px">Envios das 9h às 20h. Cada envio conta 1, seja para quantas pessoas for.</p>`)+
  `<div class="g2"><div class="stack">${field('nov.txt','Texto da novidade',{ta:true,ph:'Ex.: Chegaram as peças de linho, do P ao GG.',help:'Até 120 letras, sem link nem telefone.'})}<p class="cap mut" id="novCount" style="margin-top:-10px">${o.txt.length} de 120</p>
  <p class="cap b">Imagem (opcional)</p><div id="nov_img">${imgField('nov')}</div>${o.img||o.k?btn('Tirar imagem','novNoImg',{k:'ghost',sz:'sm'}):''}
  ${o.aceitou?'':`<label class="chk"><input type="checkbox" data-bind="nov.ok"${o.ok?' checked':''}><span>O que eu anuncio é oferta e vou cumprir.</span></label>`}
- <p class="err" id="novErr" role="alert" hidden></p>${btn(label,'novSend',{sz:'lg',block:true,dis:off||!!w,t:'news-send'})}</div><div id="prv">${novPrev()}</div></div>`}
+ <p class="err" id="novErr" role="alert" hidden></p>${btn(label,'novSend',{sz:'lg',block:true,dis:!!w,t:'news-send'})}</div><div id="prv">${novPrev()}</div></div>`}
 function novSubs(l){if(S.demo.subsErr)return empty('Não conseguimos carregar a lista','Confira sua conexão e tente de novo.',btn('Tentar de novo','estado',{d:'subs'}));
  if(!l.subs)return empty('Ninguém ativou os avisos ainda','Quando um cliente ligar os avisos na sua página, ele aparece aqui.');
  const NM=['Mariana','Roberto','Camila','Lucas','Aline','Pedro','Sueli','Juliana','Marcos','Débora','Rogério','Priscila','Vanessa','Thiago','Renata','Diego','Patrícia','Bruno','Larissa'],BR=['Jardim Alegria','Centro','Parque Paulista','Jardim Silvia','Vila Rosalina','Polvilho','Bairro não informado'];
@@ -1339,9 +1378,9 @@ V.lojista.novidades=function(arg){const l=eu(),t=['inscritos','enviadas'].includ
 A.novNoImg=()=>{Object.assign(S.nov,{img:null,k:null,bg:null});render()};
 A.novSend=()=>{const o=S.nov,l=eu(),t=o.txt.trim();const m=!t?'Escreva a novidade.':t.length>120?'O texto passou de 120 letras.':/https?:|www\.|\.com|\d{4,5}-?\d{4}/i.test(t)?'Tire o link ou o telefone do texto.':!o.aceitou&&!o.ok?'Marque que vai cumprir o que anunciar.':'';
  if(m)return edError('novErr',m);
- if(l.subs===0){A.novOk();return}
+ if(l.subs===0||ntfOff(l)){A.novOk();return}
  modal(`<h2 class="t">Enviar para ${l.subs} clientes?</h2><p class="mut">Conta 1 envio hoje, na semana e no mês. Depois de enviado, o aviso não volta.</p><div class="acts">${btn('Voltar','closeModal',{k:'ghost'})}${btn('Confirmar envio','novOk',{t:'news-confirm'})}</div>`,{label:'Confirmar envio'})};
-A.novOk=()=>{const o=S.nov,l=eu(),z=!l.subs,ag=whenTxt()!=='agora';if(!z&&(ntfOff(l)||cheias(l).length)){closeModal();render();toast('Não foi enviado: o limite acabou ou o envio foi desligado.',{icon:'danger'});return}
+A.novOk=()=>{const o=S.nov,l=eu(),z=!l.subs||ntfOff(l),ag=whenTxt()!=='agora';if(!z&&(ntfOff(l)||cheias(l).length)){closeModal();render();toast('Não foi enviado: o limite acabou ou o envio foi desligado.',{icon:'danger'});return}
  l.env.unshift({id:Date.now(),d:'hoje',autor:'Fátima Souza',txt:o.txt.trim(),n:l.subs,st:z?'pagina':ag?'ag':'env',loja:true});if(!z)WIN.forEach(w=>l.use[w[0]]++);o.aceitou=true;Object.assign(o,{txt:'',img:null,k:null,bg:null});if(!$('#modal').hidden)closeModal();render();toast(z?'Novidade publicada na página da loja.':ag?'Novidade agendada para as 9h.':'Novidade enviada.')};
 A.novCancel=id=>{const l=eu(),h=l.env.find(x=>x.id==id);h.st='cancel';h.loja=false;WIN.forEach(w=>l.use[w[0]]=Math.max(0,l.use[w[0]]-1));render();toast('Envio cancelado. Ele não conta no seu limite.')};
 A.novDel=id=>{const h=eu().env.find(x=>x.id==id);h.loja=false;render();toast('Apagada da página da loja. O envio continua contando no limite.',{undo:()=>{h.loja=true;render()}})};
@@ -1352,13 +1391,13 @@ const limErr=(p,o)=>{const e={},v=k=>String(o[k]).trim();['d','s','m'].forEach(k
 const limFields=(p,ro)=>`<div class="lim3">${WIN.map(w=>field(p+'.'+w[0],'Por '+w[3],{mode:'numeric',t:'notif.limit-'+w[0]})).join('')}</div>`.replace(/<input /g,ro?'<input disabled ':'<input ');
 const ntfLog=a=>a.length?`<div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Quando</th><th>Quem</th><th>O que mudou</th><th>Antes</th><th>Depois</th></tr></thead><tbody>${a.map(x=>`<tr><td class="first nowrap">${fdt(x.t)}</td><td data-l="Quem">${esc(x.quem)}</td><td data-l="O que mudou" class="b">${x.oque}</td><td data-l="Antes">${x.antes}</td><td data-l="Depois" class="b">${x.depois}</td></tr>`).join('')}</tbody></table></div>`:'<p class="cap mut">Nenhuma alteração. A loja está com o padrão desde a aprovação.</p>';
 const ntfSw=(l,ro)=>sw(l.on,'ntfSw',l.id,'Envio de avisos da '+l.n,'notif.switch-'+l.id).replace('<button ',ro?'<button disabled ':'<button ');
-const uso=(l,k)=>`<span class="nowrap ${l.use[k]>=l.lim[k]?'b al-t':''}">${l.use[k]} de ${l.lim[k]}${l.use[k]>=l.lim[k]?' · cheio':''}</span>`;
-function ntfWarn(l){const f=S.ntfForm;if(Object.keys(limErr('x',f)).length)return '';const b=WIN.filter(w=>l.use[w[0]]>0&&+f[w[0]]<l.lim[w[0]]&&l.use[w[0]]>=+f[w[0]]);return +f.d===0?note('al','danger','<p class="cap">Com zero, a loja vê "envio de avisos desativado".</p>'):b.length?note('al','danger','<p class="cap">A loja já usou '+l.use[b[0][0]]+' '+{d:'hoje',s:'nesta semana',m:'neste mês'}[b[0][0]]+'. Com o novo limite, fica bloqueada até liberar. O histórico não muda.</p>'):''}
+const uso=(l,k)=>{const a=l.lim[k],u=l.use[k],full=l.on&&a>0&&u>=a;return `<span class="uso"><span class="nowrap ${full?'b al-t':''}">${u} de ${a} usados</span><span class="bar r" aria-hidden="true"><i style="width:${pctUso(u,a)}%"></i></span>${full?'<span class="cap al-t">Limite atingido</span>':''}</span>`};
+function ntfWarn(l){const f=S.ntfForm;if(Object.keys(limErr('x',f)).length)return '';const b=WIN.filter(w=>l.use[w[0]]>0&&+f[w[0]]<l.lim[w[0]]&&l.use[w[0]]>=+f[w[0]]);return +f.d===0?note('al','danger','<p class="cap">Com zero, a loja não envia notificação. Só publica na própria página.</p>'):b.length?note('al','danger','<p class="cap">A loja já usou '+l.use[b[0][0]]+' '+{d:'hoje',s:'nesta semana',m:'neste mês'}[b[0][0]]+'. Com o novo limite, fica bloqueada até liberar. O histórico não muda.</p>'):''}
 function ntfLoja(l,ro){if(S.ntfFor!==l.id){S.ntfFor=l.id;S.ntfForm={d:String(l.lim.d),s:String(l.lim.s),m:String(l.lim.m)}}const st=ntfSt(l);
  return {k:'Marketing',t:esc(l.n),back:['admin/notificacoes','Notificações das lojas'],h:
  (ro?`<div style="margin-bottom:16px">${note('','shield','<p>Você pode ver. Só o super admin liga, desliga e altera limites.</p>')}</div>`:'')+
  `<div class="row sb" style="margin-bottom:16px"><div class="swrow">${ntfSw(l,ro)}<span class="b">${l.on?'Envio ligado':'Envio desligado'}</span></div>${tag(st[0],st[1],st[2])}</div>
- ${counters(l)}<p class="cap mut" style="margin:10px 0 20px"><b>${l.subs}</b> clientes inscritos. O admin vê só o número.</p>
+ ${!l.on&&!l.log.length&&!l.env.length&&!l.use.m?`<div style="margin-bottom:16px">${note('','info','<p>Loja nova começa com o envio desligado. Ligue para liberar a notificação.</p>')}</div>`:''}${counters(l)}<p class="cap mut" style="margin:10px 0 20px"><b>${l.subs}</b> clientes inscritos. O admin vê só o número.</p>
  <section class="card stack"><h2 class="h3">Limites desta loja</h2>${limFields('ntfForm',ro)}<p class="help" style="margin:0">Os três valem juntos. Zero desativa. Dia menor ou igual à semana, semana menor ou igual ao mês.</p><div id="ntfWarn" aria-live="polite">${ntfWarn(l)}</div>${ro?'':`<div class="row">${btn('Salvar limites','ntfSave',{d:l.id,t:'notif.save'})}${btn('Usar o padrão','ntfDef',{d:l.id,k:'ghost'})}</div>`}</section>
  <section class="sect"><h2 class="h3" style="margin-bottom:10px">Envios da loja</h2>${l.env.length?`<div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Quando</th><th>Quem enviou</th><th>Texto</th><th>Situação</th></tr></thead><tbody>${l.env.map(h=>`<tr><td class="first nowrap">${h.d}</td><td data-l="Quem enviou">${esc(h.autor)}</td><td data-l="Texto">${esc(h.txt)}${h.loja?'':'<br><span class="cap mut">fora da página da loja</span>'}</td><td data-l="Situação">${envSt(h)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="cap mut">Esta loja ainda não enviou avisos.</p>'}</section>
  <section class="sect"><h2 class="h3" style="margin-bottom:10px">Alterações de limite e liberação</h2>${ntfLog(l.log)}</section>`}}
@@ -1367,12 +1406,12 @@ V.admin.notificacoes=function(arg){const d=S.ad.ntf,ro=S.perfil.admin!=='S',T='N
  if(arg){const l=d.lojas.find(x=>x.id===arg);return l?ntfLoja(l,ro):{k:'Marketing',t:'Loja',back:['admin/notificacoes',T],h:empty('Loja não encontrada','Ela pode ter sido removida.')}}
  S.ntfFor=null;const L=S.demo.ntfVazio?[]:d.lojas,t=S.ad.tabNtf;
  const lista=L.length?`<p class="cap mut" style="margin-bottom:12px">${L.filter(l=>!ntfOff(l)).length} de ${L.length} lojas com envio ligado.</p><div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Loja</th><th>Envio</th><th class="r">Hoje</th><th class="r">Semana</th><th class="r">Mês</th><th class="r">Inscritos</th><th><span class="sr">Abrir</span></th></tr></thead><tbody>${L.map(l=>`<tr data-testid="notif.row-${l.id}"><td class="first"><p class="b">${esc(l.n)}</p>${tag(...ntfSt(l))}</td><td data-l="Envio">${ntfSw(l,ro)}</td><td data-l="Hoje" class="r">${uso(l,'d')}</td><td data-l="Semana" class="r">${uso(l,'s')}</td><td data-l="Mês" class="r">${uso(l,'m')}</td><td data-l="Inscritos" class="r">${l.subs}</td><td class="r">${btn(ro?'Ver':'Ver e editar','go',{d:'admin/notificacoes/'+l.id,k:'ghost',sz:'sm',label:(ro?'Ver ':'Editar limites de ')+l.n})}</td></tr>`).join('')}</tbody></table></div>`
-  :empty('Nenhuma loja ainda','Quando você aprovar uma loja, ela aparece aqui com o limite padrão.',btn('Ver lojas para aprovar','go',{d:'admin/aprovacao',k:'ghost'}));
- const padrao=`<section class="card stack" style="max-width:640px"><h2 class="h3">Padrão para loja nova</h2>${limFields('ad.ntf.def',ro)}<p class="help" style="margin:0">Vale só para lojas aprovadas depois de salvar. As atuais não mudam.</p>${ro?'':`<div class="row">${btn('Salvar padrão','ntfDefSave',{t:'notif.default-save'})}</div>`}</section><p class="cap mut" style="margin-top:12px">Cada cliente recebe no máximo 3 avisos por dia e 10 por semana, somando todas as lojas.</p><section class="sect"><h2 class="h3" style="margin-bottom:10px">Alterações do padrão</h2>${d.defLog.length?ntfLog(d.defLog):'<p class="cap mut">Nenhuma alteração.</p>'}</section>`;
+  :empty('Nenhuma loja ainda','Quando você aprovar uma loja, ela aparece aqui com o envio desligado e o limite padrão.',btn('Ver lojas para aprovar','go',{d:'admin/aprovacao',k:'ghost'}));
+ const padrao=`<section class="card stack" style="max-width:640px"><h2 class="h3">Padrão para loja nova</h2><div class="note" data-testid="notif.default-off">${ic('close',22)}<div class="grow"><p class="b">Envio: desligado</p><p class="cap">Toda loja nova começa assim. Você liga uma a uma, na aba Lojas. Sem envio ligado, a loja só publica na própria página.</p></div></div>${limFields('ad.ntf.def',ro)}<p class="help" style="margin:0">Vale só para lojas aprovadas depois de salvar. As atuais não mudam.</p>${ro?'':`<div class="row">${btn('Salvar padrão','ntfDefSave',{t:'notif.default-save'})}</div>`}</section><p class="cap mut" style="margin-top:12px">Cada cliente recebe no máximo 3 avisos por dia e 10 por semana, somando todas as lojas.</p><section class="sect"><h2 class="h3" style="margin-bottom:10px">Alterações do padrão</h2>${d.defLog.length?ntfLog(d.defLog):'<p class="cap mut">Nenhuma alteração.</p>'}</section>`;
  return {k:'Marketing',t:T,h:lead('Quem pode enviar avisos e quantos, por loja.')+(ro?`<div style="margin-bottom:16px">${note('','shield','<p>Você pode ver. Só o super admin liga, desliga e altera limites.</p>')}</div>`:'')+tabs([['lojas','Lojas',L.length],['padrao','Padrão']],t,'ntfTab')+(t==='padrao'?padrao:lista)}};
 A.ntfTab=d=>{S.ad.tabNtf=d;S.err={};render()};
 const ntfChange=(a,oque,antes,depois,alvo)=>{a.unshift({t:Date.now(),quem:'Operação Webag',oque:oque,antes:String(antes),depois:String(depois)});audit('Operação Webag','Alterou avisos: '+oque,alvo+': '+antes+' para '+depois)};
-A.ntfSw=id=>{const l=S.ad.ntf.lojas.find(x=>x.id===id);if(l.on){modal(`<h2 class="t">Desligar o envio da ${esc(l.n)}?</h2><p class="mut">A loja não publica novos avisos. Aviso agendado não sai e não conta no limite.</p><div class="acts">${btn('Manter ligado','closeModal',{k:'ghost'})}${btn('Desligar envio','ntfSwOk',{d:id,k:'badf'})}</div>`,{label:'Desligar envio'});return}A.ntfSwOk(id)};
+A.ntfSw=id=>{const l=S.ad.ntf.lojas.find(x=>x.id===id);if(l.on){modal(`<h2 class="t">Desligar o envio da ${esc(l.n)}?</h2><p class="mut">A loja para de mandar notificação, mas ainda publica na própria página. Aviso agendado não sai e não conta no limite.</p><div class="acts">${btn('Manter ligado','closeModal',{k:'ghost'})}${btn('Desligar envio','ntfSwOk',{d:id,k:'badf'})}</div>`,{label:'Desligar envio'});return}A.ntfSwOk(id)};
 A.ntfSwOk=id=>{const l=S.ad.ntf.lojas.find(x=>x.id===id);l.on=!l.on;ntfChange(l.log,'Envio',l.on?'Desligado':'Ligado',l.on?'Ligado':'Desligado',l.n);if(!l.on)l.env.filter(h=>h.st==='ag').forEach(h=>{h.st='cancel';h.loja=false;WIN.forEach(w=>l.use[w[0]]=Math.max(0,l.use[w[0]]-1))});closeModal();render();toast('Envio da '+esc(l.n)+(l.on?' ligado.':' desligado.'))};
 function focusErr(){render();const f=$('[aria-invalid="true"]');if(f)f.focus()}
 A.ntfSave=id=>{const l=S.ad.ntf.lojas.find(x=>x.id===id),f=S.ntfForm;S.err=limErr('ntfForm',f);if(Object.keys(S.err).length)return focusErr();let n=0;WIN.forEach(w=>{const k=w[0];if(+f[k]!==l.lim[k]){ntfChange(l.log,'Limite por '+w[3],l.lim[k],+f[k],l.n);l.lim[k]=+f[k];n++}});render();toast(n?'Limites salvos. Já valem para a loja.':'Nada mudou.')};
@@ -1386,12 +1425,14 @@ S.ad.bloq=[{id:'c1',n:'Diego M.',tel:'(11) 9••••-4321',bairro:'Jardim Al
  {id:'c2',n:'Renata S.',tel:'(11) 9••••-7788',bairro:'Centro, Franco da Rocha',st:'bloq',oc:[[dBR(DAY(-1)),'#1036','Pet Cantinho','Ninguém para receber'],[dBR(DAY(-12)),'#1008','Pé Leve Calçados','Ninguém para receber']]}];
 S.ad.tabBl='bloq';
 A.blTab=d=>{S.ad.tabBl=d;render()};
+/* DEC-156: só Operação e Super admin desbloqueiam; Suporte vê */
+const podeDesbloquear=()=>S.perfil.admin==='S'||S.perfil.admin==='O';
 V.admin.clientes=function(){const t=S.ad.tabBl,L=S.ad.bloq.filter(c=>c.st===t),n=k=>S.ad.bloq.filter(c=>c.st===k).length;
- return {k:'Operação',t:'Clientes bloqueados',h:lead('Quem deixou de receber ou retirar 2 pedidos em 30 dias não consegue pedir. Navegar continua liberado.')+tabs([['bloq','Bloqueados',n('bloq')],['livre','Desbloqueados',n('livre')]],t,'blTab')+
- (L.length?`<div class="stack">${L.map(c=>`<article class="ord" data-testid="blocked.item-${c.id}"><div class="row sb"><h2 class="h3">${c.n}</h2>${c.st==='bloq'?tag('bad','close','Bloqueado'):tag('ok','check','Desbloqueado')}</div><p class="cap mut" style="margin-top:4px">${c.tel} · ${c.bairro}</p><ul class="stack8" style="margin-top:12px">${c.oc.map(o=>`<li><p class="b">${o[3]}</p><p class="cap mut">${o[0]} · pedido ${o[1]} · ${o[2]}</p></li>`).join('')}</ul>${c.st==='bloq'?`<div class="row" style="margin-top:14px">${btn('Desbloquear','blAsk',{d:c.id,t:'blocked.unblock-'+c.id})}</div>`:`<p class="cap" style="margin-top:12px"><b>Motivo:</b> ${esc(c.motivo)} · ${c.quem}, ${fdt(c.t)}</p>`}</article>`).join('')}</div>`
+ return {k:'Operação',t:'Clientes bloqueados',h:lead('Quem deixou de receber ou retirar 2 pedidos em 30 dias não consegue pedir. Navegar continua liberado.')+(podeDesbloquear()?'':`<div style="margin-bottom:16px" data-testid="blocked.readonly">${note('','shield','<p>Você pode ver. Só Operação e Super admin desbloqueiam.</p>')}</div>`)+tabs([['bloq','Bloqueados',n('bloq')],['livre','Desbloqueados',n('livre')]],t,'blTab')+
+ (L.length?`<div class="stack">${L.map(c=>`<article class="ord" data-testid="blocked.item-${c.id}"><div class="row sb"><h2 class="h3">${c.n}</h2>${c.st==='bloq'?tag('bad','close','Bloqueado'):tag('ok','check','Desbloqueado')}</div><p class="cap mut" style="margin-top:4px">${c.tel} · ${c.bairro}</p><ul class="stack8" style="margin-top:12px">${c.oc.map(o=>`<li><p class="b">${o[3]}</p><p class="cap mut">${o[0]} · pedido ${o[1]} · ${o[2]}</p></li>`).join('')}</ul>${c.st==='bloq'?(podeDesbloquear()?`<div class="row" style="margin-top:14px">${btn('Desbloquear','blAsk',{d:c.id,t:'blocked.unblock-'+c.id})}</div>`:''):`<p class="cap" style="margin-top:12px"><b>Motivo:</b> ${esc(c.motivo)} · ${c.quem}, ${fdt(c.t)}</p>`}</article>`).join('')}</div>`
   :t==='bloq'?empty('Nenhum cliente bloqueado','Quando alguém for bloqueado, aparece aqui com os pedidos que causaram.'):empty('Nenhum desbloqueio ainda','O histórico de desbloqueios fica aqui.'))}};
-A.blAsk=id=>{const c=S.ad.bloq.find(x=>x.id===id);S.blMotivo='';modal(`<h2 class="t">Desbloquear ${c.n}?</h2><p class="mut" style="margin-bottom:12px">As ${c.oc.length} ocorrências deixam de contar e a pessoa volta a pedir agora.</p>${field('blMotivo','Motivo (fica na auditoria)',{ta:1,ph:'Ex.: avisou a loja que não ia estar em casa',t:'blocked.reason'})}<div class="acts">${btn('Manter bloqueado','closeModal',{k:'ghost'})}${btn('Desbloquear cliente','blOk',{d:id,t:'blocked.confirm'})}</div>`,{label:'Desbloquear cliente'})};
-A.blOk=id=>{if(String(S.blMotivo).trim().length<5){const e=$('#f_blMotivo_e');e.hidden=false;$('span',e).textContent='Escreva o motivo do desbloqueio.';$('#f_blMotivo').focus();return}const c=S.ad.bloq.find(x=>x.id===id);Object.assign(c,{st:'livre',motivo:S.blMotivo.trim(),quem:'Operação Webag',t:Date.now()});audit('Operação Webag','Desbloqueou cliente',c.n+' (motivo: '+c.motivo+')');closeModal();render();toast(c.n+' pode pedir de novo.')};
+A.blAsk=id=>{if(!podeDesbloquear())return;const c=S.ad.bloq.find(x=>x.id===id);S.blMotivo='';modal(`<h2 class="t">Desbloquear ${c.n}?</h2><p class="mut" style="margin-bottom:12px">As ${c.oc.length} ocorrências deixam de contar e a pessoa volta a pedir agora.</p>${field('blMotivo','Motivo (fica na auditoria)',{ta:1,ph:'Ex.: avisou a loja que não ia estar em casa',t:'blocked.reason'})}<div class="acts">${btn('Manter bloqueado','closeModal',{k:'ghost'})}${btn('Desbloquear cliente','blOk',{d:id,t:'blocked.confirm'})}</div>`,{label:'Desbloquear cliente'})};
+A.blOk=id=>{if(!podeDesbloquear())return;if(String(S.blMotivo).trim().length<5){const e=$('#f_blMotivo_e');e.hidden=false;$('span',e).textContent='Escreva o motivo do desbloqueio.';$('#f_blMotivo').focus();return}const c=S.ad.bloq.find(x=>x.id===id);Object.assign(c,{st:'livre',motivo:S.blMotivo.trim(),quem:'Operação Webag',t:Date.now()});audit('Operação Webag','Desbloqueou cliente',c.n+' (motivo: '+c.motivo+')');closeModal();render();toast(c.n+' pode pedir de novo.')};
 
 /* ===== ADMIN: COMISSÃO SIMULADA (WB-417). Nunca soma simulada com real ===== */
 const FIN=[['Moda Morato',7,1287.3,36],['Casa Bela Utilidades',5,642.5,24],['Pé Leve Calçados',3,569.7,18],['Bella Cosméticos',4,388.6,24],['Papelaria Estrela',2,74.8,0]];
@@ -1407,8 +1448,8 @@ A.finPed=i=>{const x=FIN[+i],pc=S.loja.comissao;modal(`<h2 class="t">${esc(x[0])
 
 /* ===== PROTÓTIPO: MENU "TELAS" (celular e computador) ===== */
 const TELAS=[['Lojista',[['Início','lojista/painel'],['Pedidos (com comissão)','lojista/pedidos'],['Novidades: enviar','lojista/novidades'],['Novidades: quem ativou','lojista/novidades/inscritos'],['Novidades: enviadas','lojista/novidades/enviadas'],['Financeiro','lojista/financeiro'],['Produtos','lojista/catalogo'],['Minha loja','lojista/loja']]],
- ['Admin master',[['Notificações das lojas','admin/notificacoes'],['Notificações: uma loja','admin/notificacoes/moda-morato'],['Clientes bloqueados','admin/clientes'],['Comissão simulada','admin/financeiro'],['Percentual da comissão','admin/comissoes'],['Banners e promoções','admin/banners'],['Início do admin','admin/painel']]]];
-const ESTADOS=[['normal','Voltar ao normal'],['lim','Lojista: limite atingido'],['off','Lojista: envio desligado pela Webag'],['zero','Lojista: ninguém ativou'],['subsErr','Lojista: erro ao carregar a lista'],['ntfVazio','Admin: nenhuma loja'],['ntfErr','Admin: erro ao carregar'],['op','Admin: como Operação (só leitura)'],['fin','Admin: como Financeiro (sem permissão)']];
+ ['Admin master',[['Loja: localização no mapa','admin/aprovacao/L-8815'],['Notificações das lojas','admin/notificacoes'],['Notificações: uma loja','admin/notificacoes/moda-morato'],['Clientes bloqueados','admin/clientes'],['Comissão simulada','admin/financeiro'],['Percentual da comissão','admin/comissoes'],['Banners e promoções','admin/banners'],['Início do admin','admin/painel']]]];
+const ESTADOS=[['normal','Voltar ao normal'],['lim','Lojista: limite atingido'],['off','Lojista: envio desligado pela Webag'],['zero','Lojista: ninguém ativou'],['subsErr','Lojista: erro ao carregar a lista'],['ntfVazio','Admin: nenhuma loja'],['ntfErr','Admin: erro ao carregar'],['op','Admin: como Operação (só leitura)'],['fin','Admin: como Financeiro (sem permissão)'],['sup','Admin: bloqueados como Suporte (só vê)']];
 document.body.insertAdjacentHTML('beforeend','<button type="button" id="telas" data-a="telas" aria-haspopup="dialog" data-testid="proto.screens">Telas</button>');
 A.telas=()=>modal(`<h2 class="t">Telas do protótipo</h2>${TELAS.map(g=>`<p class="mgrp">${g[0]}</p>`+g[1].map(x=>`<a class="mrow" href="#/${x[1]}" data-a="closeModal"><span class="grow">${x[0]}</span>${ic('right',18)}</a>`).join('')).join('')}<p class="mgrp">Estados</p>${ESTADOS.map(x=>`<button type="button" class="mrow" data-a="estado" data-d="${x[0]}"><span class="grow">${x[1]}</span></button>`).join('')}<div class="acts">${btn('Fechar','closeModal',{k:'ghost'})}</div>`,{label:'Telas do protótipo',t:'proto.screens-sheet'});
 let BASE0=null;
@@ -1418,6 +1459,7 @@ A.estado=d=>{if(d==='normal-adm'){S.demo={};return render()}const l=eu();if(!BAS
  Object.assign(l,{on:BASE0.on,use:Object.assign({},BASE0.use),subs:BASE0.subs,lim:Object.assign({},BASE0.lim)});S.demo={};S.perfil.admin='S';S.perfil.lojista='dono';S.ntfFor=null;S.ad.tabNtf='lojas';S.err={};
  if(d==='lim')l.use={d:1,s:2,m:4};if(d==='off')l.on=false;if(d==='zero')l.subs=0;
  if(d==='subsErr'){S.demo.subsErr=1;return go('lojista/novidades/inscritos')}
+ if(d==='sup'){S.perfil.admin='U';S.ad.tabBl='bloq';return go('admin/clientes')}
  if(d==='ntfVazio')S.demo.ntfVazio=1;if(d==='ntfErr')S.demo.ntfErr=1;if(d==='op')S.perfil.admin='O';if(d==='fin')S.perfil.admin='F';
  go(['ntfVazio','ntfErr','op','fin'].includes(d)?'admin/notificacoes':'lojista/novidades')};
 </script>

@@ -95,7 +95,7 @@ Lista (antes grade) para comparar desconto e nota linha a linha.
 
 ## 3. Página de promoção (WB-412)
 
-Aberta pelo banner: voltar · imagem 2:1 · título (até 60) · texto (até 500) · "Até 31/01" · lojas e/ou produtos na ordem do admin, com preço vigente (a página não muda preço, RN-T10) · "Preço e estoque são da loja e podem mudar."
+Aberta pelo banner: voltar · imagem 2:1 · título (até 40) · texto (até 200) · "Até 31/01" · lojas e/ou produtos na ordem do admin, com preço vigente (a página não muda preço, RN-T10) · "Preço e estoque são da loja e podem mudar."
 | Estado | Texto |
 |---|---|
 | Carregando | Skeleton de imagem, título e 3 linhas |
@@ -190,6 +190,21 @@ E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de 
 - Recusa ou sem resposta da loja: "A loja não aceitou o pedido. Nada foi cobrado." + "Ver outras lojas".
 - Troca de pedido já pago à loja: "A loja devolve o valor direto a você"; troca por tamanho só "Levar à loja" (WB-403).
 
+### 6.4 Acompanhamento (DEC-156)
+
+Sem motoboy da Webag enquanto o J8 não sair: nenhum texto cita motoboy. Barra e linha do tempo com 4 etapas ("Etapa 3 de 4").
+
+| Etapa | Entrega pela loja | Retirada |
+|---|---|---|
+| 1 | Pedido confirmado | Pedido confirmado |
+| 2 | A loja está separando seu pedido | A loja está separando seu pedido |
+| 3 | A loja está levando o seu pedido · "Chega entre 18:45 e 19:20" | Pronto para retirar · "Retire hoje até [fechamento]" + endereço da loja |
+| 4 | Pedido entregue | Pedido retirado |
+| Código | "Código de entrega": "Fale este código a quem entregar só quando o pedido estiver na sua mão." | "Código de retirada": "Fale este código na loja para pegar o pedido." |
+| Cartão de endereço | Endereço do cliente | "Retirar em [endereço da loja]" |
+
+Atraso vale só para entrega: "A loja já está levando o seu pedido. Se quiser cancelar mesmo assim…". O cartão "Em andamento" (Pedidos) usa os mesmos textos.
+
 ## 7. Acessibilidade, movimento, eventos
 
 - Alvos ≥ 44 (48 dp Android); contraste AA; lima só como fundo com texto `noite`; chaves com `role switch`; folhas com foco no título e retorno ao gatilho.
@@ -207,5 +222,5 @@ E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de 
 1. Banner: troca automática aprovada (DEC-151). Teste nas duas plataformas, Android e iPhone (DEC-155).
 2. Categorias: 5 colunas quando há mais de 8 (WB-407 fala em 4).
 3. Rótulo "novidades e promoções desta loja" (pedido do fundador) vs. "novidades" (WB-413 C1).
-4. Entrega: a UI diz só "Entrega", assumindo a recomendação P2 (loja entrega e recebe). Se o motoboy da Webag entregar, o "direto à loja" quebra: precisa de decisão do fundador antes da leva A. Os textos de motoboy no acompanhamento também mudam.
+4. Resolvido (DEC-151, DEC-156): no teste a loja entrega e recebe; o acompanhamento segue a §6.4.
 5. Resolvido (CEO): o atalho "Melhor avaliação" só aparece com 1 loja com 3 avaliações ou mais (§1.3).

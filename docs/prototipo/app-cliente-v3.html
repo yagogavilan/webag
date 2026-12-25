@@ -435,7 +435,7 @@ html.long #dnav-btn{display:none}
 .trk-ill svg{width:100%;height:100%;overflow:visible}
 .trk-ill.sw{animation:swapIn .45s var(--spring)}
 .bob{animation:bob 2.4s ease-in-out infinite}
-.seg{display:grid;grid-template-columns:repeat(5,1fr);align-items:center;gap:7px;margin-top:26px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:7px;margin-top:26px}
 .seg i{position:relative;height:12px;border-radius:4px;background:var(--n5);transform:skewX(var(--lean));overflow:hidden;transition:background .3s}
 .seg i.done{background:var(--roxo)}
 .seg i.now{background:var(--acento)}
@@ -798,6 +798,9 @@ html.long .s-ok{height:844px}
   <button type="button" onclick="setQ({falha:'limite'},'pagamento')">Já tem pedido em andamento</button>
   <button type="button" onclick="addrSheet(document.querySelector('#app .scr:not(.out)'))">Estado: endereço</button>
   <button type="button" onclick="const u=new URL(location.href);u.searchParams.has('carregando')?u.searchParams.delete('carregando'):u.searchParams.set('carregando','1');location.href=u.href">Estado: carregando</button>
+  <b style="font-size:16px;margin:10px 0 2px">Acompanhamento</b>
+  <button type="button" onclick="setQ({etapa:'2'},'acompanha')">A loja está levando</button>
+  <button type="button" onclick="setQ({receber:'retirada',etapa:'2'},'acompanha')">Pronto para retirar</button>
   <b style="font-size:16px;margin:10px 0 2px">Faixa e atraso</b>
   <button type="button" onclick="setEst('normal','loja')">Faixa normal</button>
   <button type="button" onclick="setEst('ajustada','sacola')">Faixa ajustada (sacola)</button>
@@ -1041,9 +1044,11 @@ const count=()=>CART.reduce((a,x)=>a+x.q,0);
 const subt=()=>CART.reduce((a,x)=>a+PR[x.id].p*x.q,0);
 const total=()=>subt()+(RECV==='entrega'?FEE:0)+SVC;
 /* Onda 7: cenário de acompanhamento por estado (relógio, etapa e minutos passados do fim da faixa) */
-const TRKS={normal:{clock:'18:15'},ajustada:{clock:'18:38',stage:3},atrasando:{clock:'19:28',stage:2,late:8},atrasado:{clock:'19:37',stage:2,late:17},'atrasado-saiu':{clock:'19:38',stage:3,late:18},cancelado:{clock:'19:40',stage:2},compensacao:{clock:'19:53',stage:4}};
+const TRKS={normal:{clock:'18:15'},ajustada:{clock:'18:38',stage:2},atrasando:{clock:'19:28',stage:1,late:8},atrasado:{clock:'19:37',stage:1,late:17},'atrasado-saiu':{clock:'19:38',stage:2,late:18},cancelado:{clock:'19:40',stage:1},compensacao:{clock:'19:53',stage:3}};
 const TS=TRKS[EST]||TRKS.normal;
 if(TS.stage!=null)STAGE=TS.stage;
+/* Menu "Telas": ?receber=retirada e ?etapa=2 abrem o acompanhamento direto nesse estado */
+if(EST==='normal'){if(Q.get('receber')==='retirada')RECV='retirada';if(Q.get('etapa')==='2')STAGE=2}
 if(NODELIV)RECV=null;
 const DONE_ALL=EST==='compensacao';
 
@@ -1056,7 +1061,7 @@ function tween(el,to,dur=450,fmt){if(!el)return;const from=parseFloat(el.dataset
 I.sliders='<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></g>';
 I.pause='<path fill="currentColor" d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/>';
 I.play='<path fill="currentColor" d="M8 5l11 7-11 7z"/>';
-function setQ(o,h){const u=new URL(location.href);['banner','falha','fav','visitante','aviso','promo','carregando','estado','folha','notas'].forEach(k=>u.searchParams.delete(k));for(const k in o)u.searchParams.set(k,o[k]);u.hash=h||'';location.href=u.href}
+function setQ(o,h){const u=new URL(location.href);['banner','falha','fav','visitante','aviso','promo','carregando','estado','folha','notas','receber','etapa'].forEach(k=>u.searchParams.delete(k));for(const k in o)u.searchParams.set(k,o[k]);u.hash=h||'';location.href=u.href}
 const FALHA=Q.get('falha'),VISIT=Q.has('visitante');
 let FAVS=new Set(Q.get('fav')==='0'?[]:['casa','moda']),SUBS=new Set(Q.get('aviso')==='bloqueado'?['moda']:[]),PERM=Q.get('aviso')==='bloqueado'?'denied':'ask';
 Object.assign(ST.moda,{open:true});Object.assign(ST.casa,{open:true});Object.assign(ST.bella,{open:true});Object.assign(ST.pe,{open:true});
@@ -1435,59 +1440,70 @@ sep:`<svg viewBox="0 0 200 200">${BARS_L}<g transform="translate(-14 40) scale(1
 moto:`<svg viewBox="0 0 200 200"><g class="bob">${BARS_L}<circle cx="86" cy="160" r="20" fill="#FFFFFF"/><circle cx="86" cy="160" r="8" fill="#1C1721"/><circle cx="168" cy="160" r="20" fill="#FFFFFF"/><circle cx="168" cy="160" r="8" fill="#1C1721"/><path d="M68 138H134L150 102H168L182 140Q188 152 180 156H70Q62 150 68 138Z" fill="#C02EF0"/><path d="M152 104 160 70H178" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/><g transform="translate(16 46) scale(.78)">${bagG('#FFFFFF','#1C1721')}</g></g></svg>`,
 done:`<svg viewBox="0 0 200 200"><rect x="22" y="168" width="160" height="14" rx="7" fill="#443C4C"/><g transform="translate(-24 36) scale(1.32)">${bagG('#C02EF0','#1C1721')}</g><circle cx="160" cy="62" r="26" class="fa"/><path d="M148 62l8 8 16-17" fill="none" stroke="#1C1721" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
-const STAGES=[
+/* v1.2 (DEC-156): quem entrega é a loja. Dois caminhos de 4 etapas: entrega pela loja e retirada */
+const STG_E=[
  {h:'Pedido confirmado',l:'Confirmado',ill:'sep',now:'18:10'},
  {h:'A loja está separando seu pedido',l:'Separando',ill:'sep',now:'18:14'},
- {h:'O motoboy está indo buscar na loja',l:'Motoboy na loja',ill:'moto',now:'18:31'},
- {h:'Seu pedido saiu para entrega',l:'A caminho',ill:'moto',now:'18:38'},
+ {h:'A loja está levando o seu pedido',l:'A caminho',ill:'moto',now:'18:38'},
  {h:'Pedido entregue',l:'Entregue',ill:'done',now:'18:52'}
 ];
-const TL=[['Pedido confirmado','18:10 · a loja aceitou às 18:12'],['Separando os itens',''],['Motoboy busca na loja',''],['Saiu para entrega',''],['Entregue','']];
-function tlHtml(){return TL.map((t,i)=>{const d=i<STAGE||DONE_ALL;return `<li class="${d?'done':i===STAGE?'now':''}"><i>${d?ic('check',14):''}</i><div><b>${t[0]}</b><span>${d?(DONE_ALL&&i===4?'19:52 · você informou o código':(t[1]||'Feito')):i===STAGE?'Agora':''}</span></div></li>`}).join('')}
-function segHtml(){return STAGES.map((s,i)=>`<i class="${i<STAGE||DONE_ALL?'done':i===STAGE?'now':''}"></i>`).join('')}
+const STG_R=[
+ STG_E[0],STG_E[1],
+ {h:'Pronto para retirar',l:'Pronto',ill:'sep',now:'18:38'},
+ {h:'Pedido retirado',l:'Retirado',ill:'done',now:'18:52'}
+];
+const isPick=()=>RECV==='retirada'&&EST==='normal';
+const stg=()=>isPick()?STG_R:STG_E;
+function tlHtml(){const TL=stg().map((s,i)=>[[s.h,'18:10 · a loja aceitou às 18:12'],['Separando os itens',''],[s.h,''],[s.l,'']][i]);return TL.map((t,i)=>{const d=i<STAGE||DONE_ALL;return `<li class="${d?'done':i===STAGE?'now':''}"><i>${d?ic('check',14):''}</i><div><b>${t[0]}</b><span>${d?(DONE_ALL&&i===3?'19:52 · você informou o código':(t[1]||'Feito')):i===STAGE?'Agora':''}</span></div></li>`}).join('')}
+function segHtml(){return stg().map((s,i)=>`<i class="${i<STAGE||DONE_ALL?'done':i===STAGE?'now':''}"></i>`).join('')}
 /* Rótulo da etapa ancorado sob o segmento atual (alinhado à direita a partir da etapa 3, para não estourar a largura) */
-function segL(){const s=STAGES[STAGE];return `<p class="seg-l ${STAGE>1?'r':''}" id="tL" style="${STAGE>1?'':`padding-left:${STAGE*20}%`}"><b>Etapa ${STAGE+1} de 5</b>· ${s.l}</p>`}
+function segL(){const s=stg()[STAGE];return `<p class="seg-l ${STAGE>1?'r':''}" id="tL" style="${STAGE>1?'':`padding-left:${STAGE*25}%`}"><b>Etapa ${STAGE+1} de 4</b>· ${s.l}</p>`}
+/* Previsão no cabeçalho conforme a etapa (sem atraso) */
+function etaNormal(){
+ if(STAGE===3)return `<p class="eta-l">${isPick()?'Retirado às':'Entregue às'}</p><p class="eta" data-testid="tracking.eta">18:52</p>`;
+ if(isPick())return STAGE===2?`<p class="eta-l">Retire hoje até</p><p class="eta" data-testid="tracking.eta">20:00</p><p class="eta-s">Av. Dr. Lúcio, 88 · Moda Prima</p>`:`<p class="eta-l">Pronto para retirar em</p><p class="eta" data-testid="tracking.eta">30 a 40 min</p><p class="eta-s">A gente avisa quando estiver pronto.</p>`;
+ return `<p class="eta-l">Chega entre</p><p class="eta" data-testid="tracking.eta">${ETA}</p><p class="eta-s">Se adiantar, a gente avisa.</p>`}
 /* Cabeçalho do acompanhamento conforme o estado da faixa (onda-7-eta-atraso.md §T6) */
-function trkHead(){const s=STAGES[STAGE];
+function trkHead(){const s=stg()[STAGE];
  if(EST==='cancelado')return {now:`${ic('close',16)}<span>Cancelado · ${TS.clock}</span>`,late:1,h:'Pedido cancelado',ill:'',seg:0,eta:`<p class="eta-l">Você não paga nada</p><p class="eta" data-testid="tracking.refund">R$ 0,00</p><p class="eta-s">Nada foi cobrado no app.</p>`};
  if(TS.late)return {now:`${ic('danger',18)}<span>Atrasado · ${TS.clock}</span>`,late:1,h:'Passou do horário previsto',ill:s.ill,seg:1,eta:`<p class="eta-l">Previsto entre</p><p class="eta was" data-testid="tracking.eta">${ETA}</p><p class="late-n">Passou ${TS.late} min. Já estamos cuidando disso.</p>`};
  if(EST==='ajustada')return {now:`<i class="pulse"></i><span id="tNow">Agora · ${TS.clock}</span>`,h:s.h,ill:s.ill,seg:1,eta:`<p class="eta-l">Agora chega mais cedo</p><p class="eta" data-testid="tracking.eta">18:40 – 19:05</p><p class="old" data-testid="tracking.earlier">Antes: <s>${ETA}</s></p>`};
  if(EST==='compensacao')return {now:`${ic('check',16)}<span>Entregue · 19:52</span>`,late:1,h:'Pedido entregue',ill:'done',seg:1,eta:`<p class="eta-l">Entregue às</p><p class="eta" data-testid="tracking.eta">19:52</p><p class="eta-s">Previsto entre ${ETA}.</p>`};
- return {now:`<i class="pulse"></i><span id="tNow">Agora · ${s.now}</span>`,h:s.h,ill:s.ill,seg:1,eta:`<p class="eta-l">Chega entre</p><p class="eta" data-testid="tracking.eta">${ETA}</p><p class="eta-s">Se adiantar, a gente avisa.</p>`}}
+ return {now:`<i class="pulse"></i><span id="tNow">Agora · ${s.now}</span>`,h:s.h,ill:s.ill,seg:1,eta:etaNormal()}}
 /* Cartão abaixo do cabeçalho: aviso de atraso, decisão de cancelar, resultado e compensação */
 let LSTEP='';
 function lateCard(){
  const wa=`<button class="lnk" onclick="toast('Abre o WhatsApp da Webag com o número do pedido')" data-testid="tracking.late-contact">Falar com a Webag</button>`;
  if(EST==='atrasando')return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Seu pedido está demorando mais que o previsto</h2><p>Já estamos cuidando disso. Se passar de <b>19:35</b>, você pode cancelar sem custo.</p><div class="bt2"><button class="btn ink full" onclick="toast('Abre o WhatsApp da Webag com o número do pedido')" data-testid="tracking.late-contact">${ic('wa',20)}Falar com a Webag</button></div></section>`;
  if(EST==='atrasado'){
-  if(LSTEP==='wait')return `<section class="latec" role="status" data-testid="tracking.late-banner"><h2>Combinado, seguimos</h2><p>Se mudar de ideia antes de ele sair da loja, ainda dá para cancelar sem custo.</p><button class="lnk" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button>${wa}</section>`;
+  if(LSTEP==='wait')return `<section class="latec" role="status" data-testid="tracking.late-banner"><h2>Combinado, seguimos</h2><p>Se mudar de ideia antes de o pedido sair da loja, ainda dá para cancelar sem custo.</p><button class="lnk" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button>${wa}</section>`;
   return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Você pode cancelar sem custo: nada foi cobrado.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='wait';redrawLate()" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button></div>${wa}</section>`}
  if(EST==='atrasado-saiu'){
   if(LSTEP==='sent')return `<section class="latec" role="status" data-testid="tracking.late-request-sent"><h2>Pedido de cancelamento enviado</h2><p>A Webag responde até <b>19:48</b>. Sem resposta, cancelamos. Nada foi cobrado.</p>${wa}<div class="sim2"><button onclick="LSTEP='eta10';redrawLate()">Simular: a Webag avisa que chega (só no protótipo)</button><button onclick="LSTEP='ok';redrawLate()">Simular: cancelamento aceito (só no protótipo)</button></div></section>`;
-  if(LSTEP==='eta10')return `<section class="latec" role="status"><h2>Chega até 19:48</h2><p>O motoboy está perto. Se não chegar até lá, o cancelamento é aceito sozinho. Nada foi cobrado.</p>${wa}</section>`;
-  if(LSTEP==='ok')return `<section class="latec" role="status"><h2>Cancelamento aceito</h2><p>O motoboy devolve o pedido à loja. Você não paga nada.</p>${wa}</section>`;
-  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Seu pedido já está com o motoboy. Se quiser cancelar mesmo assim, a Webag responde em até 10 min. Sem resposta, o cancelamento é aceito.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='keep';toast('Combinado. Avisamos quando chegar.')" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="LSTEP='sent';redrawLate()" data-testid="tracking.late-request-cancel">Pedir cancelamento</button></div>${wa}</section>`}
+  if(LSTEP==='eta10')return `<section class="latec" role="status"><h2>Chega até 19:48</h2><p>A loja está levando o seu pedido. Se não chegar até lá, o cancelamento é aceito sozinho. Nada foi cobrado.</p>${wa}</section>`;
+  if(LSTEP==='ok')return `<section class="latec" role="status"><h2>Cancelamento aceito</h2><p>O pedido volta para a loja. Você não paga nada.</p>${wa}</section>`;
+  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>A loja já está levando o seu pedido. Se quiser cancelar mesmo assim, a Webag responde em até 10 min. Sem resposta, o cancelamento é aceito.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='keep';toast('Combinado. Avisamos quando chegar.')" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="LSTEP='sent';redrawLate()" data-testid="tracking.late-request-cancel">Pedir cancelamento</button></div>${wa}</section>`}
  if(EST==='cancelado')return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-cancelled"><h2>Cancelado sem custo</h2><p>Nada foi cobrado. Os itens voltaram para a loja.</p><div class="bt2"><button class="btn ink full" onclick="go('inicio')">Voltar ao início</button></div></section>`;
  return ''}
 function redrawLate(){const c=$('#lateW');if(c){c.innerHTML=lateCard();const f=c.querySelector('h2');if(f){f.setAttribute('tabindex','-1');f.focus({preventScroll:true})}}}
 function lateCancel(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="tracking.late-cancel-sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">Cancelar o pedido #4821?</h2><p>Nada foi cobrado, então não há valor a devolver. Os itens voltam para a loja.</p><button class="btn full danger" onclick="setEst('cancelado','acompanha')" data-testid="tracking.late-cancel-confirm">Cancelar pedido</button><button class="txtbtn ctr" onclick="closeSheet()">Voltar</button></div>`);$('#sheet').focus({preventScroll:true})}
-function acompanha(){const s=STAGES[STAGE],H=trkHead(),canc=EST==='cancelado';return `<section class="scr s-trk" data-r="acompanha">${sb(true,TS.clock)}
+function acompanha(){const s=stg()[STAGE],H=trkHead(),canc=EST==='cancelado';return `<section class="scr s-trk" data-r="acompanha">${sb(true,TS.clock)}
 <div class="scroll" id="sc">
  <header class="trk"><div class="trk-bg"></div>
   <div class="trk-top"><button class="ib dk2" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><b>Pedido #4821</b><button class="txtbtn w" onclick="toast('Abre a ajuda deste pedido')">Ajuda</button></div>
   <p class="agora rv ${H.late?'late':''}" style="--i:0">${H.now}</p>
   <h1 class="rv" style="--i:1" id="tH" aria-live="polite">${H.h}</h1>
   <div class="trk-ill" id="tI" aria-hidden="true">${H.ill?ILL[H.ill]:''}</div>
-  ${H.seg?`<div class="seg rv" style="--i:2" id="seg" role="img" aria-label="Etapa ${DONE_ALL?5:STAGE+1} de 5: ${DONE_ALL?'Entregue':s.l}">${segHtml()}</div>
-  ${DONE_ALL?'<p class="seg-l r" id="tL"><b>Etapa 5 de 5</b>· Entregue</p>':segL()}`:''}
-  <div class="rv" style="--i:3;margin-top:${H.seg?0:26}px">${H.eta}</div>
+  ${H.seg?`<div class="seg rv" style="--i:2" id="seg" role="img" aria-label="Etapa ${DONE_ALL?4:STAGE+1} de 4: ${DONE_ALL?'Entregue':s.l}">${segHtml()}</div>
+  ${DONE_ALL?'<p class="seg-l r" id="tL"><b>Etapa 4 de 4</b>· Entregue</p>':segL()}`:''}
+  <div class="rv" id="tEta" style="--i:3;margin-top:${H.seg?0:26}px">${H.eta}</div>
  </header>
  <div id="lateW">${lateCard()}</div>
- ${canc||DONE_ALL?'':`<section class="code rv" style="--i:4"><h2>Código de entrega</h2><p>Fale este código ao motoboy só quando o pedido estiver na sua mão.</p><div class="digits" aria-label="Código 4 8 2 7"><span>4</span><span>8</span><span>2</span><span>7</span></div></section>`}
+ ${canc||DONE_ALL?'':`<section class="code rv" style="--i:4"><h2>${isPick()?'Código de retirada':'Código de entrega'}</h2><p>${isPick()?'Fale este código na loja para pegar o pedido.':'Fale este código a quem entregar só quando o pedido estiver na sua mão.'}</p><div class="digits" aria-label="Código 4 8 2 7"><span>4</span><span>8</span><span>2</span><span>7</span></div></section>`}
  ${canc?'':`<h2 class="tl-h">Etapas</h2>
  <ol class="tl" id="tl">${tlHtml()}</ol>`}
  <div class="cardc"><span class="mono-s">MP</span><div class="t"><b>Moda Prima</b><span>Dúvida sobre os itens? Fale com a loja.</span></div><button class="btn wa" onclick="toast('Abre o WhatsApp da loja com o número do pedido')">${ic('wa',20)}WhatsApp</button></div>
- <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>Rua das Palmeiras, 120</b><span>2 itens · R$ 154,80 · teste, nada será cobrado</span></div>${ic('right',20)}</div>
+ <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>${isPick()?'Retirar em Av. Dr. Lúcio, 88':'Rua das Palmeiras, 120'}</b><span>2 itens · ${isPick()?'R$ 149,80':'R$ 154,80'} · teste, nada será cobrado</span></div>${ic('right',20)}</div>
  ${EST==='normal'?'<button class="sim" onclick="nextStage()">Simular próxima etapa (só no protótipo)</button>':'<div style="height:44px"></div>'}
 </div>
 </section>`}
@@ -1500,14 +1516,14 @@ const ORD=[
 ];
 function ordCard(o,i){const s=ST[o.st];return `<p class="ped-d rv" style="--i:${i+3}">${o.d}</p><article class="oc2 rv" style="--i:${i+3}"><div class="oc2-h"><span class="mono-s" style="--sc:${s.c}">${s.ini}</span><div class="t"><b>${s.n}</b><span class="okc">${ic('check',16)}${o.stt}</span></div></div><div class="oc2-i"><span class="oc2-th" aria-hidden="true">${o.items.map(x=>`<i>${art(x[0],x[1],'crop',x[0]==='sneaker'?'#C02EF0':x[0]==='cesta'?'#D6FF4A':undefined)}</i>`).join('')}</span><span>${o.desc}<b>${o.tot}</b></span></div><div class="oc2-a"><button onclick="toast('Abre a ajuda deste pedido: troca, item faltando ou problema na entrega')">Ajuda</button><button class="rp" onclick="again('${s.n}')">${ic('bag',20,'icb')}Pedir de novo</button></div></article>`}
 function again(n){toast('Sua sacola tem itens da Moda Prima. Trocar pelos itens da '+n+'?',['Trocar',()=>toast('Pronto. A sacola agora tem os itens da '+n+'.')])}
-function pedidos(){const n=count(),s=STAGES[STAGE];return `<section class="scr s-ped" data-r="pedidos">${sb(false)}
+function pedidos(){const n=count(),s=stg()[STAGE];return `<section class="scr s-ped" data-r="pedidos">${sb(false)}
 <div class="scroll" id="sc">
  <h1 class="ped-h rv" style="--i:0">Pedidos</h1>
- ${EST==='cancelado'||DONE_ALL?'':`<a class="live rv" style="--i:1" href="#acompanha" data-testid="orders.live" aria-label="Em andamento, Moda Prima: ${LATE?'passou do horário previsto':s.h}. ${LATE?'Previsto entre':'Chega entre'} 18:45 e 19:20. Acompanhar pedido">
+ ${EST==='cancelado'||DONE_ALL?'':`<a class="live rv" style="--i:1" href="#acompanha" data-testid="orders.live" aria-label="Em andamento, Moda Prima: ${LATE?'passou do horário previsto':s.h}. ${isPick()?(STAGE===2?'Retire hoje até 20:00':STAGE===3?'Retirado às 18:52':'Pronto para retirar em 30 a 40 min'):(LATE?'Previsto entre':'Chega entre')+' 18:45 e 19:20'}. Acompanhar pedido">
   <span class="lv-top"><span class="mono-s">MP</span><b>Moda Prima</b>${LATE?`<span class="agora sm late">${ic('danger',16)}Atrasado</span>`:'<span class="agora sm"><i class="pulse"></i>Agora</span>'}</span>
   <span class="lv-h">${LATE?'Passou do horário previsto':s.h}</span>
   <span class="seg">${segHtml()}</span>
-  <span class="lv-b"><span><span class="lv-l">Etapa ${STAGE+1} de 5 · ${LATE?'previsto entre':'chega entre'}</span><b>${EST==='ajustada'?'18:40 – 19:05':ETA}</b></span><span class="btn white sm">Acompanhar</span></span>
+  <span class="lv-b"><span><span class="lv-l">Etapa ${STAGE+1} de 4 · ${isPick()?(STAGE===2?'retire hoje até':STAGE===3?'retirado às':'pronto em'):LATE?'previsto entre':'chega entre'}</span><b>${isPick()?(STAGE===2?'20:00':STAGE===3?'18:52':'30 a 40 min'):EST==='ajustada'?'18:40 – 19:05':ETA}</b></span><span class="btn white sm">Acompanhar</span></span>
  </a>`}
  <h2 class="ped-sec rv" style="--i:2">Anteriores</h2>
  ${ORD.map(ordCard).join('')}
@@ -1579,7 +1595,7 @@ pagamento:()=>`<section class="scr s-pay" data-r="pagamento" aria-busy="true">${
 acompanha:()=>`<section class="scr s-trk" data-r="acompanha" aria-busy="true">${sb(true,'18:15')}<div class="scroll">
  <header class="trk"><div class="trk-bg"></div><div class="trk-top"><button class="ib dk2" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><b>Pedido #4821</b></div>
  <div class="sk-l" style="padding:0;margin-top:22px;gap:12px">${sk('110px',14,6,'d')}${sk('200px',34,8,'d')}${sk('160px',34,8,'d')}</div>
- <div class="seg">${'<i></i>'.repeat(5)}</div>
+ <div class="seg">${'<i></i>'.repeat(4)}</div>
  <div class="sk-l" style="padding:0;margin-top:14px;gap:12px">${sk('180px',16,6,'d')}${sk('120px',16,6,'d')}${sk('290px',50,10,'d')}</div></header>
  <div class="code">${sk('170px',22,8,'w')}<div class="digits">${'<span></span>'.repeat(4)}</div></div>
 </div>${SKL}</section>`,
@@ -1669,7 +1685,7 @@ function confetti(host,ox,oy){const cols=['#FFFFFF','var(--acento)','#1C1721','#
 function pushT(){const s=$('#swi');const on=s.getAttribute('aria-checked')!=='true';s.setAttribute('aria-checked',on);hap(10);$('#pushS').textContent=on?'Pronto. A gente avisa a cada etapa.':'Só sobre este pedido. Sem propaganda.'}
 
 /* Acompanhamento */
-function nextStage(){STAGE=STAGE>=4?1:STAGE+1;const s=STAGES[STAGE];hap(12);$('#tH').textContent=s.h;$('#tNow').textContent='Agora · '+s.now;$('#tL').outerHTML=segL();const sg=$('#seg');sg.innerHTML=segHtml();sg.setAttribute('aria-label',`Etapa ${STAGE+1} de 5: ${s.l}`);const ill=$('#tI');ill.innerHTML=ILL[s.ill];ill.classList.remove('sw');void ill.offsetWidth;ill.classList.add('sw');$('#tl').innerHTML=tlHtml()}
+function nextStage(){STAGE=STAGE>=3?1:STAGE+1;const s=stg()[STAGE];hap(12);$('#tH').textContent=s.h;$('#tNow').textContent='Agora · '+s.now;$('#tEta').innerHTML=etaNormal();$('#tL').outerHTML=segL();const sg=$('#seg');sg.innerHTML=segHtml();sg.setAttribute('aria-label',`Etapa ${STAGE+1} de 4: ${s.l}`);const ill=$('#tI');ill.innerHTML=ILL[s.ill];ill.classList.remove('sw');void ill.offsetWidth;ill.classList.add('sw');$('#tl').innerHTML=tlHtml()}
 
 /* Toast */
 function toast(msg,act){document.querySelectorAll('.toast').forEach(t=>t.remove());const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${msg}</span>${act?`<button>${act[0]}</button>`:''}`;if(act)t.querySelector('button').onclick=()=>{act[1]();t.remove()};$('#app').appendChild(t);setTimeout(()=>t.classList.add('out'),3200);setTimeout(()=>t.remove(),3550)}

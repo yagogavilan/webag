@@ -6,7 +6,7 @@
 ## A1. Banners (WB-411)
 
 **Perfis:** quem já publica banner (Super admin e Operação); ações auditadas.
-**Layout:** abas "Banners (n)" | "Páginas de promoção (n)" · "O app mostra nesta ordem. Arraste ou use as setas. 2 de 8 no ar." · "Ver no celular" · "Novo banner" · lista.
+**Layout:** abas "Banners (n)" | "Páginas de promoção (n)" · "O app mostra nesta ordem. Arraste ou use as setas. 2 de 6 no ar." · "Ver no celular" · "Novo banner" · lista.
 **Item:** setas subir/descer e arraste (WCAG 2.5.7) · posição · miniatura 2:1 · título · destino · período · selo (No ar, Agendado, Pausado, Encerrado; texto + cor) · toques · chave · "Editar" · "Duplicar" (sem reenviar imagem) · "Excluir".
 
 | Ação | Resposta |
@@ -15,7 +15,7 @@
 | Pausar/ativar | "Banner pausado." / "Banner ativado." |
 | Duplicar | Cria cópia pausada: "Cópia criada, pausada." |
 | Excluir | "Excluir este banner? Ele sai do app agora." [Excluir banner] [Manter] |
-| 9º no ar na cidade | "Já há 8 banners no ar nesta cidade. Pause um para publicar outro." |
+| 7º no ar na cidade (máximo 6, DEC-156) | "Já há 6 banners no ar nesta cidade. Pause um para publicar outro." |
 | Publicar | "Banner publicado. Aparece no app em até 5 minutos." |
 
 **Estados:** 3 linhas em skeleton · vazio: "Nenhum banner. O app não mostra o espaço." + "Novo banner" · erro: "Não conseguimos carregar os banners." + "Tentar de novo" · sem conexão: "Sem conexão. Nada foi alterado." · sem permissão: "Você não tem acesso a essa área."
@@ -49,7 +49,7 @@ Início em moldura, carrossel arrastável com os banners no ar.
 ## A4. Páginas de promoção (WB-412)
 
 **Lista:** miniatura · título · "2 lojas, 6 produtos" · período · selo · "Editar" · "Criar banner" · chave. **Vazio:** "Nenhuma página ainda." / "Monte uma página com produtos ou lojas e ligue um banner a ela."
-**Editor:** imagem (mesmo componente) · Título (até 60) · Texto (até 500, contador) · busca + marcar lojas (até 20) e produtos (até 50) · escolhidos com subir/tirar · período · cidade · prévia · "Publicar página". Depois: "Página publicada." + "Criar banner para ela". A página mostra o preço vigente; não cria desconto (RN-T10).
+**Editor:** imagem (mesmo componente) · Título (até 40) · Texto (até 200, contador "0 de 200"; o campo não aceita passar do limite) · busca + marcar lojas (até 20) e produtos (até 50) · escolhidos com subir/tirar · período · cidade · prévia · "Publicar página". Depois: "Página publicada." + "Criar banner para ela". A página mostra o preço vigente; não cria desconto (RN-T10).
 
 | Erro | Mensagem |
 |---|---|
