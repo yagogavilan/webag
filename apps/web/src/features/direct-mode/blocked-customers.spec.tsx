@@ -37,36 +37,41 @@ describe('clientes bloqueados (WB-404 C5)', () => {
     expect(screen.getByTestId('admin.clientes.read-only')).toHaveTextContent('Só Operação e Super admin desbloqueiam');
   });
 
-  const entry = { id: 7, at: '2026-12-25T13:00:00Z', actorId: 'a1', actorName: 'Caio Lima', actorRole: 'operations', action: 'user.direct_orders_unblock', targetType: 'user', targetId: 'u9', before: null, after: { waivedOrders: ['o1', 'o2'] }, ip: null, requestId: null, reason: 'Falha da loja' };
-  const detail = { id: 'u9', name: 'Diego M.', emailMasked: 'd***@exemplo.com' };
-  const audit = (rows: object[]) => {
+  const entry = { id: 7, userId: 'u9', name: 'Diego M.', emailMasked: 'd***@exemplo.com', unblockedAt: '2026-12-25T13:00:00Z', unblockedByName: 'Caio Lima', reason: 'Falha da loja', waivedOrders: 2 };
+  const history = (rows: object[]) => {
     const mock = mockFetch(
-      (url) => (path(url) === 'admin/audit-log' ? json({ data: rows, nextCursor: null }) : undefined),
-      (url) => (path(url) === 'admin/users/u9' ? json(detail) : undefined),
+      (url) => (path(url) === 'admin/direct-orders/unblocked' ? json({ data: rows, nextCursor: null }) : undefined),
       (url) => (path(url) === 'admin/direct-orders/blocked' ? json(page([])) : undefined),
     );
     vi.stubGlobal('fetch', mock.impl);
     return mock;
   };
 
-  it('aba Desbloqueados: quem, quando, por quem, motivo e quantas faltas, a partir da auditoria', async () => {
-    const { calls } = audit([entry]);
-    renderPanel(<BlockedCustomersPage />, 'operations');
+  it('aba Desbloqueados: desbloqueios de qualquer autor, pela rota própria e sem aviso de recorte (DEC-165)', async () => {
+    const { calls } = history([entry]);
+    renderPanel(<BlockedCustomersPage />, 'support');
     await userEvent.click(screen.getByTestId('admin.clientes.tab-unblocked'));
     const row = await screen.findByTestId('admin.clientes.unblocked-7');
-    await waitFor(() => expect(row).toHaveTextContent('Diego M.'));
+    expect(row).toHaveTextContent('Diego M.');
     expect(row).toHaveTextContent('E-mail: d***@exemplo.com');
     expect(row).toHaveTextContent('por Caio Lima');
     expect(row).toHaveTextContent('Motivo: Falha da loja · 2 faltas deixaram de contar');
-    expect(screen.getByTestId('admin.clientes.unblocked-scope')).toHaveTextContent('só os desbloqueios feitos por você');
-    expect(calls.find((c) => path(c.url) === 'admin/audit-log')!.url.searchParams.get('action')).toBe('user.direct_orders_unblock');
+    expect(screen.getByRole('link', { name: /Ver ocorrências.*Diego M\./ })).toHaveAttribute('href', '/admin/usuarios/u9');
+    expect(screen.queryByText(/só os desbloqueios feitos por você/)).not.toBeInTheDocument();
+    expect(calls.some((c) => path(c.url) === 'admin/audit-log' || path(c.url).startsWith('admin/users/'))).toBe(false);
   });
 
-  it('aba Desbloqueados vazia; o super admin não vê o aviso de recorte', async () => {
-    audit([]);
-    renderPanel(<BlockedCustomersPage />, 'super_admin');
+  it('aba Desbloqueados vazia', async () => {
+    history([]);
+    renderPanel(<BlockedCustomersPage />, 'operations');
     await userEvent.click(screen.getByTestId('admin.clientes.tab-unblocked'));
     expect(await screen.findByTestId('admin.clientes.unblocked-empty')).toHaveTextContent('Nenhum desbloqueio ainda');
-    expect(screen.queryByTestId('admin.clientes.unblocked-scope')).not.toBeInTheDocument();
+  });
+
+  it('o campo do motivo pede para não escrever dados pessoais', async () => {
+    vi.stubGlobal('fetch', mockFetch(() => json(page([customer]))).impl);
+    renderPanel(<BlockedCustomersPage />, 'operations');
+    await userEvent.click(await screen.findByTestId('admin.clientes.unblock-u9'));
+    expect(screen.getByTestId('admin.clientes.reason')).toHaveAccessibleDescription(/Não escreva dados pessoais\./);
   });
 });

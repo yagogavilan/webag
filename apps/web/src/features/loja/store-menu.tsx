@@ -41,7 +41,7 @@ function Menu({ store, settings, refresh }: { store: MerchantStore; settings: St
   const d = settings.delivery;
   const p = settings.pickup;
   const delivery = [d.acceptsDelivery ? `Entrega ${store.direct ? 'pela loja' : 'pela Webag'}${d.prepMinutes ? ` · preparo ${d.prepMinutes} min${d.prepMinutesIsDefault ? ' (padrão)' : ''}` : ''}` : null, p.enabled ? 'Retirada ligada' : null].filter(Boolean).join(' · ');
-  const exchange = settings.exchangePolicy.voluntaryDays > 0 ? `Troca em até ${settings.exchangePolicy.voluntaryDays} dias${settings.exchangePolicy.collectionFeeCents > 0 ? ` · coleta ${formatCents(settings.exchangePolicy.collectionFeeCents)}` : ''}` : 'Sem troca por tamanho ou cor';
+  const exchange = settings.exchangePolicy.voluntaryDays > 0 ? `Troca em até ${settings.exchangePolicy.voluntaryDays} dias${!store.direct && settings.exchangePolicy.collectionFeeCents > 0 ? ` · coleta ${formatCents(settings.exchangePolicy.collectionFeeCents)}` : ''}` : 'Sem troca por tamanho ou cor';
   const connected = store.payout.status === 'connected';
   const items: { id: string; href: string; title: string; summary: string; alert?: string }[] = [
     { id: 'profile', href: '/lojista/loja/perfil', title: 'Perfil da loja', summary: 'Logo, capa, descrição' },

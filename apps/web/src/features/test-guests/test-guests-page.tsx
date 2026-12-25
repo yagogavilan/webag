@@ -135,7 +135,7 @@ export function TestGuestsPage() {
               <li key={guest.id} className={k.card} data-testid={T(`row-${guest.id}`)}>
                 <div className={k.row}>
                   <span className="wb-text-body-strong">{label(guest)}</span>
-                  <Badge tone={guest.claimedAt ? 'success' : 'neutral'}>{guest.claimedAt ? 'Já criou a conta' : 'Ainda não usou'}</Badge>
+                  <Badge tone={guest.claimedAt ? 'success' : 'neutral'}>{guest.claimedAt ? 'E-mail confirmado' : 'Ainda não confirmou'}</Badge>
                 </div>
                 <span className={cx('wb-text-caption', ui.muted)}>
                   {[guest.name ? guest.email : null, guest.phone ? maskPhone(guest.phone) : null].filter(Boolean).join(' · ')}

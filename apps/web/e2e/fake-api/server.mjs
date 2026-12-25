@@ -648,6 +648,14 @@ route('POST', '/v1/auth/email/verify', {}, (req, res, ctx) => {
   empty(res);
 });
 route('POST', '/v1/auth/email/resend', {}, (req, res) => empty(res));
+// SEC-245: no teste fechado o novo endereço precisa estar no convite. Aqui "fora da lista" = domínio @fora.test.
+route('POST', '/v1/auth/email/correct', {}, (req, res, ctx) => {
+  const email = String(ctx.body.newEmail ?? '').toLowerCase();
+  if (ctx.body.password !== ctx.user.password) return problem(res, 401, 'INVALID_PASSWORD', 'Senha incorreta');
+  if (email.endsWith('@fora.test')) return problem(res, 403, 'NOT_INVITED', 'Teste fechado');
+  ctx.user.email = email;
+  empty(res);
+});
 route('POST', '/v1/me/merchant-role', {}, (req, res, ctx) => {
   if (!ctx.user.emailVerified) return problem(res, 403, 'EMAIL_VERIFICATION_REQUIRED', 'Confirme seu e-mail');
   if (!ctx.user.roles.includes('merchant')) ctx.user.roles.push('merchant');
@@ -1753,7 +1761,7 @@ route('GET', '/v1/stores/:id/settings', {}, (req, res, ctx) => {
     holidays: [], pause: { active: false, until: null, indefinitely: false },
     delivery: { acceptsDelivery: true, radiusKm: 5, feeMode: 'fixed', feeFixedCents: 500, tiers: [], minOrderCents: 3000, freeAboveCents: 0, etaMinMinutes: 30, etaMaxMinutes: 45, prepMinutes: 25, prepMinutesIsDefault: false },
     pickup: { enabled: false, useStoreAddress: true, address: null, instructions: null, prepMinMinutes: 15, prepMaxMinutes: 30 },
-    exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 0, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } },
+    exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 500, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } },
     lowStockThreshold: 5,
     notifications: { newOrderEmail: storeNotifications.get(s.id) ?? true },
   });
@@ -1806,6 +1814,13 @@ route('POST', '/v1/admin/test-guests', { perm: 'users:block' }, (req, res, ctx) 
   guests.set(guest.id, guest);
   json(res, 201, guest);
 });
+// utilitário de teste: o convidado confirmou o e-mail
+route('POST', '/__test/claim-guest', { public: true }, (req, res, ctx) => {
+  const guest = [...guests.values()].find((g) => g.email === ctx.body.email);
+  if (!guest) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  Object.assign(guest, { claimedByUserId: randomUUID(), claimedAt: now() });
+  json(res, 200, guest);
+});
 route('DELETE', '/v1/admin/test-guests/:id', { perm: 'users:block' }, (req, res, ctx) => (guests.delete(ctx.params[0]) ? empty(res) : problem(res, 404, 'NOT_FOUND', 'Não encontrado')));
 const unblocked = new Set();
 const standingOf = (userId) => {
@@ -1824,6 +1839,16 @@ route('POST', '/v1/admin/users/:id/direct-orders/unblock', { perm: 'users:block'
   unblocked.add(ctx.params[0]);
   record(req, ctx, { action: 'user.direct_orders_unblock', actorName: ctx.user.name, targetType: 'user', targetId: ctx.params[0], reason: ctx.body.reason, after: { waivedOrders: standingOf(ctx.params[0]).occurrences.map((o) => o.orderId) } });
   json(res, 200, standingOf(ctx.params[0]));
+});
+// DEC-165: desbloqueios de todos os autores, com o cliente mascarado (não é o recorte da auditoria)
+route('GET', '/v1/admin/direct-orders/unblocked', { perm: 'users:read' }, (req, res) => {
+  const data = audit
+    .filter((a) => a.action === 'user.direct_orders_unblock')
+    .map((a) => {
+      const customer = opsUsers.get(a.targetId);
+      return { id: a.id, userId: a.targetId, name: customer?.name ?? 'Cliente', emailMasked: customer?.emailMasked ?? null, unblockedAt: a.at, unblockedByName: a.actorName ?? null, reason: a.reason, waivedOrders: a.after?.waivedOrders?.length ?? 0 };
+    });
+  json(res, 200, { data, nextCursor: null });
 });
 route('GET', '/v1/admin/finance/commissions', { perm: 'reports:finance' }, (req, res, ctx) => {
   const totals = (count, commission) => ({ orders: count, sales: money(commission * 10), commission: money(commission) });

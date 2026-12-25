@@ -1,16 +1,14 @@
 'use client';
 
 import { LockOpen, UserCircleCheck } from '@phosphor-icons/react';
-import { useInfiniteQuery, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
 import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
 import { useSession } from '@/components/panel/session-context';
 import { Badge, Banner, Button, ButtonLink, EmptyState, ErrorState, NoAccessState, SkeletonRows, TabPanel, Tabs, cx, ui, useToast } from '@/components/ui';
 import k from '@/components/panel/kit.module.css';
-import type { AuditRow } from '@/lib/api/admin';
 import { adminDirectApi, adminDirectKeys, type BlockedCustomer } from '@/lib/api/admin-direct';
-import { adminOpsApi, adminOpsKeys } from '@/lib/api/admin-ops';
 import { ApiError } from '@/lib/api/errors';
 import { saveErrorMessage } from '@/lib/api/messages';
 import { formatDateTime } from '@/lib/format';
@@ -92,6 +90,7 @@ function BlockedList({ editable }: { editable: boolean }) {
           description="As faltas deixam de contar e a pessoa volta a pedir agora. O motivo vai para a auditoria."
           confirmLabel="Desbloquear cliente"
           fieldNoun="o motivo do desbloqueio"
+          fieldHint="Não escreva dados pessoais."
           minReason={5}
           maxReason={300}
           testIds={{ dialog: T('dialog'), reason: T('reason'), confirm: T('confirm') }}
@@ -112,28 +111,18 @@ function BlockedList({ editable }: { editable: boolean }) {
   );
 }
 
-const waivedCount = (row: AuditRow): number => (Array.isArray(row.after?.waivedOrders) ? row.after.waivedOrders.length : 0);
-
-/**
- * Histórico de desbloqueios, lido da auditoria. A API devolve aos demais perfis só as ações da própria pessoa: a tela diz isso, para
- * ninguém concluir que "não houve desbloqueio". O nome vem da ficha do cliente (mascarado).
- */
+/** DEC-165: histórico dos desbloqueios de qualquer autor. O cliente já vem mascarado da API. */
 function UnblockedList() {
-  const { user } = useSession();
   const online = useOnline();
   const query = useInfiniteQuery({
     queryKey: adminDirectKeys.unblocked,
-    queryFn: ({ pageParam }) => adminDirectApi.unblockedLog(pageParam),
+    queryFn: ({ pageParam }) => adminDirectApi.unblocked(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const rows = query.data?.pages.flatMap((page) => page.data) ?? [];
-  const ids = [...new Set(rows.flatMap((row) => (row.targetId ? [row.targetId] : [])))];
-  const users = useQueries({ queries: ids.map((id) => ({ queryKey: adminOpsKeys.user(id), queryFn: () => adminOpsApi.user(id), staleTime: 5 * 60_000, retry: 1 })) });
-  const userOf = new Map(ids.map((id, index) => [id, users[index]?.data]));
   return (
     <div className={k.page}>
-      {user.adminProfile !== 'super_admin' ? <Banner tone="info" testId={T('unblocked-scope')}>Aqui aparecem só os desbloqueios feitos por você. O Super admin vê todos.</Banner> : null}
       {query.isPending ? (
         <SkeletonRows rows={3} height={96} label="Carregando os desbloqueios" />
       ) : !query.data ? (
@@ -143,28 +132,21 @@ function UnblockedList() {
       ) : (
         <>
           <ul className={k.list} aria-label="Clientes desbloqueados">
-            {rows.map((row) => {
-              const customer = row.targetId ? userOf.get(row.targetId) : undefined;
-              const name = customer?.name ?? 'Cliente';
-              const waived = waivedCount(row);
-              return (
-                <li key={row.id} className={k.card} data-testid={T(`unblocked-${row.id}`)}>
-                  <span className="wb-text-body-strong">{name}</span>
-                  <span className={cx('wb-text-caption', k.muted)}>
-                    {customer ? `${emailText(customer.emailMasked)} · ` : ''}Desbloqueado em {formatDateTime(row.at)} por {row.actorName ?? 'admin'}
-                  </span>
-                  <span className="wb-text-body">
-                    Motivo: {row.reason ?? 'não informado'}
-                    {waived > 0 ? ` · ${waived} ${waived === 1 ? 'falta deixou de contar' : 'faltas deixaram de contar'}` : ''}
-                  </span>
-                  {row.targetId ? (
-                    <div className={k.actions}>
-                      <ButtonLink variant="text" href={asRoute(`/admin/usuarios/${row.targetId}`)}>Ver ocorrências<span className={ui.srOnly}> de {name}</span></ButtonLink>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
+            {rows.map((row) => (
+              <li key={row.id} className={k.card} data-testid={T(`unblocked-${row.id}`)}>
+                <span className="wb-text-body-strong">{row.name}</span>
+                <span className={cx('wb-text-caption', k.muted)}>
+                  {emailText(row.emailMasked)} · Desbloqueado em {formatDateTime(row.unblockedAt)} por {row.unblockedByName ?? 'admin'}
+                </span>
+                <span className="wb-text-body">
+                  Motivo: {row.reason ?? 'não informado'}
+                  {row.waivedOrders > 0 ? ` · ${row.waivedOrders} ${row.waivedOrders === 1 ? 'falta deixou de contar' : 'faltas deixaram de contar'}` : ''}
+                </span>
+                <div className={k.actions}>
+                  <ButtonLink variant="text" href={asRoute(`/admin/usuarios/${row.userId}`)}>Ver ocorrências<span className={ui.srOnly}> de {row.name}</span></ButtonLink>
+                </div>
+              </li>
+            ))}
           </ul>
           {query.hasNextPage ? <Button variant="secondary" onClick={() => void query.fetchNextPage()} loading={query.isFetchingNextPage} loadingLabel="Carregando…">Ver mais</Button> : null}
         </>

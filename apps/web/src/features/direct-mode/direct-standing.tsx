@@ -83,6 +83,7 @@ export function DirectStanding({ userId, name }: { userId: string; name: string 
           description={`${count === 1 ? 'A ocorrência deixa' : `As ${count} ocorrências deixam`} de contar e a pessoa volta a pedir agora. O motivo vai para a auditoria.`}
           confirmLabel="Desbloquear cliente"
           fieldNoun="o motivo do desbloqueio"
+          fieldHint="Não escreva dados pessoais."
           minReason={5}
           maxReason={300}
           testIds={{ dialog: T('dialog'), reason: T('reason'), confirm: T('confirm') }}

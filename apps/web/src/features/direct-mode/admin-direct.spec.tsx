@@ -141,6 +141,15 @@ describe('convidados do teste (SEC-234)', () => {
     expect(body(calls, 'POST')).toEqual({ email: 'amigo@exemplo.com', phone: '11999998888' });
   });
 
+  it('selo diz se o e-mail foi confirmado (DEC-166)', async () => {
+    const guest = (id: string, claimedAt: string | null) => ({ id, name: id, email: `${id}@exemplo.com`, phone: null, claimedByUserId: claimedAt ? 'u1' : null, claimedAt, createdAt: '2026-12-20T12:00:00Z' });
+    vi.stubGlobal('fetch', mockFetch((url) => (path(url) === 'admin/test-guests' ? json({ data: [guest('g1', '2026-12-24T12:00:00Z'), guest('g2', null)], nextCursor: null }) : undefined)).impl);
+    renderPanel(<TestGuestsPage />, 'operations');
+    expect(await screen.findByTestId('admin.convidados.row-g1')).toHaveTextContent('E-mail confirmado');
+    expect(screen.getByTestId('admin.convidados.row-g2')).toHaveTextContent('Ainda não confirmou');
+    expect(screen.queryByText(/Já criou a conta|Ainda não usou/)).not.toBeInTheDocument();
+  });
+
   it('financeiro não tem a tela', () => {
     vi.stubGlobal('fetch', mockFetch().impl);
     renderPanel(<TestGuestsPage />, 'finance');

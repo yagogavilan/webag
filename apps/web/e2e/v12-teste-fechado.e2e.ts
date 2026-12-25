@@ -51,7 +51,10 @@ test.describe('Admin no teste fechado', () => {
     await page.getByTestId('admin.convidados.name').fill('Amigo Um');
     await page.getByTestId('admin.convidados.email').fill('amigo@exemplo.com');
     await page.getByTestId('admin.convidados.add').click();
-    await expect(page.getByText('Ainda não usou')).toBeVisible();
+    await expect(page.getByText('Ainda não confirmou')).toBeVisible();
+    await post('/__test/claim-guest', { email: 'amigo@exemplo.com' });
+    await page.reload();
+    await expect(page.getByText('E-mail confirmado')).toBeVisible();
 
     await page.goto('/admin/versao-app');
     await page.getByTestId('admin.versao-app.edit-android').click();
@@ -148,6 +151,7 @@ test.describe('Admin no teste fechado', () => {
     await page.goto('/admin/usuarios/c0000000-0000-4000-8000-000000000003');
     await expect(page.getByTestId('admin.bloqueio-teste.state')).toHaveText('Bloqueado para pedir');
     await page.getByTestId('admin.bloqueio-teste.unblock').click();
+    await expect(page.getByTestId('admin.bloqueio-teste.reason')).toHaveAccessibleDescription(/Não escreva dados pessoais/);
     await page.getByTestId('admin.bloqueio-teste.reason').fill('Falha da loja');
     await page.getByTestId('admin.bloqueio-teste.confirm').click();
     await expect(page.getByTestId('admin.bloqueio-teste.state')).toHaveText('Pode pedir');
@@ -158,6 +162,13 @@ test.describe('Admin no teste fechado', () => {
     await expect(unblocked).toContainText('Ana C.');
     await expect(unblocked).toContainText('Falha da loja');
     await expect(unblocked).toContainText('2 faltas deixaram de contar');
+    // DEC-165: o suporte também vê o desbloqueio feito por outra pessoa.
+    await page.context().clearCookies();
+    await login(page, 'suporte@webag.local');
+    await page.goto('/admin/clientes');
+    await page.getByTestId('admin.clientes.tab-unblocked').click();
+    await expect(page.getByRole('list', { name: 'Clientes desbloqueados' })).toContainText('Ana C.');
+    await expect(page.getByText(/só os desbloqueios feitos por você/)).toHaveCount(0);
   });
 });
 
@@ -200,6 +211,36 @@ test.describe('Lojista no teste fechado', () => {
     await expect(page.getByTestId(`lojista.financeiro.payment-${order.id}`)).toContainText('Simulado');
     await page.getByTestId('lojista.financeiro.statement-in_app').click();
     await expect(page.getByTestId('lojista.financeiro.statement-empty')).toHaveText('Sem vendas reais neste período.');
+  });
+
+  test('política de trocas no teste: prévia sem "Coleta em casa" e sem campo de taxa (spec §6.6)', async ({ page }) => {
+    const direct = await post<{ email: string; password: string }>('/__test/seed-merchant', { name: 'Loja das Trocas', direct: true });
+    await loginLojista(page, direct.email, direct.password);
+    await page.goto('/lojista/loja');
+    await expect(page.getByTestId('lojista.minha-loja.item-exchange')).not.toContainText('coleta');
+    await page.goto('/lojista/loja/trocas');
+    await expect(page.getByTestId('lojista.trocas.preview')).toContainText('Troca por tamanho ou cor em até 7 dias. O cliente leva o produto à loja.');
+    await expect(page.getByTestId('lojista.trocas.preview')).not.toContainText('Coleta em casa');
+    await expect(page.getByTestId('lojista.trocas.no-pickup')).toContainText('No período de teste não há coleta em casa.');
+    await expect(page.getByTestId('lojista.trocas.pickup-fee-input')).toHaveCount(0);
+  });
+
+  test('trocar e-mail no teste fechado: endereço fora do convite tem mensagem própria (SEC-245)', async ({ page }) => {
+    await page.goto('/lojista/cadastro');
+    await page.getByTestId('lojista.signup.name-input').fill('Marcos Silva');
+    await page.getByTestId('lojista.signup.email-input').fill(`convite-${Date.now()}@casabela.test`);
+    await page.getByTestId('lojista.signup.phone-input').fill('11987654321');
+    await page.getByTestId('lojista.signup.password-input').fill('Webag-Lojista-2026!');
+    await page.getByTestId('lojista.signup.password-confirm-input').fill('Webag-Lojista-2026!');
+    await page.getByTestId('lojista.signup.terms-checkbox').check();
+    await page.getByTestId('lojista.signup.submit').click();
+    await page.getByTestId('lojista.signup.otp-change-email').click();
+    const dialog = page.getByTestId('lojista.signup.change-email-dialog');
+    await dialog.getByTestId('lojista.signup.change-email-input').fill('alguem@fora.test');
+    await dialog.getByLabel('Sua senha', { exact: true }).fill('Webag-Lojista-2026!');
+    await dialog.getByTestId('lojista.signup.change-email-submit').click();
+    await expect(dialog).toContainText('O teste é fechado. Use o e-mail do seu convite');
+    await expect(dialog).not.toContainText('Senha incorreta');
   });
 
   test('celular 390 px: o painel da loja no teste não pede Mercado Pago', async ({ page }) => {

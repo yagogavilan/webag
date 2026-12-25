@@ -26,8 +26,8 @@ const settings = (over: Partial<StoreSettings> = {}): StoreSettings => ({
 });
 
 /** Loja aprovada + `GET stores/s1/settings`; as escritas ficam registradas em `calls`. */
-function server(current: StoreSettings = settings(), onWrite?: (url: URL, init: RequestInit) => Response | undefined) {
-  const store = fakeStore({ status: 'approved', step: 4, name: 'Casa Bela', payout: { status: 'connected', maskedAccount: 'Titular ***.982.247-**', simulated: true } });
+function server(current: StoreSettings = settings(), onWrite?: (url: URL, init: RequestInit) => Response | undefined, over: Parameters<typeof fakeStore>[0] = {}) {
+  const store = fakeStore({ status: 'approved', step: 4, name: 'Casa Bela', payout: { status: 'connected', maskedAccount: 'Titular ***.982.247-**', simulated: true }, ...over });
   return mockFetch(
     ...(onWrite ? [onWrite] : []),
     (url) => (url.pathname === '/api/proxy/lojista/stores/s1/settings' ? json(current) : undefined),
@@ -288,5 +288,29 @@ describe('Política de trocas (C5)', () => {
     await userEvent.click(screen.getByTestId('lojista.trocas.submit'));
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith('/exchange-policy'))!.init.body))).toEqual({ voluntaryDays: 0, collectionFeeCents: 0 });
+  });
+
+  it('pagamento no app desligado: sem "Coleta em casa" nem campo de taxa, e a taxa gravada se mantém (spec §6.6)', async () => {
+    const current = settings({ exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 500, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } } });
+    const { impl, calls } = server(current, (url, init) => (init.method === 'PUT' ? json(null, 204) : undefined), { direct: true });
+    vi.stubGlobal('fetch', impl);
+    renderLojista(<ExchangePage />);
+    expect(await screen.findByTestId('lojista.trocas.no-pickup')).toHaveTextContent('No período de teste não há coleta em casa. O cliente leva o produto à loja.');
+    expect(screen.queryByTestId('lojista.trocas.pickup-fee-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lojista.trocas.preview')).toHaveTextContent('Troca por tamanho ou cor em até 7 dias. O cliente leva o produto à loja.');
+    expect(screen.getByTestId('lojista.trocas.preview')).not.toHaveTextContent(/Coleta em casa|R\$/);
+    await userEvent.click(screen.getByTestId('lojista.trocas.days-plus'));
+    await userEvent.click(screen.getByTestId('lojista.trocas.submit'));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith('/exchange-policy'))!.init.body))).toEqual({ voluntaryDays: 8, collectionFeeCents: 500 });
+  });
+
+  it('o resumo em "Minha loja" também não fala em coleta paga no teste', async () => {
+    const current = settings({ exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 500, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } } });
+    vi.stubGlobal('fetch', server(current, undefined, { direct: true }).impl);
+    renderLojista(<StoreMenu />);
+    const item = await screen.findByTestId('lojista.minha-loja.item-exchange');
+    expect(item).toHaveTextContent('Troca em até 7 dias');
+    expect(item).not.toHaveTextContent(/coleta|R\$/);
   });
 });

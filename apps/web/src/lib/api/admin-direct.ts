@@ -1,5 +1,4 @@
-import type { AddTestGuestRequest, AdminCommissionReport, BlockedCustomerPage, BlockedCustomerPageDataItem, AppRelease, AppReleaseList, AppReleasePlatform, DirectOrderStanding, PaymentModeView, SetAppReleaseRequest, StoreLocation, TestGuest, TestGuestPage } from '@webag/shared';
-import type { AuditRow, Page } from './admin';
+import type { AddTestGuestRequest, AdminCommissionReport, BlockedCustomerPage, BlockedCustomerPageDataItem, AppRelease, AppReleaseList, AppReleasePlatform, DirectOrderStanding, PaymentModeView, SetAppReleaseRequest, StoreLocation, TestGuest, TestGuestPage, UnblockedCustomerPage } from '@webag/shared';
 import { apiRequest } from './client';
 
 /**
@@ -19,8 +18,8 @@ export const adminDirectApi = {
   unblockDirect: (userId: string, reason: string) => apiRequest<DirectOrderStanding>(A, `admin/users/${userId}/direct-orders/unblock`, { method: 'POST', body: { reason } }),
   commissions: (from: string, to: string) => apiRequest<AdminCommissionReport>(A, 'admin/finance/commissions', { query: { from, to } }),
   blocked: (cursor?: string) => apiRequest<BlockedCustomerPage>(A, 'admin/direct-orders/blocked', { query: { cursor, limit: 50 } }),
-  // Não há rota de "desbloqueados": o histórico vem da auditoria (que só devolve ao super admin as ações dos outros).
-  unblockedLog: (cursor?: string) => apiRequest<Page<AuditRow>>(A, 'admin/audit-log', { query: { action: 'user.direct_orders_unblock', cursor, limit: 20 } }),
+  /** DEC-165: desbloqueios de todos os autores, para quem vê a lista de bloqueados (não passa pela auditoria). */
+  unblocked: (cursor?: string) => apiRequest<UnblockedCustomerPage>(A, 'admin/direct-orders/unblocked', { query: { cursor, limit: 20 } }),
 };
 
 export const adminDirectKeys = {

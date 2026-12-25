@@ -179,6 +179,8 @@ function ChangeEmailDialog({ onClose, onChanged }: { onClose: () => void; onChan
     } catch (caught) {
       setBusy(false);
       if (caught instanceof ApiError && caught.code === 'EMAIL_ALREADY_REGISTERED') return setErrors({ email: 'Esse e-mail já tem conta Webag.' });
+      // SEC-245: antes do 403 de senha. No teste fechado o novo endereço também precisa estar na lista de convidados.
+      if (caught instanceof ApiError && caught.code === 'NOT_INVITED') return setErrors({ email: 'O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.' });
       if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) return setErrors({ password: 'Senha incorreta.' });
       setErrors({ form: caught instanceof ApiError && caught.isNetwork ? 'Sem conexão. Conecte-se para trocar o e-mail.' : 'Não foi possível trocar o e-mail. Tente de novo.' });
     }
