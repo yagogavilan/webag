@@ -10,6 +10,7 @@ import k from '@/components/panel/kit.module.css';
 import { ImageCropper } from '@/features/lojista/image-cropper';
 import { adminApi, keys, type City } from '@/lib/api/admin';
 import { adminStoresApi } from '@/lib/api/admin-stores';
+import { campaignKeys, promoApi } from '@/lib/api/admin-campaigns';
 import { adminDirectApi, adminDirectKeys } from '@/lib/api/admin-direct';
 import { ApiError } from '@/lib/api/errors';
 import { marketingApi, marketingKeys, type AdminBanner, type CreateBannerRequest, type Highlight } from '@/lib/api/admin-marketing';
@@ -23,7 +24,8 @@ import m from './marketing.module.css';
 
 const T = (id: string) => tid('banners', id);
 type DestType = CreateBannerRequest['destinationType'];
-const DEST_LABEL: Record<DestType, string> = { store: 'Loja', category: 'Categoria', product: 'Produto', coupon: 'Cupom', none: 'Sem destino' };
+const DEST_LABEL: Record<DestType, string> = { promo: 'Página de promoção', store: 'Loja', category: 'Categoria', campaign: 'Campanha', product: 'Produto', coupon: 'Cupom', none: 'Sem destino' };
+const NEEDS_ID: readonly DestType[] = ['promo', 'store', 'category', 'product'];
 /** RN-T12: usado só se o parâmetro `banners_ativos_max` não puder ser lido. */
 const DEFAULT_MAX_LIVE = 6;
 const limitText = (max: number): string => `Já há ${max} banners no ar nesta cidade. Pause um para publicar outro.`;
@@ -238,17 +240,39 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
   );
 }
 
-/** Seletor do destino: lojas e categorias vêm da API; produto e cupom por identificador (não há busca de produto no admin ainda). */
+/** Listas automáticas da campanha (`code`); o destino só aparece em banner antigo que já o usa (DEC-162). */
+const CAMPAIGNS = [
+  { code: 'top_discounts', label: 'Maiores descontos' },
+  { code: 'free_delivery', label: 'Entrega grátis' },
+  { code: 'best_rated', label: 'Melhor avaliadas' },
+];
+
+/** Seletor do destino: páginas de promoção, lojas e categorias vêm da API; produto e cupom por identificador. */
 function DestinationPicker({ type, value, code, onValue, onCode, error }: { type: DestType; value: string; code: string; onValue: (v: string) => void; onCode: (v: string) => void; error?: string | undefined }) {
   const stores = useQuery({ queryKey: ['admin', 'banner-stores'], queryFn: () => adminStoresApi.list('approved'), enabled: type === 'store' });
   const categories = useQuery({ queryKey: keys.categories, queryFn: adminApi.categories, enabled: type === 'category' });
+  const pages = useQuery({ queryKey: campaignKeys.promoPages, queryFn: () => promoApi.list(), enabled: type === 'promo' });
   if (type === 'none') return null;
   if (type === 'coupon') return <TextField label="Código do cupom" value={code} onChange={(e) => onCode(e.target.value.toUpperCase().slice(0, 20))} error={error} data-testid={T('dest-search')} />;
   if (type === 'product') return <TextField label="Identificador do produto" hint="Copie da fila de moderação ou do catálogo da loja." value={value} onChange={(e) => onValue(e.target.value.trim())} error={error} data-testid={T('dest-search')} />;
-  const options = type === 'store' ? (stores.data?.data ?? []).map((s) => ({ id: s.id, name: s.name ?? 'Loja' })) : (categories.data?.data ?? []).flatMap((c) => [{ id: c.id, name: c.name }, ...c.children.map((child) => ({ id: child.id, name: `${c.name} / ${child.name}` }))]).filter((o) => o);
+  if (type === 'campaign') {
+    return (
+      <SelectField label="Lista" value={code} onChange={(e) => onCode(e.target.value)} error={error} data-testid={T('dest-search')}>
+        <option value="">Escolha</option>
+        {CAMPAIGNS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+      </SelectField>
+    );
+  }
+  const options =
+    type === 'promo'
+      ? (pages.data?.data ?? []).map((p) => ({ id: p.id, name: p.live ? p.title : `${p.title} (fora do ar)` }))
+      : type === 'store'
+        ? (stores.data?.data ?? []).map((s) => ({ id: s.id, name: s.name ?? 'Loja' }))
+        : (categories.data?.data ?? []).flatMap((c) => [{ id: c.id, name: c.name }, ...c.children.map((child) => ({ id: child.id, name: `${c.name} / ${child.name}` }))]);
+  const loading = (type === 'store' && stores.isPending) || (type === 'promo' && pages.isPending);
   return (
-    <SelectField label={type === 'store' ? 'Loja' : 'Categoria'} value={value} onChange={(e) => onValue(e.target.value)} error={error} data-testid={T('dest-search')}>
-      <option value="">{stores.isPending && type === 'store' ? 'Carregando…' : 'Escolha'}</option>
+    <SelectField label={type === 'promo' ? 'Página de promoção' : type === 'store' ? 'Loja' : 'Categoria'} hint={type === 'promo' && pages.data?.data.length === 0 ? 'Nenhuma página ainda. Crie uma na aba Páginas de promoção.' : undefined} value={value} onChange={(e) => onValue(e.target.value)} error={error} data-testid={T('dest-search')}>
+      <option value="">{loading ? 'Carregando…' : 'Escolha'}</option>
       {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
     </SelectField>
   );
@@ -264,7 +288,8 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
   const existingBanners = useQuery({ queryKey: marketingKeys.banners, queryFn: marketingApi.banners });
   const [discarding, setDiscarding] = useState(false);
   // No teste não há cupom (RN-T06): o destino some, salvo num banner que já o usa.
-  const destTypes = (Object.keys(DEST_LABEL) as DestType[]).filter((t) => t !== 'coupon' || paymentMode.data?.inApp !== false || banner?.destination.type === 'coupon');
+  // Campanha (lista automática por `code`) fica fora do painel durante o teste, com os cupons desligados (DEC-162).
+  const destTypes = (Object.keys(DEST_LABEL) as DestType[]).filter((t) => banner?.destination.type === t || (t !== 'campaign' && (t !== 'coupon' || paymentMode.data?.inApp !== false)));
   const [destId, setDestId] = useState(banner?.destination.id ?? '');
   const [destCode, setDestCode] = useState(banner?.destination.code ?? '');
   const [cityId, setCityId] = useState(banner?.cityId ?? '');
@@ -316,8 +341,8 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
     const next: Record<string, string> = {};
     if (!banner && !image) next.image = 'Escolha uma imagem.';
     if (title.trim().length < 1) next.title = 'Escreva o título do banner.';
-    if ((destType === 'store' || destType === 'category' || destType === 'product') && !destId) next.dest = 'Escolha onde o banner leva.';
-    if (destType === 'coupon' && !destCode) next.dest = 'Escolha onde o banner leva.';
+    if (NEEDS_ID.includes(destType) && !destId) next.dest = 'Escolha onde o banner leva.';
+    if ((destType === 'coupon' || destType === 'campaign') && !destCode) next.dest = 'Escolha onde o banner leva.';
     const s = startsAt ? fromLocalInput(startsAt) : new Date().toISOString();
     const e = fromLocalInput(endsAt);
     if (!s) next.startsAt = 'Confira a data de início.';
@@ -334,8 +359,8 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
       title: title.trim(),
       cityId: cityId || null,
       destinationType: destType,
-      destinationId: destType === 'store' || destType === 'category' || destType === 'product' ? destId : null,
-      destinationCode: destType === 'coupon' ? destCode : null,
+      destinationId: NEEDS_ID.includes(destType) ? destId : null,
+      destinationCode: destType === 'coupon' || destType === 'campaign' ? destCode : null,
       // "Começa em" vazio = agora.
       startsAt: startsAt ? fromLocalInput(startsAt)! : new Date().toISOString(),
       endsAt: fromLocalInput(endsAt)!,

@@ -77,6 +77,8 @@ export const ADMIN_PERMISSIONS = {
   'view-as:open': ALL,
   'analytics:read': [SUPER, OPS, FIN],
   'dashboards:read': ALL,
+  'store-notices:read': [SUPER, OPS],
+  'store-notices:write': [SUPER],
 } as const satisfies Record<string, Profiles>;
 
 export type AdminPermission = keyof typeof ADMIN_PERMISSIONS;
