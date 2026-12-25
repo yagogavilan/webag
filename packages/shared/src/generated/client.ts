@@ -16,9 +16,10 @@
  * Permissões do admin (WB-355): TODA operação `/v1/admin/*` declara `x-admin-permission` (chave da tabela única `permissions.ts`; `admin-self` = qualquer perfil de admin, só nas rotas do próprio TOTP). Rota nova sem a chave falha no CI; o teste de matriz percorre todas as rotas reais com os 4 perfis, um lojista e um cliente.
  * "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
  * Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
+ * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.5.0
+ * OpenAPI spec version: 0.6.0
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -760,8 +761,197 @@ export interface FlagList {
   nextCursor: string | null;
 }
 
+export interface StoreCancelOrderRequest {
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+  /** v1.2: entrega da loja sem ninguém para receber */
+  customerAbsent?: boolean;
+}
+
+export type AppVersionStatusPlatform = typeof AppVersionStatusPlatform[keyof typeof AppVersionStatusPlatform];
+
+
+export const AppVersionStatusPlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export interface AppVersionStatus {
+  platform: AppVersionStatusPlatform;
+  /** @nullable */
+  minVersion: string | null;
+  /** @nullable */
+  latestVersion: string | null;
+  /** @nullable */
+  downloadUrl: string | null;
+  /** Verdadeiro só quando `version` foi enviada e é menor que `minVersion`: mostre a tela "Atualize o app" sem saída */
+  updateRequired: boolean;
+  /** `version` menor que `latestVersion` (aviso dispensável) */
+  updateAvailable: boolean;
+}
+
+export type AppReleasePlatform = typeof AppReleasePlatform[keyof typeof AppReleasePlatform];
+
+
+export const AppReleasePlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export interface AppRelease {
+  platform: AppReleasePlatform;
+  /** @nullable */
+  minVersion: string | null;
+  /** @nullable */
+  latestVersion: string | null;
+  /** @nullable */
+  downloadUrl: string | null;
+  /** @nullable */
+  updatedAt: string | null;
+}
+
+export interface AppReleaseList {
+  data: AppRelease[];
+}
+
+export interface SetAppReleaseRequest {
+  /**
+     * @nullable
+     * @pattern ^\d{1,4}(\.\d{1,4}){0,2}$
+     */
+  minVersion: string | null;
+  /**
+     * @nullable
+     * @pattern ^\d{1,4}(\.\d{1,4}){0,2}$
+     */
+  latestVersion: string | null;
+  /**
+     * Só https
+     * @maxLength 300
+     * @nullable
+     */
+  downloadUrl: string | null;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export type PaymentModeViewProvider = typeof PaymentModeViewProvider[keyof typeof PaymentModeViewProvider];
+
+
+export const PaymentModeViewProvider = {
+  none: 'none',
+  fake: 'fake',
+  mercadopago: 'mercadopago',
+} as const;
+
+export interface PaymentModeView {
+  /** Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado */
+  inApp: boolean;
+  flagEnabled: boolean;
+  provider: PaymentModeViewProvider;
+  providerConfigured: boolean;
+  /** Lojas aprovadas que somem do app se o pagamento for ligado agora */
+  storesWithoutPaymentAccount: number;
+  /** Pedidos diretos ainda abertos (terminam como diretos) */
+  openDirectOrders: number;
+}
+
+export interface SetStoreLocationRequest {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface StoreLocation {
+  storeId: string;
+  lat: number;
+  lng: number;
+}
+
+export type DirectOrderStandingOccurrencesItemReason = typeof DirectOrderStandingOccurrencesItemReason[keyof typeof DirectOrderStandingOccurrencesItemReason];
+
+
+export const DirectOrderStandingOccurrencesItemReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+export type DirectOrderStandingOccurrencesItem = {
+  orderId: string;
+  number: string;
+  reason: DirectOrderStandingOccurrencesItemReason;
+  at: string;
+  /** @nullable */
+  waivedAt: string | null;
+};
+
+export interface DirectOrderStanding {
+  blocked: boolean;
+  /** `nao_comparecimento_bloqueio` (ocorrências em 30 dias) */
+  limit: number;
+  openOrders: number;
+  occurrences: DirectOrderStandingOccurrencesItem[];
+}
+
+export interface UnblockDirectOrdersRequest {
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface CommissionTotals {
+  orders: number;
+  sales: Money;
+  commission: Money;
+}
+
+export type AdminCommissionReportPeriod = {
+  from: string;
+  to: string;
+};
+
+export type AdminCommissionReportDataItem = {
+  storeId: string;
+  storeName: string;
+  simulated: CommissionTotals;
+  real: CommissionTotals;
+};
+
+export type AdminCommissionReportTotals = {
+  simulated: CommissionTotals;
+  real: CommissionTotals;
+};
+
+export interface AdminCommissionReport {
+  period: AdminCommissionReportPeriod;
+  data: AdminCommissionReportDataItem[];
+  totals: AdminCommissionReportTotals;
+}
+
 export interface SetFlagRequest {
   enabled: boolean;
+  /** v1.2: ligar `pagamento_no_app` esconde lojas sem conta de recebimento; sem `confirm: true` responde 409 `CONFIRMATION_REQUIRED` com `storesAffected` */
+  confirm?: boolean;
   /**
      * Motivo (vai à auditoria)
      * @minLength 5
@@ -1194,6 +1384,15 @@ export type AdminOrderRowPaymentMethod = typeof AdminOrderRowPaymentMethod[keyof
 export const AdminOrderRowPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
+} as const;
+
+export type AdminOrderRowSettlement = typeof AdminOrderRowSettlement[keyof typeof AdminOrderRowSettlement];
+
+
+export const AdminOrderRowSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
 } as const;
 
 export type AdminOrderRowStore = {
@@ -1235,6 +1434,7 @@ export interface AdminOrderRow {
   status: OrderStatus;
   mode: AdminOrderRowMode;
   paymentMethod: AdminOrderRowPaymentMethod;
+  settlement?: AdminOrderRowSettlement;
   createdAt: string;
   /** @nullable */
   paidAt: string | null;
@@ -1261,6 +1461,40 @@ export const AdminOrderDetailCancelledBy = {
   system: 'system',
   admin: 'admin',
 } as const;
+
+export type AdminOrderDetailDirectDeliveryBy = typeof AdminOrderDetailDirectDeliveryBy[keyof typeof AdminOrderDetailDirectDeliveryBy];
+
+
+export const AdminOrderDetailDirectDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
+export type AdminOrderDetailDirectNoShowReason = typeof AdminOrderDetailDirectNoShowReason[keyof typeof AdminOrderDetailDirectNoShowReason];
+
+
+export const AdminOrderDetailDirectNoShowReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+export type AdminOrderDetailDirectNoShow = {
+  reason: AdminOrderDetailDirectNoShowReason;
+  at: string;
+  /** @nullable */
+  waivedAt: string | null;
+} | null;
+
+/**
+ * v1.2: só em pedido sem pagamento no app; nulo nos demais
+ */
+export type AdminOrderDetailDirect = {
+  deliveryBy: AdminOrderDetailDirectDeliveryBy;
+  /** Nulo sem `commissions:read` */
+  commissionSimulated: Money | null;
+  commissionReturned: Money | null;
+  noShow: AdminOrderDetailDirectNoShow;
+} | null;
 
 export type AdminOrderDetailCustomer = {
   id: string;
@@ -1482,6 +1716,8 @@ export type AdminOrderDetail = AdminOrderRow & ({
   notReceivedAt: string | null;
   /** @nullable */
   couponCode: string | null;
+  /** v1.2: só em pedido sem pagamento no app; nulo nos demais */
+  direct?: AdminOrderDetailDirect;
   customer: AdminOrderDetailCustomer;
   /**
      * Só em pedido de entrega; endereço só com bairro, cidade e UF
@@ -2346,6 +2582,8 @@ export interface Store {
      * @minimum 1
      */
   version?: number;
+  /** v1.2: falso no modo direto (o cadastro e o painel não pedem conta de recebimento) */
+  paymentAccountRequired?: boolean;
   /** Z.1 / DEC-072f: loja "no ar" = `status` approved + 1 ou mais produtos ativos (não removidos nem pausados) + conta de recebimento ativa. O painel do dia do lojista (vendas, ranking, avaliação) usa este campo em vez de deduzir. Campo novo, opcional para o app antigo */
   live?: boolean;
   status: StoreStatus;
@@ -4642,6 +4880,9 @@ export interface ExposureLimitInput {
   reason: string;
 }
 
+/**
+ * v1.2: `DELIVERY_UNAVAILABLE` = a loja não entrega (só no modo direto, em que a entrega é dela); `ABOVE_TEST_LIMIT` = total acima do teto do modo direto.
+ */
 export type CartCheckoutBlockersItem = typeof CartCheckoutBlockersItem[keyof typeof CartCheckoutBlockersItem];
 
 
@@ -4657,6 +4898,8 @@ export const CartCheckoutBlockersItem = {
   PICKUP_UNAVAILABLE: 'PICKUP_UNAVAILABLE',
   ABOVE_MAX_ORDER: 'ABOVE_MAX_ORDER',
   NEW_STORE_LIMIT: 'NEW_STORE_LIMIT',
+  DELIVERY_UNAVAILABLE: 'DELIVERY_UNAVAILABLE',
+  ABOVE_TEST_LIMIT: 'ABOVE_TEST_LIMIT',
 } as const;
 
 export interface CartCheckout {
@@ -4664,6 +4907,8 @@ export interface CartCheckout {
   blockers: CartCheckoutBlockersItem[];
   /** @nullable */
   opensAt: string | null;
+  /** v1.2: teto por pedido do modo direto (`pedido_sem_pagamento_max_cents`); só com `pagamento_no_app` desligado */
+  testMaxOrder?: Money;
   /** Teto por pedido da loja nova, quando o limite está ativo (WB-225) */
   newStoreMaxOrder?: Money;
 }
@@ -4715,6 +4960,15 @@ export type CartDelivery = {
   estimated: boolean;
 };
 
+export type CartPaymentOptionsItem = typeof CartPaymentOptionsItem[keyof typeof CartPaymentOptionsItem];
+
+
+export const CartPaymentOptionsItem = {
+  pix: 'pix',
+  card: 'card',
+  on_delivery: 'on_delivery',
+} as const;
+
 export interface Cart {
   /** @nullable */
   id: string | null;
@@ -4726,6 +4980,8 @@ export interface Cart {
   delivery: CartDelivery;
   summary: CartSummary;
   checkout: CartCheckout;
+  /** v1.2: formas de concluir o pedido AGORA. `[on_delivery]` = pagar na entrega/retirada direto à loja (nada é cobrado no teste); com pagamento no app, `pix` e/ou `card`. Os dois modos nunca aparecem juntos. */
+  paymentOptions: CartPaymentOptionsItem[];
   /** Avisos desta resposta (não persistem) */
   notices: CartNotice[];
 }
@@ -4807,6 +5063,9 @@ export interface ReasonRequest {
   reason: string;
 }
 
+/**
+ * v1.2: `out_for_delivery` e `delivered` de entrega só com `deliveryBy: store`
+ */
 export type AdvanceOrderRequestStatus = typeof AdvanceOrderRequestStatus[keyof typeof AdvanceOrderRequestStatus];
 
 
@@ -4814,13 +5073,15 @@ export const AdvanceOrderRequestStatus = {
   in_preparation: 'in_preparation',
   ready_for_collection: 'ready_for_collection',
   ready_for_pickup: 'ready_for_pickup',
+  out_for_delivery: 'out_for_delivery',
   delivered: 'delivered',
 } as const;
 
 export interface AdvanceOrderRequest {
+  /** v1.2: `out_for_delivery` e `delivered` de entrega só com `deliveryBy: store` */
   status: AdvanceOrderRequestStatus;
   /**
-     * Obrigatório ao concluir uma retirada: o código que o cliente informa
+     * Obrigatório ao concluir uma retirada ou uma entrega da própria loja (`deliveryBy: store`): o código que o cliente informa
      * @pattern ^\d{4}$
      */
   pickupCode?: string;
@@ -4850,6 +5111,28 @@ export const StoreOrderAction = {
   cancel: 'cancel',
 } as const;
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderSummarySettlement = typeof StoreOrderSummarySettlement[keyof typeof StoreOrderSummarySettlement];
+
+
+export const StoreOrderSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderSummaryDeliveryBy = typeof StoreOrderSummaryDeliveryBy[keyof typeof StoreOrderSummaryDeliveryBy];
+
+
+export const StoreOrderSummaryDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderSummaryMode = typeof StoreOrderSummaryMode[keyof typeof StoreOrderSummaryMode];
 
 
@@ -4859,6 +5142,10 @@ export const StoreOrderSummaryMode = {
 } as const;
 
 export interface StoreOrderSummary {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderSummarySettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderSummaryDeliveryBy;
   id: string;
   number: string;
   status: OrderStatus;
@@ -4895,6 +5182,28 @@ export interface StoreOrderCounts {
   in_progress: number;
   history: number;
 }
+
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderSettlement = typeof StoreOrderSettlement[keyof typeof StoreOrderSettlement];
+
+
+export const StoreOrderSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderDeliveryBy = typeof StoreOrderDeliveryBy[keyof typeof StoreOrderDeliveryBy];
+
+
+export const StoreOrderDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
 
 /**
  * Estado da corrida e o primeiro nome do motoboy (sem telefone). Nulo na retirada ou antes do pronto.
@@ -4959,6 +5268,10 @@ export type StoreOrderValues = {
   total: Money;
   commission: Money;
   netBeforeProviderFee: Money;
+  /** v1.2: comissão calculada e não cobrada (pedido `direct`) */
+  commissionSimulated?: boolean;
+  /** v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja) */
+  storeResult?: Money;
 } | null;
 
 export type StoreOrderCancellationBy = typeof StoreOrderCancellationBy[keyof typeof StoreOrderCancellationBy];
@@ -4997,6 +5310,10 @@ export interface OrderTimelineEntry {
 }
 
 export interface StoreOrder {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderSettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderDeliveryBy;
   /** BUG-015: pedido de cancelamento do cliente (em separação) aguardando a loja, ou a decisão. */
   cancelRequest?: CancelRequest | null;
   /** Estado da corrida e o primeiro nome do motoboy (sem telefone). Nulo na retirada ou antes do pronto. */
@@ -5029,6 +5346,28 @@ export interface StoreOrder {
   allowedActions: StoreOrderAction[];
 }
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderTicketSettlement = typeof StoreOrderTicketSettlement[keyof typeof StoreOrderTicketSettlement];
+
+
+export const StoreOrderTicketSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderTicketDeliveryBy = typeof StoreOrderTicketDeliveryBy[keyof typeof StoreOrderTicketDeliveryBy];
+
+
+export const StoreOrderTicketDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderTicketMode = typeof StoreOrderTicketMode[keyof typeof StoreOrderTicketMode];
 
 
@@ -5046,6 +5385,10 @@ export type StoreOrderTicketItemsItem = {
 };
 
 export interface StoreOrderTicket {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderTicketSettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderTicketDeliveryBy;
   number: string;
   mode: StoreOrderTicketMode;
   createdAt: string;
@@ -5062,12 +5405,16 @@ export const CreateOrderRequestMode = {
   pickup: 'pickup',
 } as const;
 
+/**
+ * v1.2: `on_delivery` só com `pagamento_no_app` desligado, sem `card` nem `payerDocument` (400); `pix`/`card` só com ele ligado. Fora disso: 409 `PAYMENT_UNAVAILABLE`.
+ */
 export type CreateOrderRequestPaymentMethod = typeof CreateOrderRequestPaymentMethod[keyof typeof CreateOrderRequestPaymentMethod];
 
 
 export const CreateOrderRequestPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
 /**
@@ -5101,6 +5448,7 @@ export interface CreateOrderRequest {
      * @minimum 0
      */
   expectedTotalCents: number;
+  /** v1.2: `on_delivery` só com `pagamento_no_app` desligado, sem `card` nem `payerDocument` (400); `pix`/`card` só com ele ligado. Fora disso: 409 `PAYMENT_UNAVAILABLE`. */
   paymentMethod: CreateOrderRequestPaymentMethod;
   /** WB-261 (F6a, decisão do CEO): o FIM da faixa de chegada que o cliente viu (`delivery.eta.toAt` da sacola; ao confirmar o aviso, o `eta.toAt` do 409). Opcional (app antigo não manda e não é conferido); só na entrega. Se o fim calculado agora for mais de 5 min depois dele, 409 `ETA_CHANGED` e nenhum pedido; igual, mais cedo ou dentro dos 5 min (o horário é "agora + minutos" e anda com o relógio; o app arredonda de 5 em 5 min) cria sem aviso. Faixa que tira a loja do alcance continua 422 `OUT_OF_RANGE`/`LOGISTICS_CLOSED`. */
   acceptedEtaToAt?: string;
@@ -5404,8 +5752,12 @@ export type OrderPaymentPropertyMethod = typeof OrderPaymentPropertyMethod[keyof
 export const OrderPaymentPropertyMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
+/**
+ * v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404)
+ */
 export type OrderPaymentPropertyStatus = typeof OrderPaymentPropertyStatus[keyof typeof OrderPaymentPropertyStatus];
 
 
@@ -5417,10 +5769,12 @@ export const OrderPaymentPropertyStatus = {
   expired: 'expired',
   cancelled: 'cancelled',
   refunded: 'refunded',
+  not_applicable: 'not_applicable',
 } as const;
 
 export type OrderPaymentProperty = {
   method: OrderPaymentPropertyMethod;
+  /** v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404) */
   status: OrderPaymentPropertyStatus;
 };
 
@@ -6073,6 +6427,17 @@ export type StoreFinanceSummaryPeriod = {
   to?: string;
 };
 
+/**
+ * v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.
+ */
+export type StoreFinanceSummarySimulated = {
+  orders: number;
+  gross: Money;
+  deliveryFee: Money;
+  commission: Money;
+  result: Money;
+};
+
 export type StoreFinanceSummaryCommission = {
   charged?: Money;
   returned?: Money;
@@ -6095,6 +6460,8 @@ export type StoreFinanceSummaryReceivable = {
 export interface StoreFinanceSummary {
   period: StoreFinanceSummaryPeriod;
   sales: StoreSales;
+  /** v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`. */
+  simulated?: StoreFinanceSummarySimulated;
   commission: StoreFinanceSummaryCommission;
   providerFees: Money;
   refunds: Money;
@@ -6102,6 +6469,9 @@ export interface StoreFinanceSummary {
   receivable: StoreFinanceSummaryReceivable;
 }
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (nada a receber nem a repassar)
+ */
 export type StatementLinePayoutStatus = typeof StatementLinePayoutStatus[keyof typeof StatementLinePayoutStatus];
 
 
@@ -6109,6 +6479,15 @@ export const StatementLinePayoutStatus = {
   pending: 'pending',
   in_grace: 'in_grace',
   released: 'released',
+  direct: 'direct',
+} as const;
+
+export type StatementLineSettlement = typeof StatementLineSettlement[keyof typeof StatementLineSettlement];
+
+
+export const StatementLineSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
 } as const;
 
 export interface StatementLine {
@@ -6121,7 +6500,13 @@ export interface StatementLine {
   providerFee: Money;
   refunds: Money;
   net: Money;
+  /** v1.2: `direct` = pedido sem pagamento no app (nada a receber nem a repassar) */
   payoutStatus: StatementLinePayoutStatus;
+  settlement?: StatementLineSettlement;
+  /** v1.2: comissão simulada, não cobrada */
+  commissionSimulated?: boolean;
+  /** v1.2: só em `direct` é parte do resultado da loja */
+  deliveryFee?: Money;
 }
 
 export interface StatementPage {
@@ -6803,6 +7188,14 @@ export type OperationsReportVariation = {
 };
 
 /**
+ * v1.2: comissão simulada dos pedidos sem pagamento no app (entregues); fora de `orders` e de `ledger`
+ */
+export type OperationsReportRevenueSimulated = {
+  orders: number;
+  commission: Money;
+};
+
+/**
  * Snapshot dos pedidos não cancelados
  */
 export type OperationsReportRevenueOrders = {
@@ -6824,6 +7217,8 @@ export type OperationsReportRevenueLedger = {
 };
 
 export type OperationsReportRevenue = {
+  /** v1.2: comissão simulada dos pedidos sem pagamento no app (entregues); fora de `orders` e de `ledger` */
+  simulated?: OperationsReportRevenueSimulated;
   /** Snapshot dos pedidos não cancelados */
   orders?: OperationsReportRevenueOrders;
   /** Do ledger (vendas menos devoluções) para o mesmo filtro; precisa bater com `orders` */
@@ -6887,6 +7282,8 @@ export interface ReportOrder {
   mode: ReportOrderMode;
   total: Money;
   commission: Money;
+  /** v1.2: comissão simulada (pedido sem pagamento no app) */
+  commissionSimulated?: boolean;
   paidAt: string;
   /** @nullable */
   deliveredAt: string | null;
@@ -8323,6 +8720,22 @@ export interface StoreSettingsViewAs {
   lowStockThreshold: number;
 }
 
+export type StoreOrderViewAsSettlement = typeof StoreOrderViewAsSettlement[keyof typeof StoreOrderViewAsSettlement];
+
+
+export const StoreOrderViewAsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+export type StoreOrderViewAsDeliveryBy = typeof StoreOrderViewAsDeliveryBy[keyof typeof StoreOrderViewAsDeliveryBy];
+
+
+export const StoreOrderViewAsDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderViewAsMode = typeof StoreOrderViewAsMode[keyof typeof StoreOrderViewAsMode];
 
 
@@ -8418,6 +8831,8 @@ export type StoreOrderViewAsLogistics = {
  * Resposta de `getStoreOrder` com `X-View-As` (SEC-207): só primeiro nome e bairro, também em pedido ativo; sem sobrenome, telefone, e-mail, CPF, rua, número, complemento, CEP, coordenadas, observação do cliente, código de entrega, `cancelRequest`, comissão nem líquido. Em `listStoreOrders` a única diferença é `allowedActions` vazio (o resumo já só traz o primeiro nome)
  */
 export interface StoreOrderViewAs {
+  settlement?: StoreOrderViewAsSettlement;
+  deliveryBy?: StoreOrderViewAsDeliveryBy;
   id: string;
   number: string;
   status: OrderStatus;
@@ -11610,6 +12025,7 @@ export type ListAdminOrdersPaymentMethod = typeof ListAdminOrdersPaymentMethod[k
 export const ListAdminOrdersPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
 export type ListPaymentAlertsParams = {
@@ -11954,6 +12370,8 @@ export type SearchStoresParams = {
    */
   minRating?: number;
   acceptsExchange?: SearchStoresAcceptsExchange;
+  /** v1.2: só lojas abertas agora */
+  openNow?: SearchStoresOpenNow;
   sort?: SearchStoresSort;
   /**
    * Cursor opaco devolvido em `nextCursor`
@@ -11979,6 +12397,13 @@ export type SearchStoresAcceptsExchange = typeof SearchStoresAcceptsExchange[key
 
 
 export const SearchStoresAcceptsExchange = {
+  true: 'true',
+} as const;
+
+export type SearchStoresOpenNow = typeof SearchStoresOpenNow[keyof typeof SearchStoresOpenNow];
+
+
+export const SearchStoresOpenNow = {
   true: 'true',
 } as const;
 
@@ -12031,6 +12456,16 @@ export type SearchProductsParams = {
    */
   minRating?: number;
   acceptsExchange?: SearchProductsAcceptsExchange;
+  /** v1.2: só promoção vigente */
+  promoOnly?: SearchProductsPromoOnly;
+  /**
+   * v1.2: desconto mínimo em % sobre o preço vigente (implica `promoOnly`)
+   * @minimum 1
+   * @maximum 90
+   */
+  minDiscountPct?: number;
+  /** v1.2: só lojas abertas agora */
+  openNow?: SearchProductsOpenNow;
   sort?: SearchProductsSort;
   /**
    * Cursor opaco devolvido em `nextCursor`
@@ -12056,6 +12491,20 @@ export type SearchProductsAcceptsExchange = typeof SearchProductsAcceptsExchange
 
 
 export const SearchProductsAcceptsExchange = {
+  true: 'true',
+} as const;
+
+export type SearchProductsPromoOnly = typeof SearchProductsPromoOnly[keyof typeof SearchProductsPromoOnly];
+
+
+export const SearchProductsPromoOnly = {
+  true: 'true',
+} as const;
+
+export type SearchProductsOpenNow = typeof SearchProductsOpenNow[keyof typeof SearchProductsOpenNow];
+
+
+export const SearchProductsOpenNow = {
   true: 'true',
 } as const;
 
@@ -13335,6 +13784,26 @@ export type ListCartCouponOffersParams = {
   mode?: CartModeParameter;
   /** Endereço de entrega (de `/v1/me/addresses`); sem ele vale o padrão da conta. Endereço de outra conta responde 404 */
   addressId?: CartAddressIdParameter;
+};
+
+export type GetAppVersionParams = {
+  platform: GetAppVersionPlatform;
+  /** @maxLength 20 */
+  version?: string;
+};
+
+export type GetAppVersionPlatform = typeof GetAppVersionPlatform[keyof typeof GetAppVersionPlatform];
+
+
+export const GetAppVersionPlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export type GetAdminCommissionReportParams = {
+  from: string;
+  to: string;
+  storeId?: string;
 };
 
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
@@ -16134,10 +16603,15 @@ export type setFeatureFlagResponse404 = {
   status: 404
 }
 
+export type setFeatureFlagResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
 export type setFeatureFlagResponseSuccess = (setFeatureFlagResponse200) & {
   headers: Headers;
 };
-export type setFeatureFlagResponseError = (setFeatureFlagResponse400 | setFeatureFlagResponse401 | setFeatureFlagResponse403 | setFeatureFlagResponse404) & {
+export type setFeatureFlagResponseError = (setFeatureFlagResponse400 | setFeatureFlagResponse401 | setFeatureFlagResponse403 | setFeatureFlagResponse404 | setFeatureFlagResponse409) & {
   headers: Headers;
 };
 
@@ -22143,7 +22617,7 @@ export const getApproveStoreUrl = (storeId: string,) => {
 }
 
 /**
- * Permissão `stores:decide`. De "em análise" para "aprovada". 409 `STORE_ALREADY_DECIDED` ("Já decidida por [nome]") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`).
+ * Permissão `stores:decide`. De "em análise" para "aprovada". 409 `STORE_ALREADY_DECIDED` ("Já decidida por [nome]") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`). v1.2: 409 `STORE_LOCATION_MISSING` sem coordenada (informe em `PUT /v1/admin/stores/{storeId}/location`).
  * @summary Aprovar a loja
  */
 export const approveStore = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<approveStoreResponse> => {
@@ -26888,19 +27362,19 @@ export const getCancelOrderByStoreUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente.
+ * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso. Em `direct` não há estorno.
  * @summary Loja cancela depois do aceite (RN-08)
  */
 export const cancelOrderByStore = async (storeId: string,
     orderId: string,
-    reasonRequest: ReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<cancelOrderByStoreResponse> => {
+    storeCancelOrderRequest: StoreCancelOrderRequest, options?: Parameters<typeof apiFetch>[1]): Promise<cancelOrderByStoreResponse> => {
 
   return apiFetch<cancelOrderByStoreResponse>(getCancelOrderByStoreUrl(storeId,orderId),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(reasonRequest)
+    body: JSON.stringify(storeCancelOrderRequest)
   }
 );}
 
@@ -37768,6 +38242,457 @@ export const getListCartCouponOffersUrl = (params?: ListCartCouponOffersParams,)
 export const listCartCouponOffers = async (params?: ListCartCouponOffersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCartCouponOffersResponse> => {
 
   return apiFetch<listCartCouponOffersResponse>(getListCartCouponOffersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getAppVersionResponse200 = {
+  data: AppVersionStatus
+  status: 200
+}
+
+export type getAppVersionResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getAppVersionResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getAppVersionResponseSuccess = (getAppVersionResponse200) & {
+  headers: Headers;
+};
+export type getAppVersionResponseError = (getAppVersionResponse400 | getAppVersionResponse429) & {
+  headers: Headers;
+};
+
+export type getAppVersionResponse = (getAppVersionResponseSuccess | getAppVersionResponseError)
+
+export const getGetAppVersionUrl = (params: GetAppVersionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/config/app-version?${stringifiedParams}` : `/v1/config/app-version`
+}
+
+/**
+ * O app chama ao abrir. Com `updateRequired` mostra "Atualize o app" com `downloadUrl`. Sem configuração, tudo nulo/falso. Cache de 60 s.
+ * @summary Versão mínima do app (WB-406 C5, público)
+ */
+export const getAppVersion = async (params: GetAppVersionParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAppVersionResponse> => {
+
+  return apiFetch<getAppVersionResponse>(getGetAppVersionUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listAppReleasesResponse200 = {
+  data: AppReleaseList
+  status: 200
+}
+
+export type listAppReleasesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listAppReleasesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listAppReleasesResponseSuccess = (listAppReleasesResponse200) & {
+  headers: Headers;
+};
+export type listAppReleasesResponseError = (listAppReleasesResponse401 | listAppReleasesResponse403) & {
+  headers: Headers;
+};
+
+export type listAppReleasesResponse = (listAppReleasesResponseSuccess | listAppReleasesResponseError)
+
+export const getListAppReleasesUrl = () => {
+
+
+
+
+  return `/v1/admin/app-version`
+}
+
+/**
+ * @summary Versões do app por plataforma (admin)
+ */
+export const listAppReleases = async ( options?: Parameters<typeof apiFetch>[1]): Promise<listAppReleasesResponse> => {
+
+  return apiFetch<listAppReleasesResponse>(getListAppReleasesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setAppReleaseResponse200 = {
+  data: AppRelease
+  status: 200
+}
+
+export type setAppReleaseResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setAppReleaseResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setAppReleaseResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setAppReleaseResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type setAppReleaseResponseSuccess = (setAppReleaseResponse200) & {
+  headers: Headers;
+};
+export type setAppReleaseResponseError = (setAppReleaseResponse400 | setAppReleaseResponse401 | setAppReleaseResponse403 | setAppReleaseResponse404) & {
+  headers: Headers;
+};
+
+export type setAppReleaseResponse = (setAppReleaseResponseSuccess | setAppReleaseResponseError)
+
+export const getSetAppReleaseUrl = (platform: 'android' | 'ios',) => {
+
+
+
+
+  return `/v1/admin/app-version/${platform}`
+}
+
+/**
+ * 400 se `minVersion` for maior que `latestVersion` ou o link não for https.
+ * @summary Define versão mínima, última e link (super admin, auditado)
+ */
+export const setAppRelease = async (platform: 'android' | 'ios',
+    setAppReleaseRequest: SetAppReleaseRequest, options?: Parameters<typeof apiFetch>[1]): Promise<setAppReleaseResponse> => {
+
+  return apiFetch<setAppReleaseResponse>(getSetAppReleaseUrl(platform),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setAppReleaseRequest)
+  }
+);}
+
+
+
+export type getPaymentModeResponse200 = {
+  data: PaymentModeView
+  status: 200
+}
+
+export type getPaymentModeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPaymentModeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getPaymentModeResponseSuccess = (getPaymentModeResponse200) & {
+  headers: Headers;
+};
+export type getPaymentModeResponseError = (getPaymentModeResponse401 | getPaymentModeResponse403) & {
+  headers: Headers;
+};
+
+export type getPaymentModeResponse = (getPaymentModeResponseSuccess | getPaymentModeResponseError)
+
+export const getGetPaymentModeUrl = () => {
+
+
+
+
+  return `/v1/admin/payment-mode`
+}
+
+/**
+ * Para mudar, `PUT /v1/admin/feature-flags/pagamento_no_app` (super admin com 2º fator, `reason` obrigatório; `confirm: true` se há lojas sem conta). Sem provedor configurado: 409 `PAYMENT_PROVIDER_NOT_CONFIGURED`.
+ * @summary Modo de pagamento efetivo e o que muda se ligar (WB-401 C5)
+ */
+export const getPaymentMode = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getPaymentModeResponse> => {
+
+  return apiFetch<getPaymentModeResponse>(getGetPaymentModeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setStoreLocationResponse200 = {
+  data: StoreLocation
+  status: 200
+}
+
+export type setStoreLocationResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setStoreLocationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setStoreLocationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setStoreLocationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type setStoreLocationResponse422 = {
+  data: void
+  status: 422
+}
+
+export type setStoreLocationResponseSuccess = (setStoreLocationResponse200) & {
+  headers: Headers;
+};
+export type setStoreLocationResponseError = (setStoreLocationResponse400 | setStoreLocationResponse401 | setStoreLocationResponse403 | setStoreLocationResponse404 | setStoreLocationResponse422) & {
+  headers: Headers;
+};
+
+export type setStoreLocationResponse = (setStoreLocationResponseSuccess | setStoreLocationResponseError)
+
+export const getSetStoreLocationUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/stores/${storeId}/location`
+}
+
+/**
+ * Sem geocodificador pago: o admin informa latitude e longitude. 422 `POINT_OUT_OF_REGION` fora da região atendida; 422 `STORE_ADDRESS_MISSING` sem endereço salvo.
+ * @summary Coordenada da loja informada pelo admin (WB-421 C2, auditado)
+ */
+export const setStoreLocation = async (storeId: string,
+    setStoreLocationRequest: SetStoreLocationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<setStoreLocationResponse> => {
+
+  return apiFetch<setStoreLocationResponse>(getSetStoreLocationUrl(storeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setStoreLocationRequest)
+  }
+);}
+
+
+
+export type getDirectOrderStandingResponse200 = {
+  data: DirectOrderStanding
+  status: 200
+}
+
+export type getDirectOrderStandingResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getDirectOrderStandingResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getDirectOrderStandingResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getDirectOrderStandingResponseSuccess = (getDirectOrderStandingResponse200) & {
+  headers: Headers;
+};
+export type getDirectOrderStandingResponseError = (getDirectOrderStandingResponse401 | getDirectOrderStandingResponse403 | getDirectOrderStandingResponse404) & {
+  headers: Headers;
+};
+
+export type getDirectOrderStandingResponse = (getDirectOrderStandingResponseSuccess | getDirectOrderStandingResponseError)
+
+export const getGetDirectOrderStandingUrl = (userId: string,) => {
+
+
+
+
+  return `/v1/admin/users/${userId}/direct-orders`
+}
+
+/**
+ * @summary Não comparecimentos e bloqueio do cliente no modo direto (WB-404)
+ */
+export const getDirectOrderStanding = async (userId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getDirectOrderStandingResponse> => {
+
+  return apiFetch<getDirectOrderStandingResponse>(getGetDirectOrderStandingUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type unblockDirectOrdersResponse200 = {
+  data: DirectOrderStanding
+  status: 200
+}
+
+export type unblockDirectOrdersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type unblockDirectOrdersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type unblockDirectOrdersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type unblockDirectOrdersResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type unblockDirectOrdersResponseSuccess = (unblockDirectOrdersResponse200) & {
+  headers: Headers;
+};
+export type unblockDirectOrdersResponseError = (unblockDirectOrdersResponse400 | unblockDirectOrdersResponse401 | unblockDirectOrdersResponse403 | unblockDirectOrdersResponse404) & {
+  headers: Headers;
+};
+
+export type unblockDirectOrdersResponse = (unblockDirectOrdersResponseSuccess | unblockDirectOrdersResponseError)
+
+export const getUnblockDirectOrdersUrl = (userId: string,) => {
+
+
+
+
+  return `/v1/admin/users/${userId}/direct-orders/unblock`
+}
+
+/**
+ * @summary Desfaz os não comparecimentos e libera o cliente (motivo auditado)
+ */
+export const unblockDirectOrders = async (userId: string,
+    unblockDirectOrdersRequest: UnblockDirectOrdersRequest, options?: Parameters<typeof apiFetch>[1]): Promise<unblockDirectOrdersResponse> => {
+
+  return apiFetch<unblockDirectOrdersResponse>(getUnblockDirectOrdersUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unblockDirectOrdersRequest)
+  }
+);}
+
+
+
+export type getAdminCommissionReportResponse200 = {
+  data: AdminCommissionReport
+  status: 200
+}
+
+export type getAdminCommissionReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getAdminCommissionReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminCommissionReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminCommissionReportResponseSuccess = (getAdminCommissionReportResponse200) & {
+  headers: Headers;
+};
+export type getAdminCommissionReportResponseError = (getAdminCommissionReportResponse400 | getAdminCommissionReportResponse401 | getAdminCommissionReportResponse403) & {
+  headers: Headers;
+};
+
+export type getAdminCommissionReportResponse = (getAdminCommissionReportResponseSuccess | getAdminCommissionReportResponseError)
+
+export const getGetAdminCommissionReportUrl = (params: GetAdminCommissionReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/finance/commissions?${stringifiedParams}` : `/v1/admin/finance/commissions`
+}
+
+/**
+ * Só pedidos ENTREGUES, pela data do pedido (Brasília), período de até 366 dias. A simulada desconta as devoluções. Nenhum total soma as duas.
+ * @summary Comissão por loja: simulada e real, separadas (WB-417 C3)
+ */
+export const getAdminCommissionReport = async (params: GetAdminCommissionReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminCommissionReportResponse> => {
+
+  return apiFetch<getAdminCommissionReportResponse>(getGetAdminCommissionReportUrl(params),
   {
     ...options,
     method: 'GET'

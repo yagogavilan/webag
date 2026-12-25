@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Webag API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Contrato da API do Webag (fonte da verdade, ver skill `contrato-api` e ADR-007).
     Recursos de negócio ficam sob `/v1`. Endpoints operacionais (`/health`) ficam fora do versionamento.
@@ -17,6 +17,7 @@ info:
     Permissões do admin (WB-355): TODA operação `/v1/admin/*` declara `x-admin-permission` (chave da tabela única `permissions.ts`; `admin-self` = qualquer perfil de admin, só nas rotas do próprio TOTP). Rota nova sem a chave falha no CI; o teste de matriz percorre todas as rotas reais com os 4 perfis, um lojista e um cliente.
     "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
     Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
+    Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
     Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
 servers:
   - url: http://localhost:3000
@@ -1274,6 +1275,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SetFlagRequest'
       responses:
+        '409':
+          $ref: '#/components/responses/Conflict'
         '200':
           description: Flag atualizada
           content:
@@ -2878,7 +2881,7 @@ paths:
         - { name: q, in: query, schema: { type: string, minLength: 2, maxLength: 100 } }
         - { name: status, in: query, description: 'Lista separada por vírgula, ex.: `received,accepted`', schema: { type: string, maxLength: 200 } }
         - { name: mode, in: query, schema: { type: string, enum: [delivery, pickup] } }
-        - { name: paymentMethod, in: query, schema: { type: string, enum: [pix, card] } }
+        - { name: paymentMethod, in: query, schema: { type: string, enum: [pix, card, on_delivery] } }
         - { name: storeId, in: query, schema: { type: string, format: uuid } }
         - { name: userId, in: query, schema: { type: string, format: uuid } }
         - { name: city, in: query, schema: { type: string, minLength: 2, maxLength: 80 } }
@@ -4339,7 +4342,7 @@ paths:
       operationId: approveStore
       x-admin-permission: 'stores:decide'
       summary: Aprovar a loja
-      description: "Permissão `stores:decide`. De \"em análise\" para \"aprovada\". 409 `STORE_ALREADY_DECIDED` (\"Já decidida por [nome]\") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`)."
+      description: "Permissão `stores:decide`. De \"em análise\" para \"aprovada\". 409 `STORE_ALREADY_DECIDED` (\"Já decidida por [nome]\") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`). v1.2: 409 `STORE_LOCATION_MISSING` sem coordenada (informe em `PUT /v1/admin/stores/{storeId}/location`)."
       parameters:
       - name: storeId
         in: path
@@ -5601,6 +5604,7 @@ paths:
         - { name: freeShipping, in: query, schema: { type: string, enum: ['true'] } }
         - { name: minRating, in: query, schema: { type: number, minimum: 1, maximum: 5 } }
         - { name: acceptsExchange, in: query, schema: { type: string, enum: ['true'] } }
+        - { name: openNow, in: query, description: 'v1.2: só lojas abertas agora', schema: { type: string, enum: ['true'] } }
         - { name: sort, in: query, schema: { type: string, enum: [relevance, distance, rating, fee, eta], default: relevance } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
@@ -5632,6 +5636,9 @@ paths:
         - { name: freeShipping, in: query, schema: { type: string, enum: ['true'] } }
         - { name: minRating, in: query, schema: { type: number, minimum: 1, maximum: 5 } }
         - { name: acceptsExchange, in: query, schema: { type: string, enum: ['true'] } }
+        - { name: promoOnly, in: query, description: 'v1.2: só promoção vigente', schema: { type: string, enum: ['true'] } }
+        - { name: minDiscountPct, in: query, description: 'v1.2: desconto mínimo em % sobre o preço vigente (implica `promoOnly`)', schema: { type: integer, minimum: 1, maximum: 90 } }
+        - { name: openNow, in: query, description: 'v1.2: só lojas abertas agora', schema: { type: string, enum: ['true'] } }
         - { name: sort, in: query, schema: { type: string, enum: [relevance, price_asc, distance, rating, discount], default: relevance } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
@@ -6331,7 +6338,7 @@ paths:
       tags: [orders]
       operationId: cancelOrderByStore
       summary: Loja cancela depois do aceite (RN-08)
-      description: "Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente."
+      description: "Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso. Em `direct` não há estorno."
       parameters:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6339,7 +6346,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ReasonRequest' }
+            schema: { $ref: '#/components/schemas/StoreCancelOrderRequest' }
       responses:
         '200':
           description: OK
@@ -10890,6 +10897,188 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+  # ------------------------------------------------------------------ v1.2 (teste real fechado, ADR-021)
+  /v1/config/app-version:
+    get:
+      tags: [config]
+      operationId: getAppVersion
+      summary: "Versão mínima do app (WB-406 C5, público)"
+      description: "O app chama ao abrir. Com `updateRequired` mostra \"Atualize o app\" com `downloadUrl`. Sem configuração, tudo nulo/falso. Cache de 60 s."
+      security: []
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+        - { name: version, in: query, schema: { type: string, maxLength: 20 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppVersionStatus' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/admin/app-version:
+    get:
+      tags: [config]
+      operationId: listAppReleases
+      x-admin-permission: 'maintenance:read'
+      summary: Versões do app por plataforma (admin)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppReleaseList' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/app-version/{platform}:
+    put:
+      tags: [config]
+      operationId: setAppRelease
+      x-admin-permission: 'maintenance:write'
+      summary: "Define versão mínima, última e link (super admin, auditado)"
+      description: "400 se `minVersion` for maior que `latestVersion` ou o link não for https."
+      parameters:
+        - { name: platform, in: path, required: true, schema: { type: string, enum: [android, ios] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetAppReleaseRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppRelease' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/payment-mode:
+    get:
+      tags: [config]
+      operationId: getPaymentMode
+      x-admin-permission: 'flags:read'
+      summary: "Modo de pagamento efetivo e o que muda se ligar (WB-401 C5)"
+      description: "Para mudar, `PUT /v1/admin/feature-flags/pagamento_no_app` (super admin com 2º fator, `reason` obrigatório; `confirm: true` se há lojas sem conta). Sem provedor configurado: 409 `PAYMENT_PROVIDER_NOT_CONFIGURED`."
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentModeView' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/stores/{storeId}/location:
+    put:
+      tags: [admin-stores]
+      operationId: setStoreLocation
+      x-admin-permission: 'stores:write'
+      summary: "Coordenada da loja informada pelo admin (WB-421 C2, auditado)"
+      description: "Sem geocodificador pago: o admin informa latitude e longitude. 422 `POINT_OUT_OF_REGION` fora da região atendida; 422 `STORE_ADDRESS_MISSING` sem endereço salvo."
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetStoreLocationRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreLocation' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Ponto fora da região ou loja sem endereço
+  /v1/admin/users/{userId}/direct-orders:
+    get:
+      tags: [admin-ops]
+      operationId: getDirectOrderStanding
+      x-admin-permission: 'users:read'
+      summary: "Não comparecimentos e bloqueio do cliente no modo direto (WB-404)"
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DirectOrderStanding' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/users/{userId}/direct-orders/unblock:
+    post:
+      tags: [admin-ops]
+      operationId: unblockDirectOrders
+      x-admin-permission: 'users:block'
+      summary: "Desfaz os não comparecimentos e libera o cliente (motivo auditado)"
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UnblockDirectOrdersRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DirectOrderStanding' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/finance/commissions:
+    get:
+      tags: [finance]
+      operationId: getAdminCommissionReport
+      x-admin-permission: 'reports:finance'
+      summary: "Comissão por loja: simulada e real, separadas (WB-417 C3)"
+      description: "Só pedidos ENTREGUES, pela data do pedido (Brasília), período de até 366 dias. A simulada desconta as devoluções. Nenhum total soma as duas."
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: storeId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCommissionReport' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -11668,12 +11857,130 @@ components:
           type: array
           items: { $ref: '#/components/schemas/FlagView' }
         nextCursor: { type: [string, 'null'] }
+    StoreCancelOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 200 }
+        customerAbsent: { type: boolean, description: 'v1.2: entrega da loja sem ninguém para receber' }
+    AppVersionStatus:
+      type: object
+      required: [platform, minVersion, latestVersion, downloadUrl, updateRequired, updateAvailable]
+      properties:
+        platform: { type: string, enum: [android, ios] }
+        minVersion: { type: [string, 'null'], example: 1.0.0 }
+        latestVersion: { type: [string, 'null'], example: 1.1.0 }
+        downloadUrl: { type: [string, 'null'], format: uri }
+        updateRequired: { type: boolean, description: 'Verdadeiro só quando `version` foi enviada e é menor que `minVersion`: mostre a tela "Atualize o app" sem saída' }
+        updateAvailable: { type: boolean, description: '`version` menor que `latestVersion` (aviso dispensável)' }
+    AppRelease:
+      type: object
+      required: [platform, minVersion, latestVersion, downloadUrl, updatedAt]
+      properties:
+        platform: { type: string, enum: [android, ios] }
+        minVersion: { type: [string, 'null'] }
+        latestVersion: { type: [string, 'null'] }
+        downloadUrl: { type: [string, 'null'] }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    AppReleaseList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AppRelease' } }
+    SetAppReleaseRequest:
+      type: object
+      additionalProperties: false
+      required: [minVersion, latestVersion, downloadUrl, reason]
+      properties:
+        minVersion: { type: [string, 'null'], pattern: '^\d{1,4}(\.\d{1,4}){0,2}$' }
+        latestVersion: { type: [string, 'null'], pattern: '^\d{1,4}(\.\d{1,4}){0,2}$' }
+        downloadUrl: { type: [string, 'null'], format: uri, maxLength: 300, description: 'Só https' }
+        reason: { type: string, minLength: 5, maxLength: 300 }
+    PaymentModeView:
+      type: object
+      required: [inApp, flagEnabled, provider, providerConfigured, storesWithoutPaymentAccount, openDirectOrders]
+      properties:
+        inApp: { type: boolean, description: 'Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado' }
+        flagEnabled: { type: boolean }
+        provider: { type: string, enum: [none, fake, mercadopago] }
+        providerConfigured: { type: boolean }
+        storesWithoutPaymentAccount: { type: integer, description: 'Lojas aprovadas que somem do app se o pagamento for ligado agora' }
+        openDirectOrders: { type: integer, description: 'Pedidos diretos ainda abertos (terminam como diretos)' }
+    SetStoreLocationRequest:
+      type: object
+      additionalProperties: false
+      required: [lat, lng, reason]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        reason: { type: string, minLength: 5, maxLength: 300 }
+    StoreLocation:
+      type: object
+      required: [storeId, lat, lng]
+      properties:
+        storeId: { type: string, format: uuid }
+        lat: { type: number }
+        lng: { type: number }
+    DirectOrderStanding:
+      type: object
+      required: [blocked, limit, openOrders, occurrences]
+      properties:
+        blocked: { type: boolean }
+        limit: { type: integer, description: '`nao_comparecimento_bloqueio` (ocorrências em 30 dias)' }
+        openOrders: { type: integer }
+        occurrences:
+          type: array
+          items:
+            type: object
+            required: [orderId, number, reason, at, waivedAt]
+            properties:
+              orderId: { type: string, format: uuid }
+              number: { type: string }
+              reason: { type: string, enum: [pickup_expired, nobody_home] }
+              at: { type: string, format: date-time }
+              waivedAt: { type: [string, 'null'], format: date-time }
+    UnblockDirectOrdersRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 300 }
+    CommissionTotals:
+      type: object
+      required: [orders, sales, commission]
+      properties:
+        orders: { type: integer }
+        sales: { $ref: '#/components/schemas/Money' }
+        commission: { $ref: '#/components/schemas/Money' }
+    AdminCommissionReport:
+      type: object
+      required: [period, data, totals]
+      properties:
+        period: { type: object, required: [from, to], properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
+        data:
+          type: array
+          items:
+            type: object
+            required: [storeId, storeName, simulated, real]
+            properties:
+              storeId: { type: string, format: uuid }
+              storeName: { type: string }
+              simulated: { $ref: '#/components/schemas/CommissionTotals' }
+              real: { $ref: '#/components/schemas/CommissionTotals' }
+        totals:
+          type: object
+          required: [simulated, real]
+          properties:
+            simulated: { $ref: '#/components/schemas/CommissionTotals' }
+            real: { $ref: '#/components/schemas/CommissionTotals' }
     SetFlagRequest:
       type: object
       additionalProperties: false
       required: [enabled]
       properties:
         enabled: { type: boolean }
+        confirm: { type: boolean, description: 'v1.2: ligar `pagamento_no_app` esconde lojas sem conta de recebimento; sem `confirm: true` responde 409 `CONFIRMATION_REQUIRED` com `storesAffected`' }
         reason: { type: string, minLength: 5, maxLength: 300, description: Motivo (vai à auditoria) }
     MaintenanceStatus:
       type: object
@@ -11936,7 +12243,8 @@ components:
         number: { type: string, example: WB-4F7K2 }
         status: { $ref: '#/components/schemas/OrderStatus' }
         mode: { type: string, enum: [delivery, pickup] }
-        paymentMethod: { type: string, enum: [pix, card] }
+        paymentMethod: { type: string, enum: [pix, card, on_delivery] }
+        settlement: { type: string, enum: [in_app, direct] }
         createdAt: { type: string, format: date-time }
         paidAt: { type: [string, 'null'], format: date-time }
         store:
@@ -11973,6 +12281,17 @@ components:
             disputedAt: { type: [string, 'null'], format: date-time, description: Pagamento contestado pelo provedor (chargeback) }
             notReceivedAt: { type: [string, 'null'], format: date-time, description: 'Primeiro "não recebi" do cliente' }
             couponCode: { type: [string, 'null'] }
+            direct:
+              description: 'v1.2: só em pedido sem pagamento no app; nulo nos demais'
+              oneOf:
+                - type: 'null'
+                - type: object
+                  required: [deliveryBy, commissionSimulated, commissionReturned, noShow]
+                  properties:
+                    deliveryBy: { type: string, enum: [webag, store] }
+                    commissionSimulated: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }], description: 'Nulo sem `commissions:read`' }
+                    commissionReturned: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+                    noShow: { oneOf: [{ type: 'null' }, { type: object, required: [reason, at, waivedAt], properties: { reason: { type: string, enum: [pickup_expired, nobody_home] }, at: { type: string, format: date-time }, waivedAt: { type: [string, 'null'], format: date-time } } }] }
             customer:
               type: object
               required: [id, name, emailMasked, phoneMasked]
@@ -12583,6 +12902,9 @@ components:
           type: integer
           minimum: 1
           description: "v1.1 R1: versão da loja, sobe a cada alteração de dados, horário, pausa ou status. Base do `expectedVersion` das edições do admin (WB-351 C6). Campo novo, opcional para o app antigo"
+        paymentAccountRequired:
+          type: boolean
+          description: 'v1.2: falso no modo direto (o cadastro e o painel não pedem conta de recebimento)'
         live:
           type: boolean
           description: "Z.1 / DEC-072f: loja \"no ar\" = `status` approved + 1 ou mais produtos ativos (não removidos nem pausados) + conta de recebimento ativa. O painel do dia do lojista (vendas, ranking, avaliação) usa este campo em vez de deduzir. Campo novo, opcional para o app antigo"
@@ -14557,12 +14879,13 @@ components:
         canCheckout: { type: boolean }
         blockers:
           type: array
-          items: { type: string, enum: [EMPTY, ITEM_UNAVAILABLE, STORE_UNAVAILABLE, STORE_CLOSED, BELOW_MINIMUM, OUT_OF_RANGE, LOGISTICS_CLOSED, NEEDS_ADDRESS, PICKUP_UNAVAILABLE, ABOVE_MAX_ORDER, NEW_STORE_LIMIT] }
+          items: { type: string, enum: [EMPTY, ITEM_UNAVAILABLE, STORE_UNAVAILABLE, STORE_CLOSED, BELOW_MINIMUM, OUT_OF_RANGE, LOGISTICS_CLOSED, NEEDS_ADDRESS, PICKUP_UNAVAILABLE, ABOVE_MAX_ORDER, NEW_STORE_LIMIT, DELIVERY_UNAVAILABLE, ABOVE_TEST_LIMIT], description: 'v1.2: `DELIVERY_UNAVAILABLE` = a loja não entrega (só no modo direto, em que a entrega é dela); `ABOVE_TEST_LIMIT` = total acima do teto do modo direto.' }
         opensAt: { type: [string, 'null'], format: date-time }
+        testMaxOrder: { $ref: '#/components/schemas/Money', description: 'v1.2: teto por pedido do modo direto (`pedido_sem_pagamento_max_cents`); só com `pagamento_no_app` desligado' }
         newStoreMaxOrder: { $ref: '#/components/schemas/Money', description: 'Teto por pedido da loja nova, quando o limite está ativo (WB-225)' }
     Cart:
       type: object
-      required: [id, revision, store, items, coupon, delivery, summary, checkout, notices]
+      required: [id, revision, store, items, coupon, delivery, summary, checkout, notices, paymentOptions]
       properties:
         id: { type: [string, 'null'], format: uuid }
         revision: { type: integer, description: Sobe a cada mudança; o checkout confere para nunca cobrar valor que o cliente não viu }
@@ -14596,6 +14919,10 @@ components:
             estimated: { type: boolean }
         summary: { $ref: '#/components/schemas/CartSummary' }
         checkout: { $ref: '#/components/schemas/CartCheckout' }
+        paymentOptions:
+          type: array
+          items: { type: string, enum: [pix, card, on_delivery] }
+          description: 'v1.2: formas de concluir o pedido AGORA. `[on_delivery]` = pagar na entrega/retirada direto à loja (nada é cobrado no teste); com pagamento no app, `pix` e/ou `card`. Os dois modos nunca aparecem juntos.'
         notices: { type: array, items: { $ref: '#/components/schemas/CartNotice' }, description: Avisos desta resposta (não persistem) }
     SetCartItemRequest:
       type: object
@@ -14648,8 +14975,8 @@ components:
       additionalProperties: false
       required: [status]
       properties:
-        status: { type: string, enum: [in_preparation, ready_for_collection, ready_for_pickup, delivered] }
-        pickupCode: { type: string, pattern: '^\d{4}$', description: 'Obrigatório ao concluir uma retirada: o código que o cliente informa' }
+        status: { type: string, enum: [in_preparation, ready_for_collection, ready_for_pickup, out_for_delivery, delivered], description: 'v1.2: `out_for_delivery` e `delivered` de entrega só com `deliveryBy: store`' }
+        pickupCode: { type: string, pattern: '^\d{4}$', description: 'Obrigatório ao concluir uma retirada ou uma entrega da própria loja (`deliveryBy: store`): o código que o cliente informa' }
         volumes: { type: integer, minimum: 1, maximum: 99, description: 'Só em ready_for_collection (padrão 1).' }
         note: { type: string, maxLength: 100, description: 'Só em ready_for_collection: observação para o motoboy.' }
     StoreOrderAction:
@@ -14659,6 +14986,8 @@ components:
       type: object
       required: [id, number, status, mode, createdAt, paidAt, acceptDeadlineAt, customerFirstName, itemCount, firstItemName, total, allowedActions]
       properties:
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)' }
+        deliveryBy: { type: string, enum: [webag, store], description: 'v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)' }
         id: { type: string, format: uuid }
         number: { type: string }
         status: { $ref: '#/components/schemas/OrderStatus' }
@@ -14689,6 +15018,8 @@ components:
       type: object
       required: [id, number, status, mode, createdAt, paidAt, acceptedAt, acceptDeadlineAt, customer, items, delivery, pickup, values, couponCode, timeline, cancellation, allowedActions]
       properties:
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)' }
+        deliveryBy: { type: string, enum: [webag, store], description: 'v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)' }
         cancelRequest: { oneOf: [{ $ref: '#/components/schemas/CancelRequest' }, { type: 'null' }], description: 'BUG-015: pedido de cancelamento do cliente (em separação) aguardando a loja, ou a decisão.' }
         logistics:
           description: 'Estado da corrida e o primeiro nome do motoboy (sem telefone). Nulo na retirada ou antes do pronto.'
@@ -14759,6 +15090,8 @@ components:
                 total: { $ref: '#/components/schemas/Money' }
                 commission: { $ref: '#/components/schemas/Money' }
                 netBeforeProviderFee: { $ref: '#/components/schemas/Money' }
+                commissionSimulated: { type: boolean, description: 'v1.2: comissão calculada e não cobrada (pedido `direct`)' }
+                storeResult: { $ref: '#/components/schemas/Money', description: 'v1.2: resultado da loja = total - comissão (em `direct` a taxa de entrega é da loja)' }
         couponCode: { type: [string, 'null'] }
         timeline: { type: array, items: { $ref: '#/components/schemas/OrderTimelineEntry' } }
         cancellation:
@@ -14775,6 +15108,8 @@ components:
       type: object
       required: [number, mode, createdAt, customerFirstName, destination, items]
       properties:
+        settlement: { type: string, enum: [in_app, direct], description: 'v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)' }
+        deliveryBy: { type: string, enum: [webag, store], description: 'v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)' }
         number: { type: string }
         mode: { type: string, enum: [delivery, pickup] }
         createdAt: { type: string, format: date-time }
@@ -14802,7 +15137,10 @@ components:
         addressId: { type: string, format: uuid, description: 'Obrigatório na entrega; deve ser do cliente (404 se de outra conta)' }
         cartRevision: { type: integer, description: '`revision` da sacola que o cliente viu' }
         expectedTotalCents: { type: integer, minimum: 0, description: 'Total (centavos) que o cliente viu (`summary.total` da sacola). OBRIGATÓRIO (SEC-147; 400 sem ele); se diferir do calculado pelo servidor (frete mudou, cupom esgotou): 409 CART_CHANGED com `DELIVERY_FEE_CHANGED` ou `DISCOUNT_CHANGED`' }
-        paymentMethod: { type: string, enum: [pix, card] }
+        paymentMethod:
+          type: string
+          enum: [pix, card, on_delivery]
+          description: 'v1.2: `on_delivery` só com `pagamento_no_app` desligado, sem `card` nem `payerDocument` (400); `pix`/`card` só com ele ligado. Fora disso: 409 `PAYMENT_UNAVAILABLE`.'
         acceptedEtaToAt: { type: string, format: date-time, description: 'WB-261 (F6a, decisão do CEO): o FIM da faixa de chegada que o cliente viu (`delivery.eta.toAt` da sacola; ao confirmar o aviso, o `eta.toAt` do 409). Opcional (app antigo não manda e não é conferido); só na entrega. Se o fim calculado agora for mais de 5 min depois dele, 409 `ETA_CHANGED` e nenhum pedido; igual, mais cedo ou dentro dos 5 min (o horário é "agora + minutos" e anda com o relógio; o app arredonda de 5 em 5 min) cria sem aviso. Faixa que tira a loja do alcance continua 422 `OUT_OF_RANGE`/`LOGISTICS_CLOSED`.' }
         card:
           type: object
@@ -14995,8 +15333,8 @@ components:
           type: object
           required: [method, status]
           properties:
-            method: { type: string, enum: [pix, card] }
-            status: { type: string, enum: [pending, pending_3ds, approved, declined, expired, cancelled, refunded] }
+            method: { type: string, enum: [pix, card, on_delivery] }
+            status: { type: string, enum: [pending, pending_3ds, approved, declined, expired, cancelled, refunded, not_applicable], description: 'v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404)' }
         exchangePolicy:
           type: object
           required: [voluntaryDays, collectionFeeCents, version]
@@ -15362,6 +15700,16 @@ components:
       properties:
         period: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } } }
         sales: { $ref: '#/components/schemas/StoreSales' }
+        simulated:
+          type: object
+          description: 'v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.'
+          required: [orders, gross, deliveryFee, commission, result]
+          properties:
+            orders: { type: integer }
+            gross: { $ref: '#/components/schemas/Money' }
+            deliveryFee: { $ref: '#/components/schemas/Money' }
+            commission: { $ref: '#/components/schemas/Money' }
+            result: { $ref: '#/components/schemas/Money' }
         commission:
           type: object
           properties:
@@ -15397,7 +15745,10 @@ components:
         providerFee: { $ref: '#/components/schemas/Money' }
         refunds: { $ref: '#/components/schemas/Money' }
         net: { $ref: '#/components/schemas/Money' }
-        payoutStatus: { type: string, enum: [pending, in_grace, released] }
+        payoutStatus: { type: string, enum: [pending, in_grace, released, direct], description: 'v1.2: `direct` = pedido sem pagamento no app (nada a receber nem a repassar)' }
+        settlement: { type: string, enum: [in_app, direct] }
+        commissionSimulated: { type: boolean, description: 'v1.2: comissão simulada, não cobrada' }
+        deliveryFee: { $ref: '#/components/schemas/Money', description: 'v1.2: só em `direct` é parte do resultado da loja' }
     StatementPage:
       type: object
       required: [data, nextCursor]
@@ -15878,6 +16229,13 @@ components:
         revenue:
           type: object
           properties:
+            simulated:
+              type: object
+              description: 'v1.2: comissão simulada dos pedidos sem pagamento no app (entregues); fora de `orders` e de `ledger`'
+              required: [orders, commission]
+              properties:
+                orders: { type: integer }
+                commission: { $ref: '#/components/schemas/Money' }
             orders:
               type: object
               description: "Snapshot dos pedidos não cancelados"
@@ -15925,6 +16283,7 @@ components:
         mode: { type: string, enum: [delivery, pickup] }
         total: { $ref: '#/components/schemas/Money' }
         commission: { $ref: '#/components/schemas/Money' }
+        commissionSimulated: { type: boolean, description: 'v1.2: comissão simulada (pedido sem pagamento no app)' }
         paidAt: { type: string, format: date-time }
         deliveredAt: { type: [string, 'null'], format: date-time }
         cancelledBy: { type: [string, 'null'] }
@@ -16670,6 +17029,8 @@ components:
       additionalProperties: false
       required: ["id", "number", "status", "mode", "createdAt", "paidAt", "acceptedAt", "acceptDeadlineAt", "customer", "items", "delivery", "pickup", "values", "couponCode", "timeline", "cancellation", "allowedActions"]
       properties:
+        settlement: {"type": "string", "enum": ["in_app", "direct"]}
+        deliveryBy: {"type": "string", "enum": ["webag", "store"]}
         id: {"type": "string", "format": "uuid"}
         number: {"type": "string"}
         status: {"$ref": "#/components/schemas/OrderStatus"}
