@@ -788,6 +788,7 @@ html.long .s-ok{height:844px}
   <b style="font-size:16px;margin:10px 0 2px">Estados (teste real)</b>
   <button type="button" onclick="setQ({},'inicio')">Normal (limpar estados)</button>
   <button type="button" onclick="setQ({banner:'0'},'inicio')">Início sem banner</button>
+  <button type="button" onclick="setQ({notas:'0'},'inicio')">Sem avaliações ainda (sem o atalho)</button>
   <button type="button" onclick="setQ({falha:'offline'},location.hash.slice(1))">Sem conexão (tela atual)</button>
   <button type="button" onclick="setQ({falha:'erro'},location.hash.slice(1))">Erro (tela atual)</button>
   <button type="button" onclick="setQ({fav:'0'},'favoritas')">Favoritos vazio</button>
@@ -1055,12 +1056,15 @@ function tween(el,to,dur=450,fmt){if(!el)return;const from=parseFloat(el.dataset
 I.sliders='<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></g>';
 I.pause='<path fill="currentColor" d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/>';
 I.play='<path fill="currentColor" d="M8 5l11 7-11 7z"/>';
-function setQ(o,h){const u=new URL(location.href);['banner','falha','fav','visitante','aviso','promo','carregando','estado','folha'].forEach(k=>u.searchParams.delete(k));for(const k in o)u.searchParams.set(k,o[k]);u.hash=h||'';location.href=u.href}
+function setQ(o,h){const u=new URL(location.href);['banner','falha','fav','visitante','aviso','promo','carregando','estado','folha','notas'].forEach(k=>u.searchParams.delete(k));for(const k in o)u.searchParams.set(k,o[k]);u.hash=h||'';location.href=u.href}
 const FALHA=Q.get('falha'),VISIT=Q.has('visitante');
 let FAVS=new Set(Q.get('fav')==='0'?[]:['casa','moda']),SUBS=new Set(Q.get('aviso')==='bloqueado'?['moda']:[]),PERM=Q.get('aviso')==='bloqueado'?'denied':'ask';
 Object.assign(ST.moda,{open:true});Object.assign(ST.casa,{open:true});Object.assign(ST.bella,{open:true});Object.assign(ST.pe,{open:true});
 Object.assign(ST.papel,{sub:'Papelaria',dist:'0,9',rate:'4,3',nrev:31,t:'30–55',fee:0,open:true});
 Object.assign(ST.tec,{sub:'Eletrônicos',dist:'3,0',rate:null,nrev:0,t:'40–65',fee:6,open:false});
+/* Nota só existe com 3 avaliações ou mais. Sem nenhuma loja assim, somem o atalho, a ordenação e o filtro de avaliação. ?notas=0 simula o começo do teste */
+if(Q.get('notas')==='0')Object.values(ST).forEach(s=>{s.rate=null;s.nrev=0});
+const HAS_RATE=Object.values(ST).some(s=>s.rate&&s.nrev>=3);
 const CATOF={p1:'Moda',p1b:'Moda',p1c:'Moda',p2:'Moda',p3:'Moda',p18:'Acessórios',p20:'Acessórios',p4:'Calçados',p9:'Eletrônicos',p6:'Beleza',p14:'Papelaria',p11:'Casa',p21:'Casa'};
 const rt=s=>s.rate?parseFloat(s.rate.replace(',','.')):0;
 const stars=s=>s.rate?`${ic('star',14)}<b>${s.rate}</b>(${s.nrev})`:'<b>Novo</b>';
@@ -1077,7 +1081,7 @@ function favStore(id){if(VISIT){toast('Entre para salvar favoritos. Depois você
 
 /* Receber novidades: opt-in por loja, desligado por padrão, separado do coração */
 function followWarn(){return `<span class="warn">Avisos desligados no celular. Você não vai receber.</span>`}
-function followRow(id){const on=SUBS.has(id),blk=on&&PERM!=='granted',n=ST[id].n;return `<div class="follow" data-follow="${id}" data-testid="store.follow"><div class="tx"><b id="fl-${id}">Receber novidades e promoções desta loja</b><span>${blk?'':on?'Ligado. Você desliga aqui quando quiser.':'No máximo 2 avisos por semana. A loja não vê seu nome nem telefone.'}</span>${blk?followWarn()+`<button class="lnk" onclick="openSettings('${id}')" data-testid="store.follow-open-settings">Abrir ajustes</button>`:''}</div><button class="hit" role="switch" aria-checked="${on}" aria-labelledby="fl-${id}" onclick="toggleFollow('${id}')" data-testid="store.follow-switch"><span class="swi" aria-checked="${on}" style="display:block"></span></button></div>`}
+function followRow(id){const on=SUBS.has(id),blk=on&&PERM!=='granted',n=ST[id].n;return `<div class="follow" data-follow="${id}" data-testid="store.follow"><div class="tx"><b id="fl-${id}">Receber novidades e promoções desta loja</b><span>${blk?'':on?'Ligado. A loja vê seu primeiro nome e seu bairro. Desligue quando quiser.':'A loja verá seu primeiro nome e seu bairro. Nunca telefone, e-mail ou endereço.'}</span>${blk?followWarn()+`<button class="lnk" onclick="openSettings('${id}')" data-testid="store.follow-open-settings">Abrir ajustes</button>`:''}</div><button class="hit" role="switch" aria-checked="${on}" aria-labelledby="fl-${id}" onclick="toggleFollow('${id}')" data-testid="store.follow-switch"><span class="swi" aria-checked="${on}" style="display:block"></span></button></div>`}
 function followLine(id){const on=SUBS.has(id),blk=on&&PERM!=='granted';return `<div class="fsw" data-followline="${id}"><span class="${blk?'warn':''}">${blk?'Avisos desligados no celular':on?'Novidades ligadas':'Novidades desligadas'}</span><button class="hit" role="switch" aria-checked="${on}" aria-label="Receber novidades e promoções de ${ST[id].n}" onclick="toggleFollow('${id}')" data-testid="favorites.follow-${id}"><span class="swi" aria-checked="${on}" style="display:block"></span></button></div>`}
 function paintFollow(id){document.querySelectorAll(`[data-follow="${id}"]`).forEach(e=>e.outerHTML=followRow(id));document.querySelectorAll(`[data-followline="${id}"]`).forEach(e=>e.outerHTML=followLine(id))}
 function toggleFollow(id){const n=ST[id].n;
@@ -1144,7 +1148,7 @@ function openCat(c){F=F0();F.cat=[c];go('resultados')}
 function quickDisc(){F=F0();F.disc=true;F.sort='disc';go('resultados')}
 function quickRate(){F=F0();F.tab='store';F.sort='rate';go('resultados')}
 /* Atalhos (WB-408): linha única de 5, ícone sobre rótulo, sem rolar para o lado */
-function filterChips(){const b=(i,l,a,t)=>`<button onclick="${a}" data-testid="home.shortcut-${t}">${ic(i,20)}<span>${l}</span></button>`;return `<div class="fchips rv" style="--i:3" role="group" aria-label="Atalhos de busca">${b('sliders','Filtros','openFilters()','filters')}${b('ticket','Maiores descontos','quickDisc()','discounts')}${b('star','Melhor avaliação','quickRate()','rating')}${b('down','Menor preço','quickCheap()','price')}${b('heart','Favoritas',"FTAB='store';go('favoritas')",'favorites')}</div>`}
+function filterChips(){const b=(i,l,a,t)=>`<button onclick="${a}" data-testid="home.shortcut-${t}">${ic(i,20)}<span>${l}</span></button>`;return `<div class="fchips rv" style="--i:3;grid-template-columns:repeat(${HAS_RATE?5:4},minmax(0,1fr))" role="group" aria-label="Atalhos de busca">${b('sliders','Filtros','openFilters()','filters')}${b('ticket','Maiores descontos','quickDisc()','discounts')}${HAS_RATE?b('star','Melhor avaliação','quickRate()','rating'):''}${b('down','Menor preço','quickCheap()','price')}${b('heart','Favoritas',"FTAB='store';go('favoritas')",'favorites')}</div>`}
 function quickCheap(){F=F0();F.sort='cheap';go('resultados')}
 function prodRow(id){const p=PR[id],s=ST[p.st];return `<div class="rrow" role="link" tabindex="0" onclick="toProd(this)" data-testid="results.product-${id}" aria-label="${p.n}, ${s.n}, ${money(p.p)}${p.old?', '+pct(p)+'% de desconto':''}"><div class="pl">${art(p.k,p.c,'crop')}</div><div class="tx"><b>${p.n}</b><p class="meta">${s.n} · ${stars(s)}${s.open?'':' · Fechada'}</p><p class="pp">${price(p.p)}${p.old?`<s>R$ ${brl(p.old)}</s><span class="tagoff">-${pct(p)}%</span>`:''}</p></div></div>`}
 function storeRow(id,line){const s=ST[id];return `<div class="sitem"><div class="srow"><a href="#loja" data-testid="results.store-${id}"><span class="mono-s" style="--sc:${s.c}">${s.ini}</span><span><b>${s.n}</b><span class="meta">${stars(s)} · ${s.open?'Aberta':'Fechada'}</span><span class="meta">${s.t} min · ${s.fee?'Entrega R$ '+brl(s.fee):'Entrega grátis'} · ${s.dist} km</span></span></a>${favBtn(id,'soft')}</div>${line?followLine(id):''}</div>`}
@@ -1162,11 +1166,11 @@ function redrawRes(){const b=$('#app .scr:not(.out) #resB');if(b)b.innerHTML=res
 function resultados(){return `<section class="scr s-res" data-r="resultados">${sb(false)}
 <div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><button class="srch" onclick="toast('Abre a busca com o teclado aberto')">${ic('search',20)}<span>${F.cat.length===1?F.cat[0]:'Buscar produto ou loja'}</span></button></div>
 <div class="scroll" id="sc"><div id="resB">${resInner()}</div></div>${tabbar('busca')}</section>`}
-function openSort(){openSheet(`<i class="grab" aria-hidden="true"></i><h2 id="shT">Ordenar</h2>${Object.keys(SORTS).map(k=>`<button class="ftog" role="radio" aria-checked="${F.sort===k}" onclick="F.sort='${k}';closeSheet();redrawRes()">${SORTS[k]}${F.sort===k?ic('check',20,'icb'):''}</button>`).join('')}`,'sort.sheet')}
+function openSort(){openSheet(`<i class="grab" aria-hidden="true"></i><h2 id="shT">Ordenar</h2>${Object.keys(SORTS).filter(k=>HAS_RATE||k!=='rate').map(k=>`<button class="ftog" role="radio" aria-checked="${F.sort===k}" onclick="F.sort='${k}';closeSheet();redrawRes()">${SORTS[k]}${F.sort===k?ic('check',20,'icb'):''}</button>`).join('')}`,'sort.sheet')}
 function fBody(){const ch=(on,act,l)=>`<button aria-pressed="${on}" onclick="${act};fRedraw()">${l}</button>`;return `<h3 id="fPrice">Preço</h3><div class="fopt">${Object.keys(PRICE).map(k=>ch(F.price===k,`F.price=F.price==='${k}'?'':'${k}';F.min='';F.max=''`,PRICE[k][0])).join('')}</div>
  <div class="fopt2"><label>Mínimo (R$)<input inputmode="numeric" value="${F.min}" onchange="F.min=this.value.replace(/\\D/g,'');F.price='';fRedraw()"></label><label>Máximo (R$)<input inputmode="numeric" value="${F.max}" onchange="F.max=this.value.replace(/\\D/g,'');F.price='';fRedraw()"></label></div>
  ${F.min&&F.max&&+F.min>+F.max?'<p role="alert" style="color:#B3261E;font-weight:700">O preço mínimo não pode ser maior que o máximo.</p>':''}
- <h3>Avaliação da loja</h3><div class="fopt">${[3,4].map(v=>ch(F.rate===v,`F.rate=F.rate===${v}?0:${v}`,v+' ou mais')).join('')}</div>
+ ${HAS_RATE?`<h3>Avaliação da loja</h3><div class="fopt">${[3,4].map(v=>ch(F.rate===v,`F.rate=F.rate===${v}?0:${v}`,v+' ou mais')).join('')}</div>`:''}
  <h3>Distância</h3><div class="fopt">${[1,3,5,10].map(v=>ch(F.dist===v,`F.dist=F.dist===${v}?0:${v}`,'Até '+v+' km')).join('')}</div>
  <h3>Categoria</h3><div class="fopt">${CATG.map(c=>ch(F.cat.includes(c[0]),`F.cat=F.cat.includes('${c[0]}')?F.cat.filter(y=>y!=='${c[0]}'):F.cat.concat('${c[0]}')`,c[0])).join('')}</div>
  <button class="ftog" role="switch" aria-checked="${F.disc}" onclick="F.disc=!F.disc;fRedraw()">Só com desconto<span class="swi" aria-checked="${F.disc}" style="background:${F.disc?'var(--noite)':'var(--n5)'}"></span></button>
@@ -1201,18 +1205,15 @@ const where=()=>RECV==='retirada'?'retirada':'entrega';
 function pagamento(){const r=where();return `<section class="scr s-pay" data-r="pagamento">${sb(false)}
 <div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('sacola')">${ic('left',24)}</button></div>
 <div class="scroll" id="sc"><h1 class="pg-h">Revisar pedido</h1>
- <div class="pwarn" data-testid="checkout.offline-warning"><b>O pagamento é direto com a loja</b><p>A Webag não cobra nada agora e não pede dados de cartão.</p></div>
+ <div class="pwarn" data-testid="checkout.offline-warning"><b>Período de teste: nada será cobrado</b><p>A Webag não pede dados de cartão, CPF nem Pix.</p></div>
  ${offlineBar()}
- <div class="blk sel" data-testid="checkout.pay-on-receive"><h2 id="pmT">Pagar na ${r}, direto à loja</h2><div role="radiogroup" aria-labelledby="pmT">${['Pix','Dinheiro'].map(m=>`<button class="pm" role="radio" aria-checked="${PAYM===m}" onclick="setPay('${m}')" data-testid="checkout.method-${m.toLowerCase()}"><i aria-hidden="true"></i>${m}</button>`).join('')}</div><div id="trocoW" ${PAYM==='Dinheiro'?'':'hidden'}><label style="font:700 14px/20px var(--fu)">Troco para quanto? (opcional)<input id="troco" inputmode="decimal" placeholder="Ex.: 200" data-testid="checkout.change-for"></label></div></div>
+ <div class="blk sel" data-testid="checkout.pay-on-receive"><h2>Pagar na ${r}, direto à loja</h2><p>Neste teste você não paga no app.</p></div>
  <div class="blk"><h2>${r==='retirada'?'Retirar em':'Entregar em'}</h2><b>${r==='retirada'?'Av. Dr. Lúcio, 88 · Moda Prima':ADDR}</b><button class="lnk" onclick="back('sacola')">Trocar</button></div>
  <div class="blk"><h2>A loja fala com você neste WhatsApp</h2><b>(11) 90000-0000</b><button class="lnk" onclick="toast('Abre a edição do telefone')">Trocar</button></div>
- <div class="sum" style="padding-bottom:190px"><div class="r"><span>Itens (${count()})</span><span>${money(subt())}</span></div><div class="r"><span>Entrega</span><span>${r==='entrega'?money(FEE):'Grátis'}</span></div><div class="tot"><b>A pagar</b>${price(total(),'xl2')}</div></div>
+ <div class="sum" style="padding-bottom:190px"><div class="r"><span>Itens (${count()})</span><span>${money(subt())}</span></div><div class="r"><span>Entrega</span><span>${r==='entrega'?money(FEE):'Grátis'}</span></div><div class="tot"><b>Total</b>${price(total(),'xl2')}</div></div>
 </div>
-<div class="payfoot"><div id="payErr"></div><p>Você não paga agora. Pague ${money(total())} à loja quando ${r==='retirada'?'retirar':'receber'}.</p><button class="btn full ctr" id="payBtn" onclick="sendOrder(this)" data-testid="checkout.confirm">Fazer pedido</button></div></section>`}
-let PAYM='Pix';
-function setPay(m){PAYM=m;document.querySelectorAll('.pm').forEach(b=>b.setAttribute('aria-checked',b.textContent===m));const t=$('#trocoW');if(t)t.hidden=m!=='Dinheiro';$('#payErr').innerHTML='';hap(8)}
+<div class="payfoot"><div id="payErr"></div><p>Período de teste: nada será cobrado.</p><button class="btn full ctr" id="payBtn" onclick="sendOrder(this)" data-testid="checkout.confirm">Fazer pedido</button></div></section>`}
 function sendOrder(b){if(b.getAttribute('aria-busy'))return;
- const tr=$('#troco');if(PAYM==='Dinheiro'&&tr&&tr.value&&parseFloat(tr.value.replace(',','.'))<total()){$('#payErr').innerHTML=`<p class="err" role="alert">O valor precisa ser pelo menos ${money(total())}.</p>`;tr.focus();return}
  if(FALHA==='limite'){$('#payErr').innerHTML='<p class="err" role="alert">Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo. <button class="lnk" onclick="go(\'acompanha\')">Ver pedido</button></p>';return}
  if(FALHA==='offline'){$('#payErr').innerHTML='<p class="err" role="alert">Conecte-se para fazer o pedido. Sua sacola está salva.</p>';return}
  b.setAttribute('aria-busy','true');b.textContent='Enviando pedido…';
@@ -1418,7 +1419,7 @@ function confirmado(){return `<section class="scr s-ok" data-r="confirmado">${sb
 </div>
 <div class="ok-panel">
  <div class="op-card">
-  <div class="op-row"><span class="op-th" aria-hidden="true"><i>${art('tee','#26231F','crop')}</i><i>${art('purse','#A8693A','crop')}</i></span><span class="t"><b>Moda Prima · pedido #4821</b><span>A pagar: ${money(total())} em ${PAYM==='Pix'?'Pix':'dinheiro'}, na ${where()}</span></span></div>
+  <div class="op-row"><span class="op-th" aria-hidden="true"><i>${art('tee','#26231F','crop')}</i><i>${art('purse','#A8693A','crop')}</i></span><span class="t"><b>Moda Prima · pedido #4821</b><span>${money(total())} · teste, nada será cobrado</span></span></div>
   <div class="op-row op-push" onclick="pushT()"><span class="op-ic">${ic('bell',24,'ic2')}</span><span class="t"><b id="pushB">Avisar a cada etapa</b><span id="pushS">Só sobre este pedido. Sem propaganda.</span></span><button class="swi" id="swi" role="switch" aria-checked="false" aria-labelledby="pushB" onclick="event.stopPropagation();pushT()"></button></div>
  </div>
  <button class="btn white" onclick="go('acompanha')">Acompanhar pedido</button>
@@ -1486,7 +1487,7 @@ function acompanha(){const s=STAGES[STAGE],H=trkHead(),canc=EST==='cancelado';re
  ${canc?'':`<h2 class="tl-h">Etapas</h2>
  <ol class="tl" id="tl">${tlHtml()}</ol>`}
  <div class="cardc"><span class="mono-s">MP</span><div class="t"><b>Moda Prima</b><span>Dúvida sobre os itens? Fale com a loja.</span></div><button class="btn wa" onclick="toast('Abre o WhatsApp da loja com o número do pedido')">${ic('wa',20)}WhatsApp</button></div>
- <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>Rua das Palmeiras, 120</b><span>2 itens · R$ 154,80 a pagar na entrega</span></div>${ic('right',20)}</div>
+ <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>Rua das Palmeiras, 120</b><span>2 itens · R$ 154,80 · teste, nada será cobrado</span></div>${ic('right',20)}</div>
  ${EST==='normal'?'<button class="sim" onclick="nextStage()">Simular próxima etapa (só no protótipo)</button>':'<div style="height:44px"></div>'}
 </div>
 </section>`}

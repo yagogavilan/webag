@@ -59,31 +59,9 @@ Início em moldura, carrossel arrastável com os banners no ar.
 
 A11y: foco no primeiro erro; janela prende o foco e devolve ao fechar.
 
-## L1. Lojista: Novidades (WB-414)
-
-**Perfis:** dono e funcionário com permissão. Loja suspensa não publica. Menu "Minha loja > Novidades" (no celular, "Mais").
-**Layout:** "38 clientes pediram para saber. Você pode enviar mais 2 nos próximos 7 dias." · Título (até 60) · Texto (até 300) · Imagem opcional · prévia do push e da página da loja · "Enviar novidade" · "Enviadas" (data, título, enviados, "Apagar da loja").
-
-- Menos de 5 seguidores: "Menos de 5 clientes" (RN-T16). Nunca nomes nem quem abriu.
-- 1ª publicação: caixa "O que eu anuncio é oferta e vou cumprir." (WB-414 C6).
-- Confirmação: "Enviar para 38 clientes?" / "Depois de enviado, o aviso não volta." [Enviar] [Voltar].
-- Fora de 9h-20h: botão "Agendar para as 9h".
-
-| Estado | Texto |
-|---|---|
-| Ninguém ativou | "Ninguém ativou ainda; o aviso fica na sua página." Botão "Publicar na loja" |
-| Limite | "Você já enviou 2 em 7 dias. O próximo libera em 28/12." (rascunho guardado) |
-| Vazio | "Você ainda não enviou novidades." |
-| Carregando | Skeleton do resumo e 2 linhas |
-| Erro | "A novidade não foi enviada. Seu texto continua aqui." + "Tentar de novo" |
-| Sem conexão | "Conecte-se para enviar. O rascunho fica neste aparelho." |
-| Sem permissão | "Você não tem permissão para enviar novidades." |
-| Validação | "Escreva o título." / "Escreva a novidade." / "Tire o link ou o telefone do texto." / "A imagem tem 7,2 MB. O máximo é 5 MB." |
-
+## Lojista (novidades e pedido), notificações e desbloqueio
+Ver `v1-2-notificacoes-lojas-comissao.md` (DEC-149 a 154).
 Moderação (WB-416): denúncias entram na fila "Moderação"; remover pede motivo e avisa a loja.
-
-## L2. Lojista: pedido sem pagamento (WB-402; não está no protótipo)
-No cartão do pedido, detalhe e comanda, em destaque: "Cobrar R$ 154,80 na entrega · Dinheiro, troco para R$ 200,00"; no lugar de "Você recebe", "Período de teste: sem comissão". Ao concluir a retirada: "Recebi em Pix" · "Recebi em dinheiro" · "Não recebi" (obrigatório escolher). Entrega concluída sem resposta: selo "Pagamento não informado" + lembrete. Falta protótipo antes da leva A, junto do desbloqueio de cliente no admin (WB-404 C5).
 
 ## Contrato (backend e tech-lead)
 Destino `promo` e `campaign` no banner; entidade página de promoção; seguir loja; novidade (criar, listar, remover, denunciar). Imagens: recorte no cliente, sem EXIF.

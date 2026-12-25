@@ -50,6 +50,7 @@ Sobre `BannerCarousel.tsx`: somar peek, pontos tocáveis, pausa e autoplay.
 
 ### 1.3 Atalhos (WB-408)
 5 células iguais, ícone sobre rótulo (até 2 linhas), 64 de altura. Sem rolagem lateral.
+**"Melhor avaliação" só aparece quando ao menos 1 loja tem 3 avaliações ou mais** (decisão do CEO). Antes disso são 4 células, e a ordenação e o filtro de avaliação também somem.
 | Atalho | Abre |
 |---|---|
 | Filtros | Folha da §2 |
@@ -113,8 +114,8 @@ Alterna na hora, háptico leve. "Loja salva nos favoritos" · "Removida dos favo
 ### 4.2 Receber novidades (opt-in)
 Linha com chave, **desligada por padrão**.
 - "Receber novidades e promoções desta loja"
-- Desligado: "No máximo 2 avisos por semana. A loja não vê seu nome nem telefone."
-- Ligado: "Ligado. Você desliga aqui quando quiser."
+- Desligado: "A loja verá seu primeiro nome e seu bairro. Nunca telefone, e-mail ou endereço." (RN-T14)
+- Ligado: "Ligado. A loja vê seu primeiro nome e seu bairro. Desligue quando quiser."
 
 | Situação ao ligar | Comportamento |
 |---|---|
@@ -125,11 +126,11 @@ Linha com chave, **desligada por padrão**.
 | Erro | Chave volta; "Não conseguimos ligar. Tente de novo." |
 | Sem conexão | Chave não muda; "Conecte-se para ligar as novidades." |
 
-Desligar: imediato, "Você não recebe mais avisos da Moda Prima" + "Desfazer". Também por Favoritas, Conta > Notificações (vazio: "Você não recebe novidades de nenhuma loja.") e pelo toque no push. Consentimento por loja, data e versão do texto, separado do marketing da Webag; a loja só vê a contagem.
+Desligar: imediato, "Você não recebe mais avisos da Moda Prima" + "Desfazer". Também por Favoritas, Conta > Notificações (vazio: "Você não recebe novidades de nenhuma loja.") e pelo toque no push. Consentimento por loja, data e versão do texto, separado do marketing da Webag; a loja vê o total e, por pessoa, primeiro nome e bairro (WB-418).
 
 ### 4.3 Card "Novidade" e push
-Para todos (com ou sem opt-in), por 30 dias: "Novidade · hoje", título, texto, imagem opcional, "Denunciar". Sem novidade: bloco some. Removida: quem toca no push vê "Aviso removido".
-Push: título com nome da loja, corpo cortado em 90, sem dado pessoal, 9h-20h, até 1 de loja por dia e 5 por semana por cliente (RN-T15).
+Para todos (com ou sem opt-in), por 7 dias: "Novidade · hoje", texto (até 120), imagem opcional, "Denunciar". Sem novidade: bloco some. Removida: quem toca no push vê "Aviso removido".
+Push: título com nome da loja, corpo cortado em 90, sem dado pessoal, 9h-20h, até 3 por dia e 10 por semana por cliente, somando as lojas (RN-T19).
 
 **testID:** `store.favorite`, `store.follow-switch`, `store.follow-open-settings`, `push-permission.accept|later`, `store.news`, `store.news-report`.
 
@@ -155,17 +156,16 @@ Ligado: fluxo atual. **Os dois modos nunca aparecem juntos.**
 **Passos:** Sacola → Revisar pedido → Pedido enviado.
 
 ### 6.1 Sacola
-Sem cupom e sem taxa de serviço. "Você não paga nada agora. O pagamento é direto com a loja." Botão "Revisar pedido".
+Sem cupom e sem taxa de serviço. "Período de teste: nada será cobrado." Botão "Revisar pedido".
 
 ### 6.2 Revisar pedido (nova)
 | Bloco | Conteúdo |
 |---|---|
-| Aviso no topo, sem fechar | "O pagamento é direto com a loja" / "A Webag não cobra nada agora e não pede dados de cartão." |
-| Como pagar | "Pagar na entrega, direto à loja" (ou "na retirada") · opção Pix ou Dinheiro |
-| Troco (só Dinheiro) | "Troco para quanto? (opcional)" |
+| Aviso no topo, sem fechar | "Período de teste: nada será cobrado" / "A Webag não pede dados de cartão, CPF nem Pix." |
+| Como pagar | "Pagar na entrega, direto à loja" (ou "na retirada"). Informativo, sem escolha de Pix/Dinheiro e sem troco (DEC-151) |
 | Onde · Contato | Endereço com "Trocar" · "A loja fala com você neste WhatsApp" |
-| Resumo | Itens, entrega, total "A pagar" |
-| Rodapé fixo | "Você não paga agora. Pague R$ 154,80 à loja quando receber." + "Fazer pedido" |
+| Resumo | Itens, entrega, "Total" |
+| Rodapé fixo | "Período de teste: nada será cobrado." + "Fazer pedido" |
 
 E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de cartão, CPF ou chave Pix.
 
@@ -178,15 +178,14 @@ E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de 
 
 | Caso (`code` a definir no contrato) | Mensagem | Ação |
 |---|---|---|
-| Troco menor que o total | "O valor precisa ser pelo menos R$ X." | foco no campo |
 | Pedido em andamento | "Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo." | Ver pedido |
 | Acima do teto | "No período de teste o pedido vai até R$ X." | Ver sacola |
 | Conta bloqueada | "Fale com o suporte para voltar a pedir." | Falar com o suporte |
 | Loja fechada, estoque, preço, alcance | Textos atuais (WB-023) | Atuais |
 
 ### 6.3 Depois de confirmar
-- "Pedido enviado." / "A loja ainda vai aceitar." · previsão · "A pagar: R$ 154,80 em Pix, na entrega". "Acompanhar pedido".
-- Detalhe e Pedidos: "A pagar: R$ X em [forma]".
+- "Pedido enviado." / "A loja ainda vai aceitar." · previsão · "R$ 154,80 · teste, nada será cobrado". "Acompanhar pedido".
+- Detalhe e Pedidos: "R$ X · teste, nada será cobrado". A comissão nunca aparece no app.
 - Atraso e cancelamento: sem texto de devolução ("Nada foi cobrado.") e sem compensação em cupom.
 - Recusa ou sem resposta da loja: "A loja não aceitou o pedido. Nada foi cobrado." + "Ver outras lojas".
 - Troca de pedido já pago à loja: "A loja devolve o valor direto a você"; troca por tamanho só "Levar à loja" (WB-403).
@@ -205,8 +204,8 @@ E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de 
 
 ## 8. Divergências e perguntas ao PO
 
-1. Banner: entra troca automática (PRD §4). Atualizar o PRD.
+1. Banner: troca automática aprovada (DEC-151). Teste nas duas plataformas, Android e iPhone (DEC-155).
 2. Categorias: 5 colunas quando há mais de 8 (WB-407 fala em 4).
 3. Rótulo "novidades e promoções desta loja" (pedido do fundador) vs. "novidades" (WB-413 C1).
 4. Entrega: a UI diz só "Entrega", assumindo a recomendação P2 (loja entrega e recebe). Se o motoboy da Webag entregar, o "direto à loja" quebra: precisa de decisão do fundador antes da leva A. Os textos de motoboy no acompanhamento também mudam.
-5. Melhor avaliação sem nenhuma avaliação no começo do teste: esconder o atalho até N lojas avaliadas?
+5. Resolvido (CEO): o atalho "Melhor avaliação" só aparece com 1 loja com 3 avaliações ou mais (§1.3).
