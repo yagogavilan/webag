@@ -58,3 +58,28 @@ describe('APP_DOWNLOAD_HOSTS chega à API em produção (SEC-236, DEC-161)', () 
     expect(infra(file)).toContain(`\nAPP_DOWNLOAD_HOSTS=${STORES}\n`);
   });
 });
+
+describe('composição de produção (BUG-051, 052, 053; DEC-168). A prova de verdade é `infra/scripts/smoke-prod-compose.sh`', () => {
+  const sites = infra('nginx/templates/default.conf.template');
+
+  it('BUG-051: o host público de arquivos recusa PUT e DELETE, e a API grava pela rede interna', () => {
+    expect(sites).toContain('limit_except GET HEAD POST OPTIONS {');
+    expect(infra('docker-compose.prod.yml')).toContain('S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-}');
+    expect(infra('env.prod.example')).toContain('\nS3_INTERNAL_ENDPOINT=http://storage:9000\n');
+  });
+
+  it('BUG-052: o init-tls termina subindo todos os serviços, também no modo autoassinado', () => {
+    const script = infra('scripts/init-tls.sh');
+    expect(script).toMatch(/up_all\(\) \{[\s\S]*?\$P up -d\n/);
+    expect(script.match(/^\s*up_all$/gm)).toHaveLength(3); // certificado já existente, autoassinado e real
+  });
+
+  it('BUG-053: api e web são resolvidos a cada requisição, nunca fixados na carga da configuração', () => {
+    expect(infra('nginx/templates/00-global.conf.template')).toMatch(/^resolver 127\.0\.0\.11 /m);
+    expect(sites).not.toMatch(/proxy_pass http:\/\//);
+  });
+
+  it('o IP fixo do nginx fica fora da faixa dos IPs automáticos', () => {
+    expect(infra('docker-compose.prod.yml')).toContain('ip_range: 172.30.0.128/25');
+  });
+});

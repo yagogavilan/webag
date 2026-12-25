@@ -5,14 +5,15 @@ set -eu
 INFRA=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
 NAME=webag-nginx-check-$$
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -r "$TMP"' EXIT
+# Rede própria: nela o DNS do Docker (127.0.0.11, usado pelo resolver do nginx) responde; api e web não existem, e o 502 já basta para os cabeçalhos.
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; docker network rm "$NAME" >/dev/null 2>&1 || true; rm -r "$TMP"' EXIT
+docker network create "$NAME" >/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=webag -keyout "$TMP/privkey.pem" -out "$TMP/fullchain.pem" >/dev/null 2>&1
 chmod 644 "$TMP"/*.pem
 
-docker run -d --name "$NAME" -p 127.0.0.1::443 \
+docker run -d --name "$NAME" --network "$NAME" -p 127.0.0.1::443 \
   -e API_HOST=api.test -e ADMIN_HOST=admin.test -e LOJISTA_HOST=lojista.test -e FILES_HOST=files.test -e PUBLIC_HOST=www.test \
   -e NGINX_ENVSUBST_FILTER='^(API|ADMIN|LOJISTA|FILES|PUBLIC)_HOST$' \
-  --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
   -v "$INFRA/nginx/templates:/etc/nginx/templates:ro" -v "$INFRA/nginx/snippets:/etc/nginx/snippets:ro" \
   -v "$TMP:/etc/letsencrypt/live/webag:ro" nginx:stable-alpine >/dev/null
 

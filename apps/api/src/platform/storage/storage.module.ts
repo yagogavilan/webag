@@ -16,6 +16,7 @@ import { S3ObjectStorage } from './s3.storage.js';
         const endpoint = config.get('S3_ENDPOINT', { infer: true });
         return new S3ObjectStorage({
           endpoint,
+          internalEndpoint: config.get('S3_INTERNAL_ENDPOINT', { infer: true }),
           region: config.get('S3_REGION', { infer: true }),
           accessKey: config.get('S3_ACCESS_KEY', { infer: true }),
           secretKey: config.get('S3_SECRET_KEY', { infer: true }),

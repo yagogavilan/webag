@@ -4,7 +4,10 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Bucket, ObjectStorage, PresignedPost } from './object-storage.js';
 
 export interface S3Options {
+  /** Endereço público: é nele que os links assinados (POST e GET) são gerados. */
   endpoint: string;
+  /** BUG-051 (DEC-168): endereço da rede interna para gravar, ler e apagar. Sem ele (R2/S3), vale o `endpoint`. */
+  internalEndpoint?: string | undefined;
   region: string;
   accessKey: string;
   secretKey: string;
@@ -16,15 +19,21 @@ export interface S3Options {
 
 /** Driver S3 (RustFS no dev, R2/S3 em produção): trocar de provedor é só `.env` (ADR-005). */
 export class S3ObjectStorage implements ObjectStorage {
+  /** Operações do servidor (gravar, ler, apagar). */
   private readonly client: S3Client;
+  /** Só assina links que o navegador ou o app usam (nenhuma chamada de rede): a assinatura inclui o host público. */
+  private readonly signer: S3Client;
 
   constructor(private readonly options: S3Options) {
-    this.client = new S3Client({
-      endpoint: options.endpoint,
-      region: options.region,
-      forcePathStyle: options.forcePathStyle,
-      credentials: { accessKeyId: options.accessKey, secretAccessKey: options.secretKey },
-    });
+    const clientFor = (endpoint: string): S3Client =>
+      new S3Client({
+        endpoint,
+        region: options.region,
+        forcePathStyle: options.forcePathStyle,
+        credentials: { accessKeyId: options.accessKey, secretAccessKey: options.secretKey },
+      });
+    this.signer = clientFor(options.endpoint);
+    this.client = options.internalEndpoint ? clientFor(options.internalEndpoint) : this.signer;
   }
 
   private bucketName(bucket: Bucket): string {
@@ -32,7 +41,7 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async presignedPost(bucket: Bucket, key: string, options: { contentType: string; maxBytes: number; expiresSeconds: number }): Promise<PresignedPost> {
-    const { url, fields } = await createPresignedPost(this.client, {
+    const { url, fields } = await createPresignedPost(this.signer, {
       Bucket: this.bucketName(bucket),
       Key: key,
       Conditions: [
@@ -76,7 +85,7 @@ export class S3ObjectStorage implements ObjectStorage {
 
   presignedGetUrl(bucket: Bucket, key: string, options: { expiresSeconds: number; contentType: string; downloadName?: string }): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.signer,
       new GetObjectCommand({
         Bucket: this.bucketName(bucket),
         Key: key,

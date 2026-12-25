@@ -177,6 +177,11 @@ export const envSchema = z
     // --- Armazenamento S3 (ADR-005): RustFS no dev, R2/S3 em produção. `memory` só para testes. ---
     STORAGE_DRIVER: z.enum(['s3', 'memory']).default('s3'),
     S3_ENDPOINT: z.string().default('http://localhost:9000'),
+    /**
+     * BUG-051 (DEC-168): endereço pelo qual a API grava, lê e apaga (rede interna do compose, ex.: http://storage:9000). O público
+     * (`S3_ENDPOINT`) recusa PUT e DELETE e só serve aos links assinados. VAZIO = usa `S3_ENDPOINT` (R2/S3).
+     */
+    S3_INTERNAL_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
     S3_REGION: z.string().default('us-east-1'),
     S3_ACCESS_KEY: z.string().default('webag-dev'),
     S3_SECRET_KEY: z.string().default('webag-dev-secret-only'),

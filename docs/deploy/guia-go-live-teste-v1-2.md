@@ -206,6 +206,8 @@ Primeiro o ensaio do certificado:
 sh infra/scripts/init-tls.sh --staging
 ```
 
+O script termina com o sistema **inteiro** no ar (inclusive o armazenamento das fotos e o `certbot`, que renova o certificado) e mostra a lista de serviços.
+
 Se terminar com "Pronto", o certificado verdadeiro:
 
 ```bash
@@ -218,11 +220,13 @@ Crie o administrador e os dados base:
 sh infra/scripts/prod.sh run --rm seed
 ```
 
-Depois apague as linhas `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` (`nano .env`). Confira os serviços (todos "healthy"; `migrate` como "Exited (0)" é normal):
+Depois apague as linhas `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` (`nano .env`). Confira os serviços:
 
 ```bash
 sh infra/scripts/prod.sh ps
 ```
+
+Tem de aparecer no ar: `postgres`, `redis`, `api`, `web`, `nginx`, `storage`, `certbot` e `backup` (`api`, `web`, `nginx`, `postgres` e `redis` como "healthy"). `migrate` e `storage-init` rodam e saem (só aparecem com `ps -a`, como "Exited (0)"). Se faltar algum: `sh infra/scripts/prod.sh up -d`.
 
 No navegador: `https://api.SEU-DOMINIO/health` responde "ok"; `https://SEU-DOMINIO/privacidade` abre; `https://admin.SEU-DOMINIO/admin/entrar` pede login.
 
@@ -296,6 +300,7 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | `PUBLIC_HOST` | `SEU-DOMINIO` | Sem `https://` |
 | `S3_ENDPOINT` | `https://arquivos.SEU-DOMINIO` | |
 | `S3_PUBLIC_URL` | `https://arquivos.SEU-DOMINIO/webag-public` | |
+| `S3_INTERNAL_ENDPOINT` | `http://storage:9000` (como vem) | A API grava e apaga por aqui, dentro do servidor. Se apagar a linha, nenhuma foto é processada |
 | `LETSENCRYPT_EMAIL` | Seu e-mail | |
 | `APP_ENV` | `production` | Já vem. Não use `staging` |
 | **`PAYMENT_PROVIDER`** | **`none`** | Vem como `mercadopago`: **troque** |
@@ -543,7 +548,8 @@ Peça antes a cada loja: CPF (foto do documento, frente e verso, e comprovante d
 ### 7.1 Checklist
 
 - [ ] G4 aprovado e autorização registrada (seção 0)
-- [ ] `https://api.SEU-DOMINIO/health` ok; todos os serviços "healthy"
+- [ ] `https://api.SEU-DOMINIO/health` ok; serviços no ar como na seção 2.5
+- [ ] **Enviar uma foto:** numa loja de teste, um produto com foto; no admin, um banner. As duas imagens aparecem (prova o armazenamento)
 - [ ] `.env` guardado fora do servidor
 - [ ] Backup na nuvem **e** `test-restore` OK (anote a data)
 - [ ] E-mail com código chega (Gmail e outro provedor, olhar o spam)
@@ -612,6 +618,12 @@ sh infra/scripts/prod.sh build
 ```bash
 sh infra/scripts/prod.sh up -d
 ```
+
+```bash
+sh infra/scripts/prod.sh up -d --force-recreate nginx
+```
+
+(O último comando só é necessário quando a atualização mudou o nginx; rodar sempre não faz mal: o site pisca por poucos segundos.) Se o Compose avisar que a rede mudou, rode `sh infra/scripts/prod.sh down` (**sem** `-v`) e depois `up -d`.
 
 **Voltar à versão anterior** `[HIPÓTESE: não ensaiado]`. Se a atualização mudou o banco, fale com o time antes; não rode scripts de reversão por conta própria.
 

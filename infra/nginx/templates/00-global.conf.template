@@ -3,6 +3,12 @@
 # Esconde a versão do nginx nas respostas.
 server_tokens off;
 
+# BUG-053: os nomes dos serviços (api, web, storage) são resolvidos pelo DNS do Docker A CADA REQUISIÇÃO (com 5 s de cache), e não só na
+# carga da configuração: recriar um contêiner troca o IP dele. Exige proxy_pass com variável (ver default.conf.template).
+# De quebra, o nginx sobe mesmo sem o armazenamento local (perfil storage-local).
+resolver 127.0.0.11 valid=5s ipv6=off;
+resolver_timeout 5s;
+
 # Upgrade para WebSocket (Socket.IO do status do pedido em tempo real, ADR-004).
 map $http_upgrade $connection_upgrade {
     default upgrade;

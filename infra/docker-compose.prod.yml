@@ -27,6 +27,8 @@ networks:
         # Sub-rede fixa para o nginx ter IP fixo; a API confia no IP declarado (X-Forwarded-For) SÓ por ele (TRUST_PROXY).
         # Se esta faixa colidir com a rede do seu servidor, troque as duas ocorrências (aqui e em TRUST_PROXY/ipv4_address).
         - subnet: 172.30.0.0/24
+          # Os IPs automáticos saem da metade de cima: nenhum contêiner toma o .10 do nginx, seja qual for a ordem de subida (ex.: depois de reiniciar o servidor).
+          ip_range: 172.30.0.128/25
 
 services:
   # ------------------------------------------------------------------ Banco
@@ -237,6 +239,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:?defina SMTP_FROM no .env}
       STORAGE_DRIVER: s3
       S3_ENDPOINT: ${S3_ENDPOINT:?defina S3_ENDPOINT no .env}
+      # BUG-051 (DEC-168): a API grava, lê e apaga pela rede interna (o nginx recusa PUT/DELETE no host público). Vazio = R2/S3.
+      S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?defina S3_ACCESS_KEY no .env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?defina S3_SECRET_KEY no .env}
@@ -352,8 +356,8 @@ services:
     networks:
       webag:
         ipv4_address: 172.30.0.10
-        # A API usa https://FILES_HOST para assinar e ler arquivos: dentro da rede esse nome aponta direto para o nginx
-        # (não depende de o servidor conseguir acessar o próprio IP público).
+        # Dentro da rede, https://FILES_HOST aponta direto para o nginx (leitura, sem depender de o servidor acessar o próprio IP público).
+        # A API grava e apaga por S3_INTERNAL_ENDPOINT, nunca por aqui (BUG-051).
         aliases:
           - ${FILES_HOST}
     healthcheck:

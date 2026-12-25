@@ -41,6 +41,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name ${API_HOST};
+    set $webag_api http://api:3000; # BUG-053: variável = nome resolvido a cada requisição (resolver em 00-global)
 
     include /etc/nginx/snippets/ssl.conf;
     include /etc/nginx/snippets/security-headers.conf;
@@ -55,7 +56,7 @@ server {
     location = /health {
         access_log off;
         include /etc/nginx/snippets/proxy-common.conf;
-        proxy_pass http://api:3000;
+        proxy_pass $webag_api;
     }
     location /health/ {
         return 404;
@@ -69,12 +70,12 @@ server {
         proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
-        proxy_pass http://api:3000;
+        proxy_pass $webag_api;
     }
 
     location / {
         include /etc/nginx/snippets/proxy-common.conf;
-        proxy_pass http://api:3000;
+        proxy_pass $webag_api;
     }
 }
 
@@ -86,6 +87,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name ${ADMIN_HOST};
+    set $webag_web http://web:3001;
 
     include /etc/nginx/snippets/ssl.conf;
     include /etc/nginx/snippets/security-headers.conf;
@@ -106,7 +108,7 @@ server {
     }
     location / {
         include /etc/nginx/snippets/proxy-common.conf;
-        proxy_pass http://web:3001;
+        proxy_pass $webag_web;
     }
 }
 
@@ -117,6 +119,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name ${LOJISTA_HOST};
+    set $webag_web http://web:3001;
 
     include /etc/nginx/snippets/ssl.conf;
     include /etc/nginx/snippets/security-headers.conf;
@@ -136,7 +139,7 @@ server {
     }
     location / {
         include /etc/nginx/snippets/proxy-common.conf;
-        proxy_pass http://web:3001;
+        proxy_pass $webag_web;
     }
 }
 
@@ -149,6 +152,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name ${PUBLIC_HOST};
+    set $webag_web http://web:3001;
 
     include /etc/nginx/snippets/ssl.conf;
     include /etc/nginx/snippets/security-headers.conf;
@@ -168,13 +172,14 @@ server {
     }
     location / {
         include /etc/nginx/snippets/proxy-common.conf;
-        proxy_pass http://web:3001;
+        proxy_pass $webag_web;
     }
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Arquivos (armazenamento S3 do próprio servidor, RustFS): fotos públicas por URL direta e envio/leitura por links
-# pré-assinados gerados pela API (ADR-005). Só métodos de leitura e POST; nada de PUT/DELETE vindo da internet.
+# pré-assinados gerados pela API (ADR-005). Só métodos de leitura e POST; nada de PUT/DELETE vindo da internet (DEC-168):
+# a API grava e apaga direto em http://storage:9000 pela rede interna (S3_INTERNAL_ENDPOINT, BUG-051).
 # Se usar Cloudflare R2/AWS S3 em vez do RustFS, este bloco não é usado (veja o guia de deploy).
 # ---------------------------------------------------------------------------------------------------------------------
 server {
@@ -188,9 +193,6 @@ server {
     client_max_body_size 25m;
     limit_req zone=webag_files burst=100 nodelay;
     limit_conn webag_conn 50;
-
-    # Resolve o nome "storage" na hora da requisição: o nginx sobe mesmo sem o armazenamento local (perfil storage-local).
-    resolver 127.0.0.11 valid=10s ipv6=off;
 
     location / {
         limit_except GET HEAD POST OPTIONS {
