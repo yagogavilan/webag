@@ -1,0 +1,36 @@
+# Ajustes SO da sandbox do QA (proxy de saida e portas locais). Nao altera o compose do produto.
+services:
+  migrate:
+    build:
+      network: host
+      additional_contexts:
+        - node:24-alpine=docker-image://qa-r10-node-ca
+  web:
+    build:
+      network: host
+      additional_contexts:
+        - node:24-alpine=docker-image://qa-r10-node-ca
+  seed:
+    build:
+      network: host
+      additional_contexts:
+        - node:24-alpine=docker-image://qa-r10-node-ca
+  backup:
+    build:
+      network: host
+      additional_contexts:
+        - postgis/postgis:18-3.6-alpine=docker-image://qa-r10-postgis-ca
+  nginx:
+    ports: !override
+      - '127.0.0.1:18080:80'
+      - '127.0.0.1:18443:443'
+  mailpit:
+    image: axllent/mailpit:latest
+    networks: [webag]
+    ports:
+      - '127.0.0.1:18025:8025'
+  api:
+    environment:
+      NODE_EXTRA_CA_CERTS: /qa-ca.pem
+    volumes:
+      - SCRATCH/tls/ca.pem:/qa-ca.pem:ro
