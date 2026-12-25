@@ -289,6 +289,8 @@ function DirectFailure({ failure, onCart, onOrder, onRetry, onSupport, onVerify 
       return <Banner actionLabel={t('checkout.seeCart')} onAction={onCart} testID="checkout.test-limit-banner" text={failure.message} tone="warning" />;
     case 'orders-blocked':
       return <Banner actionLabel={t('checkout.support')} onAction={onSupport} testID="checkout.blocked-account-banner" text={t('checkout.ordersBlocked')} tone="danger" />;
+    case 'not-invited':
+      return <Banner actionLabel={t('checkout.support')} onAction={onSupport} testID="checkout.not-invited-banner" text={t('checkout.notInvited')} tone="danger" />;
     case 'store-closed': {
       const when = formatOpensAt(failure.opensAt);
       return <Banner actionLabel={t('checkout.backToCart')} onAction={onCart} testID="checkout.closed-banner" text={when ? t('checkout.closedBannerAt', { when }) : t('checkout.closedBanner')} tone="danger" />;

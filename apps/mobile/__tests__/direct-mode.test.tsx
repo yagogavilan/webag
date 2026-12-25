@@ -180,6 +180,7 @@ describe('Revisar pedido no modo do teste (WB-400)', () => {
     expect(toCheckoutFailure(problem(409, 'OPEN_ORDER_LIMIT', undefined, { orderId: '../../x' }))).toEqual({ kind: 'open-orders', orderId: null });
     expect(toCheckoutFailure(problem(422, 'DELIVERY_UNAVAILABLE'))).toEqual({ kind: 'blocked', message: 'Esta loja não entrega. Escolha retirar na loja.' });
     expect(toCheckoutFailure(problem(409, 'PAYMENT_UNAVAILABLE'))).toEqual({ kind: 'mode-changed' });
+    expect(toCheckoutFailure(problem(403, 'NOT_INVITED'))).toEqual({ kind: 'not-invited' });
   });
 });
 

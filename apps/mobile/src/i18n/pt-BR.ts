@@ -98,6 +98,7 @@ export const ptBR = {
     rateLimit: 'Muitas tentativas. Espere alguns minutos e tente de novo.',
     offline: 'Conecte-se para criar a conta. O que você digitou está aqui.',
     termsOutdated: 'Os termos foram atualizados. Leia e aceite de novo.',
+    notInvited: 'O teste é fechado. Use o e-mail ou o celular do seu convite, ou fale com quem convidou você.',
     welcome: 'Conta criada. Bem-vindo ao Webag.',
   },
   login: {
@@ -858,6 +859,7 @@ export const ptBR = {
     support: 'Falar com o suporte',
     storeNoDelivery: 'Esta loja não entrega. Escolha retirar na loja.',
     modeChanged: 'A forma de pagamento mudou. Confira de novo antes de continuar.',
+    notInvited: 'O teste é fechado e sua conta não está na lista de convidados. Fale com o suporte.',
     guestNeedsLogin: 'Entre para continuar o pedido. Sua sacola fica guardada.',
     disabledTitle: 'Pagamento em breve',
     disabledText: 'O pagamento ainda não está liberado neste app. Sua sacola fica guardada.',

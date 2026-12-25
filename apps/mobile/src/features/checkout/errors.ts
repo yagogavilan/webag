@@ -28,6 +28,8 @@ export type CheckoutFailure =
   | { kind: 'test-limit'; message: string }
   /** Modo direto: bloqueado por não comparecimento. */
   | { kind: 'orders-blocked' }
+  /** Teste fechado (SEC-234): a conta não está na lista de convidados. */
+  | { kind: 'not-invited' }
   /** O admin mudou o modo de pagamento com o checkout aberto: reler a sacola. */
   | { kind: 'mode-changed' }
   | { kind: 'blocked'; message: string }
@@ -82,6 +84,8 @@ export function toCheckoutFailure(error: unknown): CheckoutFailure {
       return { kind: 'test-limit', message: error.detail ?? t('checkout.testLimitNoValue') };
     case 'ORDERS_BLOCKED':
       return { kind: 'orders-blocked' };
+    case 'NOT_INVITED':
+      return { kind: 'not-invited' };
     case 'PAYMENT_UNAVAILABLE':
       return { kind: 'mode-changed' };
     default: {
