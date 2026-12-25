@@ -22,9 +22,10 @@
  * Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
  *
  * Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
+ * Patch 0.10.2 (DEC-168, review v1.2 R1 e R4, BUG-054 e 055): documenta os códigos que a API já devolvia (`OPEN_ORDER_LIMIT` e `ORDERS_BLOCKED` com `orderId`, `DIRECT_ORDER_LIMIT`, `DELIVERY_UNAVAILABLE`, `PICKUP_NOT_AVAILABLE`, `PAYMENT_UNAVAILABLE`); no modo direto o extrato (JSON e CSV) e o CSV de faturamento do admin zeram o pedido que não foi entregue, `total_pago` sai 0,00 e o CSV do admin ganha a coluna final `situacao`; banner com destino produto some se a loja não puder vender no modo atual. Sem campo removido nem renomeado.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.10.1
+ * OpenAPI spec version: 0.10.2
  */
 import * as zod from 'zod';
 
@@ -11092,7 +11093,7 @@ export const CancelOrderByStoreResponse = zod.object({
  *
  * **Pagamento:** PIX devolve `payment.pix` (copia e cola, QR e validade). Cartão exige `card.token` gerado pelo checkout/Brick do Mercado Pago no aparelho; o servidor nunca recebe nem guarda número de cartão. O status só muda por webhook assinado do provedor (não há rota para 'confirmar' pagamento). O estado inicial é `awaiting_payment`; vira `received` quando o pagamento é aprovado.
  *
- * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
+ * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`, `PAYMENT_UNAVAILABLE` (forma de pagamento que o modo atual não aceita) e, v1.2 em `on_delivery`, `OPEN_ORDER_LIMIT` (teto `pedidos_abertos_sem_pagamento_max` por conta, endereço ou aparelho; `orderId` é o pedido aberto do próprio cliente, quando há). **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta), `DELIVERY_UNAVAILABLE` e, v1.2 em `on_delivery`, `DIRECT_ORDER_LIMIT` (total acima de `pedido_sem_pagamento_max_cents`) e `ORDERS_BLOCKED` (faltas repetidas NESTA loja, SEC-235; `orderId` é o pedido em que o cliente pede a revisão). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
  *
  * SEC-170: cupom de primeira compra é reconferido ao criar o pedido, sob a trava do cupom, com CEP + número (sem complemento), telefone, aparelho, `payerDocument` (guardado só como HMAC) e pedidos ainda não pagos de outras contas: 422 `COUPON_FIRST_PURCHASE_ONLY`.
  *
@@ -12466,7 +12467,7 @@ export const GetExchangeOptionsResponse = zod.object({
 
 
 /**
- * Exige `Idempotency-Key`. Um pedido de troca = um item de pedido ENTREGUE. Fotos: `photoIds` de uploads com finalidade `exchange_photo` (1 a 5 em defeito). Arrependimento nasce aprovado na hora (a loja é avisada) e é sempre reembolso (item e taxa de entrega paga); defeito e tamanho/cor esperam a loja por `troca_resposta_h` (24 h) e, sem resposta, o sistema aprova. Tamanho/cor: 1 troca por pedido; a taxa de coleta só é cobrada DEPOIS da aprovação (`awaiting_fee`) e só na coleta em casa. A reserva do tamanho novo nasce na aprovação. Erros: 422 `EXCHANGE_*` (ver exchange-options), 409 `EXCHANGE_NO_STOCK`.
+ * Exige `Idempotency-Key`. Um pedido de troca = um item de pedido ENTREGUE. Fotos: `photoIds` de uploads com finalidade `exchange_photo` (1 a 5 em defeito). Arrependimento nasce aprovado na hora (a loja é avisada) e é sempre reembolso (item e taxa de entrega paga); defeito e tamanho/cor esperam a loja por `troca_resposta_h` (24 h) e, sem resposta, o sistema aprova. Tamanho/cor: 1 troca por pedido; a taxa de coleta só é cobrada DEPOIS da aprovação (`awaiting_fee`) e só na coleta em casa. A reserva do tamanho novo nasce na aprovação. Erros: 422 `EXCHANGE_*` (ver exchange-options) e `PICKUP_NOT_AVAILABLE` (coleta em casa em pedido sem pagamento no app ou de retirada: o cliente leva o item à loja), 409 `EXCHANGE_NO_STOCK`.
  * @summary Pedir troca ou devolução de um item (WB-170, WB-178)
  */
 export const CreateExchangeParams = zod.object({
@@ -13921,7 +13922,7 @@ export const GetStoreFinanceSummaryResponse = zod.object({
 
 
 /**
- * Permissão da loja `finance`. Um registro por pedido pago do período, do mais recente ao mais antigo, com vendas, comissão, tarifa do provedor, estornos, líquido e situação. Paginado por cursor.
+ * Permissão da loja `finance`. Um registro por pedido pago do período, do mais recente ao mais antigo, com vendas, comissão, tarifa do provedor, estornos, líquido e situação. Paginado por cursor. No modo direto (`settlement: direct`), o pedido que não está `delivered` (aberto, recusado ou cancelado) vem com vendas, entrega, estornos, comissão e líquido 0 (RN-T04): a tela diz "ainda não conta" (aberto) ou "não conta" (recusado ou cancelado) por `orderStatus`.
  * @summary Extrato por pedido (WB-077)
  */
 export const GetStoreStatementParams = zod.object({
@@ -13982,7 +13983,7 @@ export const GetStoreStatementResponse = zod.object({
 
 
 /**
- * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. Colunas: pedido, pago_em, status_pedido, vendas, comissao, taxa_provedor, estornos, liquido, situacao, comissao_tipo, entrega. Em linha `simulada` (teste), `vendas + entrega - estornos - comissao = liquido` e pedido cancelado ou recusado sai com vendas e entrega 0,00; em linha `real` a taxa de entrega é da Webag e `entrega` sai 0,00. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
+ * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. Colunas: pedido, pago_em, status_pedido, vendas, comissao, taxa_provedor, estornos, liquido, situacao, comissao_tipo, entrega. Em linha `simulada` (teste), `vendas + entrega - estornos - comissao = liquido`, pedido que não está entregue sai com `vendas`, `entrega`, `estornos`, `comissao` e `liquido` 0,00 e `situacao` é `ainda não conta` (aberto), `não conta` (recusado ou cancelado) ou `sem repasse (simulado)` (entregue); `pago_em` é a data de recebimento. Em linha `real` a taxa de entrega é da Webag e `entrega` sai 0,00. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
  * @summary Extrato exportável em CSV (WB-077)
  */
 export const GetStoreStatementCsvParams = zod.object({
@@ -15733,7 +15734,7 @@ export const ExportReportOrdersCsvResponse = zod.unknown()
 
 
 /**
- * Uma linha por pedido PAGO no período (data do pagamento). Valores do pedido (snapshot) e do ledger (taxa do provedor, líquido da loja e estornos). Permissão `reports:finance` (financeiro e super admin). Datas em dia de Brasília (inclusivo, até 366 dias). Valores em reais com vírgula; separador `;`; começa com BOM. Colunas: pedido, loja, pago_em, status, bruto, cupom_loja, cupom_plataforma, comissao, taxa_entrega, taxa_servico, application_fee, taxa_provedor, liquido_lojista, estornos, total_pago. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` com `rows` (encontradas) e `maxRows` e a mensagem 'Período grande demais. Reduza o intervalo (máximo 10.000 linhas)'; não há envio por e-mail na 1.0 (DEC-060). Cada exportação é auditada (`report.export`).
+ * Uma linha por pedido PAGO no período (data do pagamento). Valores do pedido (snapshot) e do ledger (taxa do provedor, líquido da loja e estornos). Permissão `reports:finance` (financeiro e super admin). Datas em dia de Brasília (inclusivo, até 366 dias). Valores em reais com vírgula; separador `;`; começa com BOM. Colunas: pedido, loja, pago_em, status, bruto, cupom_loja, cupom_plataforma, comissao, taxa_entrega, taxa_servico, application_fee, taxa_provedor, liquido_lojista, estornos, total_pago, comissao_tipo, situacao. Linha `simulada` (teste): `total_pago` 0,00 (nada foi pago no app), `pago_em` é a data de recebimento, cupons, taxa de serviço, `application_fee` e taxa do provedor 0,00; `bruto` = produtos menos cupom da loja; só o pedido entregue tem valor e vale `bruto + taxa_entrega - estornos - comissao = liquido_lojista`; `situacao` como no CSV do lojista. Linha `real`: `situacao` vazia. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` com `rows` (encontradas) e `maxRows` e a mensagem 'Período grande demais. Reduza o intervalo (máximo 10.000 linhas)'; não há envio por e-mail na 1.0 (DEC-060). Cada exportação é auditada (`report.export`).
  * @summary R1 Receita por pedido em CSV (DT-060)
  */
 export const ExportFinanceRevenueCsvQueryParams = zod.object({
