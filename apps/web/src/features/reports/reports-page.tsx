@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ChartBar, DownloadSimple, Info, Minus } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, ChartBar, Clock, DownloadSimple, Info, Minus } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
@@ -14,6 +14,7 @@ import { ApiError } from '@/lib/api/errors';
 import { saveBlob } from '@/lib/api/client';
 import { PERIOD_LABEL, periodOf, type PeriodId } from '@/lib/api/finance';
 import { formatCents, formatDateTime } from '@/lib/format';
+import { notCounted } from '@/lib/orders/status';
 import { tid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
 import { TestSummary } from './test-summary';
@@ -251,7 +252,11 @@ export function ReportsPage() {
                   <table className={ui.table}>
                     <caption className={ui.srOnly}>Pedidos</caption>
                     <thead><tr><th>Pedido</th><th>Loja</th><th>Estado</th><th>Total</th><th>Comissão</th><th>Pago em</th></tr></thead>
-                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(o.commission.amount)}{o.commissionSimulated ? <span className="wb-text-caption"> (simulada)</span> : null}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>)}</tbody>
+                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => {
+                      // DEC-169: pedido de teste que não foi entregue não tem comissão (RN-T04).
+                      const standing = o.commissionSimulated ? notCounted(o.status) : null;
+                      return <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(standing ? 0 : o.commission.amount)}{o.commissionSimulated ? <span className="wb-text-caption"> (simulada)</span> : null}{standing ? <><br /><Badge tone="neutral" icon={standing.pending ? <Clock size={16} aria-hidden="true" /> : undefined}>{standing.label}</Badge><span className={cx('wb-text-caption', k.muted)}> {standing.hint}</span></> : null}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>;
+                    })}</tbody>
                   </table>
                   {orders.hasNextPage ? <Button variant="secondary" loading={orders.isFetchingNextPage} loadingLabel="Carregando…" onClick={() => void orders.fetchNextPage()}>Carregar mais</Button> : null}
                 </div>

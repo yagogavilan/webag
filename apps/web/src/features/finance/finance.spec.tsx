@@ -99,11 +99,11 @@ describe('vendas do teste separadas das reais (DEC-161/163)', () => {
     refunds: money(0), net: money(9000), payoutStatus: settlement === 'direct' ? 'direct' : 'released', settlement, commissionSimulated: settlement === 'direct', deliveryFee: money(0),
   });
   const owner = (over: Parameters<typeof fakeStore>[0] = {}) => fakeStore({ id: 's1', status: 'live', step: 4, name: 'Casa Bela', ...over });
-  const serve = (summary: unknown, store = owner()) => {
+  const serve = (summary: unknown, store = owner(), rows?: object[]) => {
     const mock = mockFetch(
       (url) => {
         if (url.pathname.endsWith('/finance/summary')) return json(summary);
-        if (url.pathname.endsWith('/finance/statement')) return json({ data: [line(url.searchParams.get('settlement') === 'direct' ? 'direct' : 'in_app')], nextCursor: null });
+        if (url.pathname.endsWith('/finance/statement')) return json({ data: rows ?? [line(url.searchParams.get('settlement') === 'direct' ? 'direct' : 'in_app')], nextCursor: null });
         return undefined;
       },
       ...storeHandlers(store),
@@ -161,5 +161,26 @@ describe('vendas do teste separadas das reais (DEC-161/163)', () => {
     expect(await screen.findByText('WB-TESTE')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Vendas do teste' })).toHaveAttribute('aria-pressed', 'true');
     expect(financeApi.csvUrl('s1', { from: '2026-12-01', to: '2026-12-25' }, 'direct')).toContain('statement.csv?from=2026-12-01&to=2026-12-25&settlement=direct');
+  });
+
+  it('extrato do teste: aberto diz "Ainda não conta", recusado e cancelado "Não conta", com os quatro campos zerados (DEC-169)', async () => {
+    const row = (orderStatus: string) => ({ ...line('direct'), orderId: `o-${orderStatus}`, number: `WB-${orderStatus}`, orderStatus, gross: money(0), commission: money(0), net: money(0) });
+    serve(summaryOf(0), owner({ direct: true }), [row('received'), row('refused'), row('cancelled'), line('direct')]);
+    renderLojista(<FinancePage />);
+    await userEvent.click(await screen.findByTestId('lojista.financeiro.tab-statement'));
+    const open = await screen.findByTestId('lojista.financeiro.payment-o-received');
+    expect(open).toHaveTextContent('Ainda não conta');
+    expect(open).toHaveTextContent('Passa a contar quando o pedido for entregue.');
+    expect(open.textContent?.replace(/\u00a0/g, ' ')).toContain('Vendas R$ 0,00 · Entrega R$ 0,00 · Devolvido R$ 0,00 · Comissão R$ 0,00 (simulada)');
+    expect(open).not.toHaveTextContent('Simulado');
+    for (const status of ['refused', 'cancelled']) {
+      const closed = screen.getByTestId(`lojista.financeiro.payment-o-${status}`);
+      expect(closed).toHaveTextContent('Não conta');
+      expect(closed).toHaveTextContent('Pedido recusado ou cancelado.');
+      expect(closed).not.toHaveTextContent('Ainda não conta');
+    }
+    const delivered = screen.getByTestId('lojista.financeiro.payment-o-direct');
+    expect(delivered).toHaveTextContent('Simulado');
+    expect(delivered).not.toHaveTextContent('não conta');
   });
 });

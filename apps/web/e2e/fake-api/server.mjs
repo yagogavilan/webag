@@ -1885,8 +1885,10 @@ route('GET', '/v1/stores/:id/finance/statement', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
   if (!s) return;
   const only = ctx.query.get('settlement');
-  const rows = only === 'in_app' ? [] : deliveredDirect(s);
-  json(res, 200, { data: rows.map((o) => ({ orderId: o.id, number: o.number, paidAt: o.createdAt, orderStatus: o.status, gross: money(8990), commission: money(899), providerFee: money(0), refunds: money(0), net: money(8591), payoutStatus: 'direct', settlement: 'direct', commissionSimulated: true, deliveryFee: money(500) })), nextCursor: null });
+  const rows = only === 'in_app' ? [] : [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct');
+  // Contrato 0.10.2 (RN-T04): o pedido de teste não entregue (aberto, recusado ou cancelado) sai zerado.
+  const value = (o, cents) => money(o.status === 'delivered' ? cents : 0);
+  json(res, 200, { data: rows.map((o) => ({ orderId: o.id, number: o.number, paidAt: o.createdAt, orderStatus: o.status, gross: value(o, 8990), commission: value(o, 899), providerFee: money(0), refunds: money(0), net: value(o, 8591), payoutStatus: 'direct', settlement: 'direct', commissionSimulated: true, deliveryFee: value(o, 500) })), nextCursor: null });
 });
 const banners = new Map();
 // Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.

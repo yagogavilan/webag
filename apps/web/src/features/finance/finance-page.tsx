@@ -1,6 +1,6 @@
 'use client';
 
-import { DownloadSimple, Wallet } from '@phosphor-icons/react';
+import { Clock, DownloadSimple, Wallet } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -12,6 +12,7 @@ import { ApiError } from '@/lib/api/errors';
 import { PERIOD_LABEL, financeApi, financeKeys, periodOf, type PeriodId, type Settlement, type StoreFinanceSummary } from '@/lib/api/finance';
 import { formatClock, formatCents, formatDateTime } from '@/lib/format';
 import { canSeeFinance } from '@/lib/lojista-access';
+import { notCounted } from '@/lib/orders/status';
 import { asRoute } from '@/lib/routes';
 import { ltid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
@@ -265,21 +266,29 @@ function Statement({ storeId, period, direct }: { storeId: string; period: { fro
         <p className="wb-text-body" data-testid={T('statement-empty')}>{settlement === 'direct' ? 'Sem vendas do teste neste período.' : 'Sem vendas reais neste período.'}</p>
       ) : (
         <ul className={s.stmt} aria-label="Extrato por pedido">
-          {rows.map((row) => (
-            <li key={row.orderId} className={s.stmtRow} data-testid={T(`payment-${row.orderId}`)}>
-              <span className="wb-text-body-strong">{row.number}</span>
-              <span className={cx('wb-text-body-strong', s.num)}>{money(row.net)}</span>
-              <span className="wb-text-caption">
-                {formatDateTime(row.paidAt)} · Vendas {money(row.gross)}
-                {row.settlement === 'direct' && row.deliveryFee ? ` · Entrega ${money(row.deliveryFee)}` : ''}
-                {row.settlement === 'direct' && row.refunds?.amount ? ` · Devolvido ${money(row.refunds)}` : ''} · Comissão {money(row.commission)}
-                {row.settlement === 'direct' ? ' (simulada)' : ''}
-              </span>
-              <span className={s.num}>
-                <Badge tone={row.payoutStatus === 'released' ? 'success' : row.payoutStatus === 'in_grace' || row.payoutStatus === 'direct' ? 'warning' : 'neutral'}>{PAYOUT_LABEL[row.payoutStatus]}</Badge>
-              </span>
-            </li>
-          ))}
+          {rows.map((row) => {
+            const test = row.settlement === 'direct';
+            const standing = test ? notCounted(row.orderStatus) : null;
+            return (
+              <li key={row.orderId} className={s.stmtRow} data-testid={T(`payment-${row.orderId}`)}>
+                <span className="wb-text-body-strong">{row.number}</span>
+                <span className={cx('wb-text-body-strong', s.num)}>{money(row.net)}</span>
+                <span className="wb-text-caption">
+                  {formatDateTime(row.paidAt)} · Vendas {money(row.gross)}
+                  {test ? ` · Entrega ${money(row.deliveryFee)} · Devolvido ${money(row.refunds)}` : ''} · Comissão {money(row.commission)}
+                  {test ? ' (simulada)' : ''}
+                </span>
+                <span className={s.num}>
+                  {standing ? (
+                    <Badge tone="neutral" icon={standing.pending ? <Clock size={16} aria-hidden="true" /> : undefined}>{standing.label}</Badge>
+                  ) : (
+                    <Badge tone={row.payoutStatus === 'released' ? 'success' : row.payoutStatus === 'in_grace' || row.payoutStatus === 'direct' ? 'warning' : 'neutral'}>{PAYOUT_LABEL[row.payoutStatus]}</Badge>
+                  )}
+                </span>
+                {standing ? <span className={cx('wb-text-caption', s.stmtHint)}>{standing.hint}</span> : null}
+              </li>
+            );
+          })}
         </ul>
       )}
       {query.hasNextPage ? (

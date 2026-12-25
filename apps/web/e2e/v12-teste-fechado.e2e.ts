@@ -187,6 +187,15 @@ test.describe('Lojista no teste fechado', () => {
     await expect(page.getByText('Pago no app')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /A entregar/ })).toBeVisible();
 
+    // DEC-169: enquanto o pedido está aberto, o extrato mostra a linha zerada e diz por quê.
+    await page.goto('/lojista/financeiro');
+    await page.getByTestId('lojista.financeiro.tab-statement').click();
+    const row = page.getByTestId(`lojista.financeiro.payment-${order.id}`);
+    await expect(row).toContainText('Ainda não conta');
+    await expect(row).toContainText('Passa a contar quando o pedido for entregue.');
+    await expect(row).not.toContainText('85,91');
+    await page.goto('/lojista/pedidos');
+
     const next = page.getByTestId(`lojista.orders.card-${order.id}-next`);
     await expect(next).toHaveText('Iniciar separação');
     await next.click();

@@ -106,6 +106,17 @@ export function orderStatusLabel(order: { status: OrderStatus; mode: 'delivery' 
 /** Comissão não aparece nem soma em recusado, cancelado (inclui cliente ausente) ou vencido (WB-417 C6). */
 export const countsCommission = (status: OrderStatus): boolean => status !== 'cancelled' && status !== 'refused' && status !== 'expired';
 
+/**
+ * DEC-169 (spec v1.2 §4.1): no extrato e nas listas do admin, só o pedido de teste entregue tem valor.
+ * `null` = entregue; nos demais, o selo e a dica visível dizem por quê.
+ */
+export function notCounted(status: string): { pending: boolean; label: string; hint: string } | null {
+  if (status === 'delivered') return null;
+  return countsCommission(status as OrderStatus)
+    ? { pending: true, label: 'Ainda não conta', hint: 'Passa a contar quando o pedido for entregue.' }
+    : { pending: false, label: 'Não conta', hint: 'Pedido recusado ou cancelado.' };
+}
+
 /** Hora em que o pedido "chegou" para a loja: o pagamento aprovado (a loja nem vê o que não foi pago). */
 export const arrivedAt = (order: { paidAt: string | null; createdAt: string }): string => order.paidAt ?? order.createdAt;
 
