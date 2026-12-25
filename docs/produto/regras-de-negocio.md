@@ -96,7 +96,7 @@ Todo valor abaixo vive em tabela de parâmetros editável (super admin), com his
 - **Tempo estimado ao cliente (DEC-053, substitui HIP-L11):** é a **faixa de chegada** de RN-19 (preparo da loja + despacho + deslocamento por distância, folga de +-15 min, teto de 2 h). O deslocamento em minutos da tabela de taxa deixou de entrar na conta (a coluna fica só como referência de custo).
 - A loja escolhe **"entrega pela Webag" e/ou "retirada na loja"** (ao menos uma ligada). Retirada: sem frete; loja informa endereço de retirada (padrão: o da loja), instruções e tempo de preparo (faixa em minutos).
 - O pedido guarda **snapshot** da taxa, da faixa, do escopo e da distância (RN-05).
-- Pagamento só online (PIX ou cartão). Dinheiro/maquininha na entrega **fora da 1.0** (brief §4). **Exceção proposta para o teste da v1.2** (`pagamento_no_app` desligado, pagamento direto à loja em Pix ou dinheiro): RN-T01 a T09 em `prd/v1-2-teste-real-app-cliente.md`; vale após o CEO registrar a decisão.
+- Pagamento só online (PIX ou cartão). Dinheiro/maquininha na entrega **fora da 1.0** (brief §4). **Exceção no teste da v1.2 (DEC-147, DEC-148):** `pagamento_no_app` desligado, teste simulado em que nada é cobrado, entrega pela loja ou retirada, comissão calculada e marcada como simulada: RN-T01 a T10 em `prd/v1-2-teste-real-app-cliente.md`.
 
 ## RN-05 Carrinho e preços
 - 1 loja por carrinho (DEC-006). Adicionar item de outra loja: confirmação "Trocar de loja? Seu carrinho atual será esvaziado."; Cancelar mantém o carrinho.

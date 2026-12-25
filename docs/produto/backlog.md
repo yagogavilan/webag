@@ -792,26 +792,31 @@ Observação: a DEC-100 põe o 380 **por último** na ordem de corte do projeto 
 
 ## 11. v1.2 Teste real do app do cliente (PO, 2026-12-25; pedido do fundador)
 
-PRD com critérios de aceite, regras RN-T01 a T16, riscos e dependências: `prd/v1-2-teste-real-app-cliente.md`. Status: **proposta**; faltam decisão do CEO, spec do designer, contrato, threat model (400 a 404, 413 a 416) e estimativa. RICE não calculado: é teste de hipótese, sem dado de uso; a ordem é por dependência para abrir o teste.
+PRD com critérios de aceite, regras RN-T01 a T19, riscos, DoR e dependências: `prd/v1-2-teste-real-app-cliente.md`. Status: **escopo fechado (DEC-147, DEC-148), pronto para estimativa**. As levas A e B fazem parte da entrega (leva = ordem de construção). RICE não calculado: escopo definido pelo fundador, sem dado de uso. R2.3, R3, R4 e R5 pausadas.
 
-**Prioridade proposta:** leva A antes da R2.3 (telas de cupom, DEC-145) e da R3; cupom fica desligado no modo sem pagamento. O CEO decide.
+Todas Must. Nada é cortado sem estourar a linha de base **e** ter aprovação do fundador (PRD §10.2; 1 sai primeiro).
 
-| ID | História | Persona | MoSCoW | Leva | Dependências | Corte (1 sai primeiro) |
-|---|---|---|---|---|---|---|
-| WB-400 | Concluir pedido sem pagar no app | Cliente | Must | A | WB-023 | nunca |
-| WB-401 | Vender sem Mercado Pago configurado | Admin, lojista | Must | A | WB-400 | nunca |
-| WB-402 | Loja atende e registra o recebimento | Lojista | Must | A | WB-400 | nunca |
-| WB-403 | Cancelar, desistir e trocar sem estorno pelo app | Cliente | Must (piso) | A | WB-400, 028, 170 | nunca |
-| WB-404 | Limites contra abuso | Lojista | Must (piso) | A | WB-400 | nunca |
-| WB-406 | Ambiente do teste sem dado fictício | Todos | Must | A | F-1 a F-7, F-11 | nunca |
-| WB-407 | Categorias todas na tela | Cliente | Must | A | WB-011 | nunca (barata) |
-| WB-408 | Atalhos de busca na Início | Cliente | Must | A | WB-014 | 7 (reduz) |
-| WB-409 | Loja favorita à mão | Cliente | Must | A | WB-019 (existe) | n/a (quase pronta) |
-| WB-410 | Carrossel de banners | Cliente | Must | A | WB-115 (existe) | n/a (conferir) |
-| WB-411 | Publicar banner sem ajuda | Admin | Must | A | WB-115 | 6 (reduz) |
-| WB-405 | Acompanhar o teste | Fundador | Should | B | WB-108 | 1 |
-| WB-412 | Página de promoção | Admin, cliente | Should | B | WB-411 | 3 (lojas), 5 (inteira) |
-| WB-413 | Ativar novidades de uma loja | Cliente | Should | B | WB-190, 211; jurídico F-8 | 4 |
-| WB-414 | Loja publica um aviso | Lojista | Should | B | WB-413 | 2 (imagem), 4 |
-| WB-415 | Receber o aviso | Cliente | Should | B | WB-414; Firebase F-3 | 4 |
-| WB-416 | Moderar e denunciar avisos | Admin | Must se 413-415 entrarem | B | WB-038, 124 | 4 (junto) |
+| ID | História | Persona | Leva | Dependências | Corte |
+|---|---|---|---|---|---|
+| WB-400 | Concluir pedido sem pagar no app | Cliente | A | WB-023 | nunca |
+| WB-401 | Operar sem Mercado Pago | Admin, lojista | A | WB-400 | nunca |
+| WB-402 | Loja atende e entrega | Lojista | A | WB-400 | nunca |
+| WB-403 | Cancelar, desistir e trocar sem dinheiro | Cliente | A | WB-400, 028, 170 | nunca |
+| WB-404 | Limites contra abuso | Lojista | A | WB-400 | nunca |
+| WB-417 | Comissão simulada | Fundador, lojista | A | WB-400 | nunca |
+| WB-421 | Cadastrar loja sem serviço externo de localização | Lojista, admin | A | nenhuma | nunca |
+| WB-406 | Ambiente do teste | Todos | A | WB-420 | nunca |
+| WB-407 | Categorias todas na tela | Cliente | A | WB-011 | fora da lista |
+| WB-408 | Atalhos e filtros | Cliente | A | WB-014 | 4 (reduz) |
+| WB-409 | Loja favorita à mão | Cliente | A | WB-019 | fora da lista |
+| WB-410 | Carrossel de banners | Cliente | A | WB-115 | fora da lista |
+| WB-411 | Publicar banner sem ajuda | Admin | A | WB-115 | 2 (reduz) |
+| WB-412 | Página de promoção | Admin, cliente | B | WB-411 | 3 (regra), 7 (inteira) |
+| WB-413 | Ativar novidades de uma loja | Cliente | B | WB-190, 211 | fora da lista |
+| WB-418 | Ver quem ativou os avisos | Lojista | B | WB-413 | fora da lista |
+| WB-419 | Limites de avisos por loja | Admin | B | WB-413 | fora da lista |
+| WB-414 | Loja publica e envia um aviso | Lojista | B | WB-413, 419 | 1 (imagem) |
+| WB-415 | Receber o aviso | Cliente | B | WB-414; Firebase [go-live] | 6 (push) |
+| WB-416 | Moderar e denunciar avisos | Admin | B | WB-038, 124 | fora da lista |
+| WB-405 | Acompanhar o teste | Fundador | B | WB-108, 417 | 5 |
+| WB-420 | Guia de go-live | Fundador | B | R1.0 com Docker | nunca |
