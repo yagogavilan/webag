@@ -10,6 +10,7 @@ import { Dialog } from '../src/components/Dialog';
 import { Header } from '../src/components/Header';
 import { Crosshair, DotsThree, MapPin } from '../src/components/icons';
 import { RadioListItem } from '../src/components/RadioListItem';
+import { Segmented } from '../src/components/Segmented';
 import { Screen } from '../src/components/Screen';
 import { Skeleton } from '../src/components/Skeleton';
 import { EmptyState } from '../src/components/StateViews';
@@ -17,6 +18,7 @@ import { Text } from '../src/components/Text';
 import { useToast } from '../src/components/Toast';
 import { addressStore, useAddresses } from '../src/features/address/store';
 import { addressArea, addressLine, MAX_ADDRESSES, type Address } from '../src/features/address/types';
+import { modeStore } from '../src/features/catalog/queries';
 import { t } from '../src/i18n';
 import { haptic } from '../src/lib/haptics';
 import { useOnline } from '../src/lib/useOnline';
@@ -29,6 +31,7 @@ export default function AddressesScreen() {
   const session = useSession();
   const online = useOnline();
   const state = useAddresses();
+  const mode = modeStore.useValue();
   const [menuFor, setMenuFor] = useState<Address | null>(null);
   const [deleting, setDeleting] = useState<Address | null>(null);
   const [limitMessage, setLimitMessage] = useState(false);
@@ -92,6 +95,17 @@ export default function AddressesScreen() {
       footer={items.length > 0 ? <Button label={t('address.add')} onPress={add} size="lg" testID="addresses.add" /> : undefined}
       header={<Header title={needsChoice ? t('address.chooseTitle') : t('address.pickTitle')} />}
     >
+      {/* Entrega ou Retirada (WB-036) mora aqui desde a v1.2: a Início abre espaço para categorias e atalhos */}
+      <Segmented
+        label={t('home.modeLabel')}
+        onChange={(next) => void modeStore.set(next)}
+        options={[
+          { value: 'delivery', label: t('home.modeDelivery'), testID: 'home.mode-delivery' },
+          { value: 'pickup', label: t('home.modePickup'), testID: 'home.mode-pickup' },
+        ]}
+        value={mode}
+      />
+
       {state.status === 'loading' ? (
         <View accessibilityLabel={t('common.loading')} style={styles.list}>
           {[0, 1, 2].map((i) => (

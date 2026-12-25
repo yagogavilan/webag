@@ -1,7 +1,8 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import CustomerHome from '../app/(customer)/(tabs)/index';
 import { ApiError } from '../src/api/problem';
 import { addressStore } from '../src/features/address/store';
+import { categoryColumns } from '../src/features/catalog/CategoryGrid';
 import { modeStore } from '../src/features/catalog/queries';
 import { cartActions } from '../src/features/cart/store';
 import { categories, homeData, productCard, seedAddress, storeCard } from '../src/test/fixtures';
@@ -10,12 +11,14 @@ import { renderScreen } from '../src/test/render';
 const router = (jest.requireMock('expo-router') as { __router: { push: jest.Mock } }).__router;
 
 const mockHome = jest.fn();
+const mockStores = jest.fn();
 const mockCategories = jest.fn();
 const mockBanners = jest.fn();
 jest.mock('../src/api/catalog-api', () => ({
   fetchHome: (...a: unknown[]) => mockHome(...a),
   fetchCategories: () => mockCategories(),
   fetchBanners: (...a: unknown[]) => mockBanners(...a),
+  fetchSearchStores: (...a: unknown[]) => mockStores(...a),
 }));
 jest.mock('../src/api/auth-api', () => ({ fetchRegions: jest.fn(async () => ({ data: [{ id: 'c1', name: 'Francisco Morato', state: 'SP', slug: 'fm', neighborhoods: [] }], nextCursor: null })) }));
 
@@ -31,6 +34,7 @@ beforeEach(async () => {
   mockHome.mockResolvedValue(homeData());
   mockCategories.mockResolvedValue(categories());
   mockBanners.mockResolvedValue({ data: [banner()], nextCursor: null });
+  mockStores.mockResolvedValue({ data: [], nextCursor: null });
 });
 
 describe('Início (D5)', () => {
@@ -54,7 +58,7 @@ describe('Início (D5)', () => {
     expect(screen.queryByText('O que vai')).toBeNull();
     expect(screen.queryByTestId('home.banner-prev')).toBeNull();
     expect(screen.queryByTestId('home.banner-next')).toBeNull();
-    expect(screen.getByTestId('home.banner-dot-active', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('home.banner-dot-3')).toBeOnTheScreen();
   });
 
   it('banners, categorias, lojas perto e ofertas; seção sem itens não aparece', async () => {
@@ -90,7 +94,7 @@ describe('Início (D5)', () => {
     mockHome.mockResolvedValue(homeData({ nearbyStores: [closed, storeCard()] }));
     await renderScreen(<CustomerHome />);
     await screen.findByTestId('home.store-s1');
-    const ids = screen.getAllByTestId(/^home\.store-/).map((n) => n.props.testID as string);
+    const ids = screen.getAllByTestId(/^home\.store-[^.]+$/).map((n) => n.props.testID as string);
     expect(ids).toEqual(['home.store-s1', 'home.store-s2']);
     expect(screen.getByTestId('home.store-s2').props.accessibilityLabel).toMatch(/Fechada · abre/);
   });
@@ -171,15 +175,62 @@ describe('Início (D5)', () => {
     expect(mockHome).not.toHaveBeenCalled();
   });
 
-  it('retirada esconde banners e categorias e destaca a distância', async () => {
+  it('retirada: banners, categorias e atalhos continuam; a pílula diz "Retirar perto de" e a distância ganha destaque', async () => {
+    await modeStore.set('pickup');
+    mockHome.mockResolvedValue(homeData({ mode: 'pickup' }));
     await renderScreen(<CustomerHome />);
-    await screen.findByTestId('home.store-s1');
-    await fireEvent.press(screen.getByTestId('home.mode-pickup'));
-    await waitFor(() => expect(mockHome).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'pickup' }), expect.anything()));
-    await waitFor(() => expect(screen.queryByTestId('home.banner-b1')).toBeNull());
-    expect(screen.queryByTestId('home.category-cat-casa')).toBeNull();
     expect((await screen.findByTestId('home.store-s1')).props.accessibilityLabel).toContain('1,2 km · Retirada');
+    expect(mockHome).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'pickup' }), expect.anything());
+    expect(await screen.findByTestId('home.banner-b1')).toBeOnTheScreen();
+    expect(screen.getByTestId('home.category-cat-casa')).toBeOnTheScreen();
+    expect(screen.getByTestId('home.shortcut-filters')).toBeOnTheScreen();
     expect(screen.getByTestId('home.address').props.accessibilityLabel).toContain('Retirar perto de');
+    expect(screen.getByText(/^Retirar perto de Rua das Palmeiras/)).toBeOnTheScreen();
+    // o seletor saiu da Início (spec v1.2 §1): está na folha de endereços
+    expect(screen.queryByTestId('home.mode-pickup')).toBeNull();
+  });
+
+  it('atalhos: cada um abre a tela certa; "Melhor avaliação" só com loja com 3 ou mais avaliações', async () => {
+    await renderScreen(<CustomerHome />);
+    await screen.findByTestId('home.shortcut-filters');
+    expect(screen.queryByTestId('home.shortcut-rating')).toBeNull();
+    await fireEvent.press(screen.getByTestId('home.shortcut-filters'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/results', params: { sheet: 'filters', title: 'Produtos perto de você' } });
+    await fireEvent.press(screen.getByTestId('home.shortcut-discounts'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/results', params: { promo: '1', sort: 'discount', title: 'Maiores descontos' } });
+    await fireEvent.press(screen.getByTestId('home.shortcut-price'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/results', params: { sort: 'price_asc', title: 'Produtos perto de você' } });
+    await fireEvent.press(screen.getByTestId('home.shortcut-favorites'));
+    expect(router.push).toHaveBeenLastCalledWith('/favorites');
+  });
+
+  it('com loja avaliada aparece "Melhor avaliação" e abre as lojas por nota', async () => {
+    mockStores.mockImplementation(async (params: { minRating?: number }) => ({ data: params.minRating ? [storeCard()] : [], nextCursor: null }));
+    await renderScreen(<CustomerHome />);
+    await fireEvent.press(await screen.findByTestId('home.shortcut-rating'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/results', params: { tab: 'stores', sort: 'rating', title: 'Lojas perto de você' } });
+    expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ minRating: 1, limit: 1 }), expect.anything());
+  });
+
+  it('todas as categorias na grade, sem rolagem lateral (5 colunas em 390)', async () => {
+    const many = categories();
+    many.data = Array.from({ length: 11 }, (_, i) => ({ ...many.data[0]!, id: `c${i}`, name: `Categoria ${i}` }));
+    mockCategories.mockResolvedValue(many);
+    mockHome.mockResolvedValue(homeData({ availableCategoryIds: many.data.map((c) => c.id) }));
+    await renderScreen(<CustomerHome />);
+    await screen.findByTestId('home.category-c10');
+    expect(screen.getAllByTestId(/^home\.category-c/)).toHaveLength(11);
+    expect(categoryColumns(390, 1)).toBe(5);
+    expect(categoryColumns(360, 1)).toBe(5);
+    expect(categoryColumns(320, 1)).toBe(4);
+    expect(categoryColumns(390, 1.6)).toBe(3);
+  });
+
+  it('categorias falharam: "Tentar de novo" só no bloco, o resto da Início segue', async () => {
+    mockCategories.mockRejectedValue(new ApiError({ kind: 'server', status: 500 }));
+    await renderScreen(<CustomerHome />);
+    expect(await screen.findByTestId('home.section-error-categories')).toBeOnTheScreen();
+    expect(screen.getByTestId('home.store-s1')).toBeOnTheScreen();
   });
 
   it('retirada sem loja: explica e volta para entrega', async () => {

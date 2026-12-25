@@ -1,10 +1,10 @@
 // Único ponto de importação de ícones: Solar bold-duotone e linear (direcao-v3.md §4.2), módulo gerado só com os usados (pnpm assets:icons).
 // Os nomes antigos (Phosphor) foram mantidos para não mexer em cada tela; Plus, Minus, Check e X são desenhados à mão (a Solar não tem sinal solto).
 import { makeIcon, type IconComponent } from '../icons/Icon';
-import { Check, Minus, Plus, X } from '../icons/basic';
+import { Check, Minus, Pause, Play, Plus, X } from '../icons/basic';
 
 export type { IconComponent, IconProps } from '../icons/Icon';
-export { Check, Minus, Plus, X };
+export { Check, Minus, Pause, Play, Plus, X };
 
 export const Eye: IconComponent = makeIcon('eye');
 export const EyeSlash: IconComponent = makeIcon('eyeSlash');
