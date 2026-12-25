@@ -35,7 +35,7 @@ export class AppVersionController {
     return this.versions.list();
   }
 
-  /** SEC-236: o link vai para todos os aparelhos; exige segundo fator recente (`POST /v1/auth/reauth`) e só aceita os hosts de `APP_DOWNLOAD_HOSTS`. */
+  /** SEC-236: o link vai para todos os aparelhos; exige segundo fator recente (`POST /v1/auth/reauth`) e só aceita links dentro dos prefixos de `APP_DOWNLOAD_HOSTS`. */
   @AdminOnly('maintenance:write')
   @RequireReauth()
   @Put('admin/app-version/:platform')

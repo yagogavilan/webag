@@ -219,20 +219,20 @@ describe('v1.2: correções de segurança do modo direto', () => {
   });
 
   describe('SEC-236: link de "Atualize o app"', () => {
-    it('exige 2º fator recente e só aceita os hosts permitidos', async () => {
+    it('exige 2º fator recente e só aceita os prefixos permitidos (SEC-242)', async () => {
       const put = (downloadUrl: string) => ctx.http.put('/v1/admin/app-version/ios').set(auth(superAdmin)).send({ minVersion: null, latestVersion: '1.0.0', downloadUrl, reason: 'link do teste' });
       // O login com 2º fator vale por `reauth_min`; passado esse prazo a rota pede o código de novo.
       await ctx.db.update(sessions).set({ reauthAt: new Date(Date.now() - 3_600_000) }).where(eq(sessions.userId, superAdmin.userId));
       expect((await put('https://testflight.apple.com/join/abc').expect(403)).body.code).toBe('REAUTH_REQUIRED');
       await ctx.http.post('/v1/auth/reauth').set(auth(superAdmin)).send({ totpCode: totpAt(superAdmin.totpSecret!, 1) }).expect(204);
-      for (const bad of ['https://evil.example/app.apk', 'https://play.google.com.evil.example/x', 'https://play.google.com@evil.example/x', 'https://play.google.com:8443/x']) {
+      for (const bad of ['https://evil.example/app.apk', 'https://play.google.com.evil.example/x', 'https://play.google.com@evil.example/x', 'https://play.google.com:8443/x', 'https://expo.dev/artifacts/eas/x.apk', 'https://play.google.com/store/apps/details?id=com.outro', 'https://testflight.apple.com/join/outro']) {
         expect((await put(bad).expect(400)).body.errors[0].field).toBe('downloadUrl');
       }
       await put('https://testflight.apple.com/join/abc').expect(200);
       expect((await ctx.http.get('/v1/config/app-version?platform=ios&version=0.1.0').expect(200)).body.downloadUrl).toBe('https://testflight.apple.com/join/abc');
       const [trail] = await ctx.db.select().from(auditLog).where(and(eq(auditLog.action, 'app_release.set'), eq(auditLog.targetId, 'app:ios')));
       expect(trail!.after).toMatchObject({ downloadUrl: 'https://testflight.apple.com/join/abc' });
-      await put('https://apps.apple.com/br/app/x/id1').expect(200);
+      await put('https://play.google.com/apps/testing/br.com.webag.app').expect(200);
     });
   });
 

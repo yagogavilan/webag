@@ -34,6 +34,8 @@ export default defineConfig({
       WEB_PUBLIC_URL: 'http://www.webag.test',
       BFF_SHARED_SECRET: 'test-bff-shared-secret-0123456789abcdef',
       STORAGE_DRIVER: 'memory',
+      // SEC-242: prefixos fixos nos testes (não depende do .env de quem roda).
+      APP_DOWNLOAD_HOSTS: 'https://play.google.com/apps/testing/br.com.webag.app,https://testflight.apple.com/join/abc',
       // Mais rápido nos testes que exercitam o fluxo de retry de rede; o comportamento é o mesmo.
       REFRESH_REUSE_WINDOW_SECONDS: '30',
     },

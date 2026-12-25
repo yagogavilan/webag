@@ -21234,7 +21234,7 @@ export const ListAppReleasesResponse = zod.object({
 
 
 /**
- * 400 se `minVersion` for maior que `latestVersion` ou o link não for https de um host da lista `APP_DOWNLOAD_HOSTS` (padrão: play.google.com, apps.apple.com, testflight.apple.com; comparação exata, sem porta nem usuário). Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete).
+ * 400 se `minVersion` for maior que `latestVersion` ou o link não for https dentro de um dos prefixos de URL de `APP_DOWNLOAD_HOSTS` (SEC-242; padrão: a página e o teste interno da Play do pacote `br.com.webag.app`; TestFlight e App Store entram pela configuração do servidor; sem porta nem usuário, caminho por segmento inteiro). O link é gravado normalizado. Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete).
  * @summary Define versão mínima, última e link (super admin, auditado)
  */
 export const SetAppReleaseParams = zod.object({
@@ -21253,7 +21253,7 @@ export const setAppReleaseBodyReasonMax = 300;
 export const SetAppReleaseBody = zod.object({
   "minVersion": zod.string().regex(setAppReleaseBodyMinVersionRegExp).nullable(),
   "latestVersion": zod.string().regex(setAppReleaseBodyLatestVersionRegExp).nullable(),
-  "downloadUrl": zod.url().max(setAppReleaseBodyDownloadUrlMax).nullable().describe('Só https e só host permitido (SEC-236)'),
+  "downloadUrl": zod.url().max(setAppReleaseBodyDownloadUrlMax).nullable().describe('Só https e só dentro dos prefixos permitidos (SEC-236, SEC-242)'),
   "reason": zod.string().min(setAppReleaseBodyReasonMin).max(setAppReleaseBodyReasonMax)
 })
 

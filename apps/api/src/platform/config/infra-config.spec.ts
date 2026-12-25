@@ -48,9 +48,9 @@ describe('nginx: geolocalização só nos painéis (B3, WB-421)', () => {
 });
 
 describe('APP_DOWNLOAD_HOSTS chega à API em produção (SEC-236, DEC-161)', () => {
-  const STORES = 'play.google.com,apps.apple.com,testflight.apple.com';
+  const STORES = 'https://play.google.com/store/apps/details?id=br.com.webag.app,https://play.google.com/apps/testing/br.com.webag.app';
 
-  it('o compose repassa a variável, com as lojas oficiais como padrão', () => {
+  it('o compose repassa a variável, com os prefixos do app da Webag na Play como padrão', () => {
     expect(infra('docker-compose.prod.yml')).toContain(`APP_DOWNLOAD_HOSTS: \${APP_DOWNLOAD_HOSTS:-${STORES}}`);
   });
 

@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import type { Env } from '../../platform/config/env.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
+import { matchesDownloadPrefix } from '../../platform/config/download-links.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AuditService } from './audit.service.js';
 import { appReleases } from './db/schema.js';
@@ -25,15 +26,9 @@ export class AppVersionService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** SEC-236: só https, sem usuário, senha nem porta, e host EXATO da lista. */
+  /** SEC-236 / SEC-242: só https, sem usuário, senha nem porta, e dentro de um prefixo de `APP_DOWNLOAD_HOSTS`. */
   private allowedLink(url: string): boolean {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return false;
-    }
-    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === '' && parsed.port === '' && this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }).includes(parsed.hostname);
+    return matchesDownloadPrefix(url, this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }));
   }
 
   private present(platform: AppPlatform, row: typeof appReleases.$inferSelect | undefined) {
@@ -71,18 +66,20 @@ export class AppVersionService {
     // Sem link, a tela "Atualize o app" não teria saída.
     if (min && !input.downloadUrl) throw errors.validation([{ field: 'downloadUrl', message: 'Informe o link para atualizar.' }]);
     if (input.downloadUrl && !this.allowedLink(input.downloadUrl)) {
-      throw errors.validation([{ field: 'downloadUrl', message: `Use um link de: ${this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }).join(', ')}.` }]);
+      throw errors.validation([{ field: 'downloadUrl', message: `Use um link que comece por: ${this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }).join(', ')}.` }]);
     }
+    // Grava a forma normalizada: o que foi conferido é exatamente o que o aparelho abre.
+    const downloadUrl = input.downloadUrl ? new URL(input.downloadUrl).href : null;
     const row = await this.db.transaction(async (tx) => {
       const [before] = await tx.select().from(appReleases).where(eq(appReleases.platform, platform)).for('update');
-      const values = { minVersion: input.minVersion, latestVersion: input.latestVersion, downloadUrl: input.downloadUrl, updatedAt: new Date(), updatedBy: ctx.principal?.userId ?? null };
+      const values = { minVersion: input.minVersion, latestVersion: input.latestVersion, downloadUrl, updatedAt: new Date(), updatedBy: ctx.principal?.userId ?? null };
       const [after] = await tx.insert(appReleases).values({ platform, ...values }).onConflictDoUpdate({ target: appReleases.platform, set: values }).returning();
       await this.audit.record(tx, ctx, {
         action: 'app_release.set',
         targetType: 'platform',
         targetId: `app:${platform}`,
         before: before ? { minVersion: before.minVersion, latestVersion: before.latestVersion, downloadUrl: before.downloadUrl } : null,
-        after: { minVersion: input.minVersion, latestVersion: input.latestVersion, downloadUrl: input.downloadUrl },
+        after: { minVersion: input.minVersion, latestVersion: input.latestVersion, downloadUrl },
         reason: input.reason,
       });
       return after!;

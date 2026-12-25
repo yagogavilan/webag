@@ -607,7 +607,7 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       const get = async (query: string) => (await ctx.http.get(`/v1/config/app-version?${query}`).expect(200)).body;
       expect(await get('platform=android&version=0.1.0')).toMatchObject({ minVersion: null, updateRequired: false, updateAvailable: false });
       const put = (who: TestAdmin, platform: string, body: Record<string, unknown>) => ctx.http.put(`/v1/admin/app-version/${platform}`).set(auth(who)).send(body);
-      const body = { minVersion: '1.2.0', latestVersion: '1.10.0', downloadUrl: 'https://play.google.com/apps/testing/br.com.webag', reason: 'nova versão do teste' };
+      const body = { minVersion: '1.2.0', latestVersion: '1.10.0', downloadUrl: 'https://play.google.com/apps/testing/br.com.webag.app', reason: 'nova versão do teste' };
       await put(ops, 'android', body).expect(403);
       // SEC-236: a rota exige o 2º fator recente (passado o prazo do login).
       await ctx.db.update(sessions).set({ reauthAt: new Date(Date.now() - 3_600_000) }).where(eq(sessions.userId, superAdmin.userId));

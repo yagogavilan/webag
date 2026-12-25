@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseTrustProxy } from '../http/client-ip.js';
+import { DEFAULT_DOWNLOAD_PREFIXES, downloadPrefixError } from './download-links.js';
 
 /** Valores de desenvolvimento (infra/env.example). Em produção o boot falha se algum deles for usado (SEC-080). */
 export const DEV_JWT_ACCESS_SECRET = 'dev-only-insecure-change-me-0123456789abcdef';
@@ -52,13 +53,23 @@ export const envSchema = z
     /** Token de acesso do Expo ("enhanced push security"); opcional. */
     EXPO_ACCESS_TOKEN: z.string().optional(),
     CORS_ORIGINS: csv,
-    /** SEC-236: hosts aceitos no link da tela "Atualize o app" (comparação exata). Padrão: as lojas oficiais e o TestFlight. */
+    /**
+     * SEC-236 / SEC-242: PREFIXOS de URL aceitos no link da tela "Atualize o app" (separados por vírgula). O nome ficou de quando era lista de
+     * hosts. Padrão: a página e o teste interno da Play do pacote da Webag; o link do TestFlight e o da App Store entram quando existirem.
+     */
     APP_DOWNLOAD_HOSTS: z.preprocess(
       (v) => (v === '' ? undefined : v),
       z
         .string()
-        .default('play.google.com,apps.apple.com,testflight.apple.com')
-        .transform((value) => value.split(',').map((h) => h.trim().toLowerCase()).filter((h) => h.length > 0)),
+        .default(DEFAULT_DOWNLOAD_PREFIXES)
+        .transform((value, ctx) => {
+          const prefixes = value.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+          for (const prefix of prefixes) {
+            const error = downloadPrefixError(prefix);
+            if (error) ctx.addIssue({ code: 'custom', message: `prefixo "${prefix}": ${error}` });
+          }
+          return prefixes;
+        }),
     ),
     /**
      * Proxies confiáveis na frente da API: número de saltos (nginx = 1; 0 = IP do socket) OU lista de IP/CIDR
