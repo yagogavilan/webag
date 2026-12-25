@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMerchant } from '@/features/lojista/store-context';
 import { Banner, Button, CheckboxField, Dialog, RadioCards, SelectField, TextField, ui, useToast, cx } from '@/components/ui';
 import { catalogApi, catalogErrorMessage, catalogKeys, type BulkResult, type ProductSummary } from '@/lib/api/catalog';
 import { formatCents } from '@/lib/format';
@@ -67,6 +68,7 @@ export function BulkBar({ storeId, selected, canChangePrice, actions = ['pause',
 }
 
 function BulkDialog({ mode, storeId, selected, onClose, onDone }: { mode: Mode; storeId: string; selected: BulkSelectable[]; onClose: () => void; onDone: (ids: string[], result?: BulkResult) => void }) {
+  const receiveWord = useMerchant().store.data?.direct ? 'resultado simulado' : 'você recebe';
   const client = useQueryClient();
   const toast = useToast();
   const online = useOnline();
@@ -250,7 +252,7 @@ function BulkDialog({ mode, storeId, selected, onClose, onDone }: { mode: Mode; 
                         {lines.map((line) => (
                           <li key={line.productId} className="wb-text-body">
                             {line.name}: {formatCents(line.fromCents)} → {formatCents(line.toCents)}
-                            {line.youReceiveCents !== null ? ` (você recebe ${formatCents(line.youReceiveCents)})` : ''}
+                            {line.youReceiveCents !== null ? ` (${receiveWord} ${formatCents(line.youReceiveCents)})` : ''}
                             {line.exceedsLimit ? ' · variação grande' : ''}
                           </li>
                         ))}

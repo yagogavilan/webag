@@ -9,7 +9,7 @@ import { Badge, Banner, Button, EmptyState, ErrorState, SkeletonRows, Tabs, cx, 
 import { useMerchant } from '@/features/lojista/store-context';
 import { LojistaNoAccess } from '@/features/loja/settings-screen';
 import { ApiError } from '@/lib/api/errors';
-import { PERIOD_LABEL, financeApi, financeKeys, periodOf, type PeriodId } from '@/lib/api/finance';
+import { PERIOD_LABEL, financeApi, financeKeys, periodOf, type PeriodId, type StoreFinanceSummary } from '@/lib/api/finance';
 import { formatClock, formatCents, formatDateTime } from '@/lib/format';
 import { canSeeFinance } from '@/lib/lojista-access';
 import { asRoute } from '@/lib/routes';
@@ -29,16 +29,16 @@ export function FinancePage() {
   const store = query.data;
   if (query.isPending) return <SkeletonRows rows={4} height={96} label="Carregando o financeiro" />;
   if (!store || !canSeeFinance(store)) return <LojistaNoAccess />;
-  return <Finance storeId={store.id} />;
+  return <Finance storeId={store.id} direct={Boolean(store.direct)} />;
 }
 
-function Finance({ storeId }: { storeId: string }) {
+function Finance({ storeId, direct }: { storeId: string; direct: boolean }) {
   const [periodId, setPeriodId] = useState<PeriodId>('30d');
   const [tab, setTab] = useState<Tab>('summary');
   const period = periodOf(periodId);
   return (
     <div className={s.page}>
-      <PageHeader title="Financeiro" description="Vendas, comissão do Webag e o que você recebe." />
+      <PageHeader title="Financeiro" description={direct ? 'Vendas e comissão do Webag no período de teste. Nada é cobrado.' : 'Vendas, comissão do Webag e o que você recebe.'} />
       <div className={s.periods} role="group" aria-label="Período">
         {(Object.keys(PERIOD_LABEL) as PeriodId[]).map((id) => (
           <button key={id} type="button" className={cx(s.chip, periodId === id && s.chipOn, 'wb-text-body-strong')} aria-pressed={periodId === id} onClick={() => setPeriodId(id)} data-testid={T(`period-${id}`)}>
@@ -52,16 +52,49 @@ function Finance({ storeId }: { storeId: string }) {
         onChange={setTab}
         tabs={[
           { id: 'summary', label: 'Resumo', testId: T('tab-summary') },
-          { id: 'payments', label: 'Recebimentos', testId: T('tab-payments') },
+          // Sem pagamento no app não há recebimento nem repasse a acompanhar.
+          ...(direct ? [] : [{ id: 'payments' as const, label: 'Recebimentos', testId: T('tab-payments') }]),
           { id: 'statement', label: 'Extrato', testId: T('tab-statement') },
         ]}
       />
-      {tab === 'statement' ? <Statement storeId={storeId} period={period} /> : <Summary storeId={storeId} period={period} view={tab} />}
+      {tab === 'statement' ? <Statement storeId={storeId} period={period} /> : <Summary storeId={storeId} period={period} view={tab} direct={direct} />}
     </div>
   );
 }
 
-function Summary({ storeId, period, view }: { storeId: string; period: { from: string; to: string }; view: 'summary' | 'payments' }) {
+/** WB-417: a conta dos pedidos de teste entregues, separada de qualquer dinheiro real e nunca somada a ele. */
+function SimulatedSummary({ simulated }: { simulated: NonNullable<StoreFinanceSummary['simulated']> }) {
+  return (
+    <section className={s.page} aria-labelledby="fin-sim" data-testid={T('simulated')}>
+      <h2 id="fin-sim" className="wb-text-title2" style={{ margin: 0 }}>Pedidos de teste</h2>
+      <div>
+        <Badge tone="warning">Simulada, não cobrada</Badge>
+      </div>
+      {simulated.orders === 0 ? (
+        <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('simulated-empty')}>Sem comissão no período: {money(simulated.commission)}. Ela aparece quando um pedido é entregue.</p>
+      ) : null}
+      <ul className={s.kpis} aria-label="Resumo dos pedidos de teste">
+        <li className={s.kpi} data-testid={T('kpi-result')}>
+          <p className={cx('wb-text-caption-strong', s.kpiLabel)}>Resultado simulado</p>
+          <p className={s.kpiValue}>{money(simulated.result)}</p>
+          <p className={cx('wb-text-caption', s.kpiNote)}>{simulated.orders} {simulated.orders === 1 ? 'pedido entregue' : 'pedidos entregues'}</p>
+        </li>
+      </ul>
+      <dl className={s.sum}>
+        <dt>Vendas (produtos)</dt>
+        <dd data-testid={T('sim-gross')}>{money(simulated.gross)}</dd>
+        <dt>Entrega da loja</dt>
+        <dd data-testid={T('sim-delivery')}>{money(simulated.deliveryFee)}</dd>
+        <dt>Comissão Webag (simulada)</dt>
+        <dd data-testid={T('sim-commission')}>- {money(simulated.commission)}</dd>
+        <dt className={s.sumStrong}>Resultado simulado</dt>
+        <dd className={s.sumStrong}>{money(simulated.result)}</dd>
+      </dl>
+    </section>
+  );
+}
+
+function Summary({ storeId, period, view, direct }: { storeId: string; period: { from: string; to: string }; view: 'summary' | 'payments'; direct: boolean }) {
   const online = useOnline();
   const router = useRouter();
   const query = useQuery({ queryKey: financeKeys.summary(storeId, period), queryFn: () => financeApi.summary(storeId, period) });
@@ -69,6 +102,12 @@ function Summary({ storeId, period, view }: { storeId: string; period: { from: s
   if (query.isError && !query.data) return <ErrorState offline={!online || (query.error instanceof ApiError && query.error.isNetwork)} onRetry={() => void query.refetch()} testId={T('error')} />;
   const data = query.data;
   if (!data) return null;
+  if (direct) {
+    const zero = { amount: 0, currency: 'BRL' as const };
+    return <SimulatedSummary simulated={data.simulated ?? { orders: 0, gross: zero, deliveryFee: zero, commission: zero, result: zero }} />;
+  }
+  // Pedidos de teste antigos continuam visíveis depois que o pagamento for ligado, em quadro próprio.
+  const testBlock = data.simulated && data.simulated.orders > 0 ? <SimulatedSummary simulated={data.simulated} /> : null;
   if (data.sales.orders === 0 && view === 'summary') {
     return <EmptyState icon={Wallet} title="Ainda sem vendas" text="Quando o primeiro pedido for pago, os números aparecem aqui." actionLabel="Ver meus pedidos" onAction={() => router.push(asRoute('/lojista/pedidos'))} testId={T('empty')} />;
   }
@@ -116,6 +155,7 @@ function Summary({ storeId, period, view }: { storeId: string; period: { from: s
         </li>
       </ul>
       <SalesChart storeId={storeId} period={period} />
+      {testBlock}
       <section className={s.block} aria-labelledby="fin-comp" data-testid={T('summary')}>
         <h2 id="fin-comp" className="wb-text-title2">Como chegamos neste valor</h2>
         <dl className={s.sum}>
@@ -191,9 +231,13 @@ function Statement({ storeId, period }: { storeId: string; period: { from: strin
             <li key={row.orderId} className={s.stmtRow} data-testid={T(`payment-${row.orderId}`)}>
               <span className="wb-text-body-strong">{row.number}</span>
               <span className={cx('wb-text-body-strong', s.num)}>{money(row.net)}</span>
-              <span className="wb-text-caption">{formatDateTime(row.paidAt)} · Vendas {money(row.gross)} · Comissão {money(row.commission)}</span>
+              <span className="wb-text-caption">
+                {formatDateTime(row.paidAt)} · Vendas {money(row.gross)}
+                {row.settlement === 'direct' && row.deliveryFee ? ` · Entrega ${money(row.deliveryFee)}` : ''} · Comissão {money(row.commission)}
+                {row.settlement === 'direct' ? ' (simulada)' : ''}
+              </span>
               <span className={s.num}>
-                <Badge tone={row.payoutStatus === 'released' ? 'success' : row.payoutStatus === 'in_grace' ? 'warning' : 'neutral'}>{PAYOUT_LABEL[row.payoutStatus]}</Badge>
+                <Badge tone={row.payoutStatus === 'released' ? 'success' : row.payoutStatus === 'in_grace' || row.payoutStatus === 'direct' ? 'warning' : 'neutral'}>{PAYOUT_LABEL[row.payoutStatus]}</Badge>
               </span>
             </li>
           ))}

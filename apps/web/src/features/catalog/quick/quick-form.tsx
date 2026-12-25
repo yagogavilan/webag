@@ -92,10 +92,11 @@ function EarningsHint({ priceCents }: { priceCents: number | null }) {
   if (!canSeeSalesValues(data)) return <p className={cx('wb-text-caption', ui.muted)} style={{ margin: 0 }}>O preço deve incluir a comissão da Webag.</p>;
   const pct = data?.commissionPct ?? null;
   const result = priceCents && priceCents > 0 && pct !== null ? youReceive(priceCents, pct, worstProviderFeePct(data?.providerFeePct)) : null;
+  const direct = data?.direct === true;
   return (
     <div className={q.earnings} role="status" aria-live="polite" data-testid={T('earnings')}>
       <p className="wb-text-body" style={{ margin: 0 }}>
-        {pct === null ? 'Não conseguimos calcular agora. Você pode publicar e conferir depois.' : result ? <>Você recebe cerca de <strong>{formatCents(result.receive)}</strong></> : 'Informe o preço para ver quanto você recebe.'}
+        {pct === null ? 'Não conseguimos calcular agora. Você pode publicar e conferir depois.' : result ? <>{direct ? 'Resultado simulado:' : 'Você recebe cerca de'} <strong>{formatCents(result.receive)}</strong></> : direct ? 'Informe o preço para ver o resultado simulado.' : 'Informe o preço para ver quanto você recebe.'}
       </p>
     </div>
   );

@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
+import { useMerchant } from '@/features/lojista/store-context';
 import { Banner, Button, CheckboxField, ErrorState, MessageState, SkeletonRows, TextField, cx, ui } from '@/components/ui';
 import { catalogApi, catalogErrorMessage, catalogKeys, type ProductTableRow } from '@/lib/api/catalog';
 import { ApiError } from '@/lib/api/errors';
@@ -40,6 +41,8 @@ export function priceChangeNote(fromCents: number, toCents: number, limitPct: nu
 
 function PriceTable({ storeId, owner }: { storeId: string; owner: boolean }) {
   const online = useOnline();
+  // ADR-021: sem pagamento no app o valor é o resultado simulado, não dinheiro a receber.
+  const receiveLabel = useMerchant().store.data?.direct ? 'Resultado simulado' : 'Você recebe';
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [undo, setUndo] = useState<UndoBatch | null>(null);
   // Depois de um reajuste ou de um desfazer, as linhas recomeçam do valor do servidor (o estado local da linha só lê a prop ao montar).
@@ -120,14 +123,14 @@ function PriceTable({ storeId, owner }: { storeId: string; owner: boolean }) {
               <tr>
                 <th scope="col">Produto</th>
                 <th scope="col">Preço (R$)</th>
-                <th scope="col">Você recebe</th>
+                <th scope="col">{receiveLabel}</th>
                 <th scope="col">Estoque</th>
                 <th scope="col"><span className={ui.srOnly}>Situação</span></th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <Line key={`${row.id}:${generation}`} storeId={storeId} row={row} limitPct={limitPct} selected={selected.has(row.id)} onSelect={(checked) => toggle(row.id, checked)} />
+                <Line key={`${row.id}:${generation}`} storeId={storeId} row={row} limitPct={limitPct} receiveLabel={receiveLabel} selected={selected.has(row.id)} onSelect={(checked) => toggle(row.id, checked)} />
               ))}
             </tbody>
           </table>
@@ -140,7 +143,7 @@ function PriceTable({ storeId, owner }: { storeId: string; owner: boolean }) {
 
 type RowState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'confirm'; note: string } | { kind: 'error'; message: string; retry: boolean };
 
-function Line({ storeId, row, limitPct, selected, onSelect }: { storeId: string; row: ProductTableRow; limitPct: number; selected: boolean; onSelect: (checked: boolean) => void }) {
+function Line({ storeId, row, limitPct, receiveLabel, selected, onSelect }: { storeId: string; row: ProductTableRow; limitPct: number; receiveLabel: string; selected: boolean; onSelect: (checked: boolean) => void }) {
   const client = useQueryClient();
   const online = useOnline();
   const [price, setPrice] = useState<number | null>(row.basePriceCents);
@@ -246,7 +249,7 @@ function Line({ storeId, row, limitPct, selected, onSelect }: { storeId: string;
           data-testid={T(`price-${row.id}`)}
         />
       </td>
-      <td data-label="Você recebe" className="wb-text-body" data-testid={T(`receive-${row.id}`)}>{receive !== null ? formatCents(receive) : '—'}</td>
+      <td data-label={receiveLabel} className="wb-text-body" data-testid={T(`receive-${row.id}`)}>{receive !== null ? formatCents(receive) : '—'}</td>
       <td data-label="Estoque">
         {row.singleVariantId ? (
           <>

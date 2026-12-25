@@ -54,6 +54,9 @@ export function ReceiveLines({ priceCents, promoCents, onUsePrice }: { priceCent
   const pct = data?.commissionPct ?? null;
   const feePct = worstProviderFeePct(data?.providerFeePct);
   const main = price && pct !== null ? youReceive(price, pct, feePct) : null;
+  // ADR-021: sem pagamento no app não há tarifa de provedor nem dinheiro a receber; a comissão é simulada.
+  const direct = data?.direct === true;
+  const label = direct ? 'Resultado simulado' : 'Você recebe';
   return (
     <div className={ui.stack}>
       <p className={cx('wb-text-caption', ui.muted)} style={{ margin: 0 }} data-testid={T('price-hint')}>
@@ -66,24 +69,24 @@ export function ReceiveLines({ priceCents, promoCents, onUsePrice }: { priceCent
         {pct === null ? (
           <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-unavailable')}>Não conseguimos calcular agora. Você pode publicar e conferir depois.</p>
         ) : !price || !main ? (
-          <p className="wb-text-caption" style={{ margin: 0 }}>Informe o preço para ver quanto você recebe.</p>
+          <p className="wb-text-caption" style={{ margin: 0 }}>{direct ? 'Informe o preço para ver o resultado simulado.' : 'Informe o preço para ver quanto você recebe.'}</p>
         ) : (
           <>
-            <p className="wb-text-body-strong" style={{ margin: 0 }} aria-label={`Você recebe, estimado, ${spoken(main.receive)}`} data-testid={T('receive-value')}>Você recebe {formatCents(main.receive)} <span className="wb-text-caption">(estimado)</span></p>
+            <p className="wb-text-body-strong" style={{ margin: 0 }} aria-label={`${label}, estimado, ${spoken(main.receive)}`} data-testid={T('receive-value')}>{label} {formatCents(main.receive)} <span className="wb-text-caption">{direct ? '(não cobrado)' : '(estimado)'}</span></p>
             <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-commission')}>Comissão da Webag: {pctText(pct)} ({formatCents(main.commission)}).</p>
-            {feePct > 0 ? (
+            {direct ? null : feePct > 0 ? (
               <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-fee')}>Tarifa do Mercado Pago: até {pctText(feePct)} ({formatCents(main.fee)}), pela forma de pagamento mais cara.</p>
             ) : (
               <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-fee')}>A tarifa do Mercado Pago é descontada à parte.</p>
             )}
-            {promo ? <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-promo-line')}>Na promoção você recebe {formatCents(youReceive(promo, pct, feePct).receive)}.</p> : null}
+            {promo ? <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T('receive-promo-line')}>{direct ? 'Na promoção o resultado simulado é' : 'Na promoção você recebe'} {formatCents(youReceive(promo, pct, feePct).receive)}.</p> : null}
             <p className={cx('wb-text-caption', ui.muted)} style={{ margin: 0 }} data-testid={T('receive-estimate-note')}>
-              Valor estimado: a tarifa real depende de como o cliente paga e aparece no seu extrato.
+              {direct ? 'Teste: a comissão é simulada e não é cobrada.' : 'Valor estimado: a tarifa real depende de como o cliente paga e aparece no seu extrato.'}
             </p>
           </>
         )}
       </div>
-      {pct !== null ? (
+      {pct !== null && !direct ? (
         <div>
           <Button variant="text" onClick={() => setCalc(true)} data-testid={T('receive-calc-link')}>Quero receber um valor</Button>
         </div>
@@ -91,9 +94,9 @@ export function ReceiveLines({ priceCents, promoCents, onUsePrice }: { priceCent
       {calc && pct !== null ? <CalcDialog pct={pct} feePct={feePct} onClose={() => setCalc(false)} onUse={(cents) => { onUsePrice(cents); setCalc(false); }} /> : null}
       {how ? (
         <Dialog title="Como funciona" onClose={() => setHow(false)} testId={T('receive-how-sheet')} actions={<Button size="lg" onClick={() => setHow(false)}>Entendi</Button>}>
-          <p className="wb-text-body" style={{ margin: 0 }}>Exemplo: preço R$ 100,00, menos a comissão {pct === null ? '' : `(${pctText(pct)}) `}e a tarifa do Mercado Pago, é o valor que você recebe.</p>
-          <p className="wb-text-body" style={{ margin: 0 }}>A Webag retém a comissão de cada venda. O percentual da sua loja é definido pela Webag. Vale a comissão do dia da venda.</p>
-          <p className="wb-text-body" style={{ margin: 0 }}>A tarifa do Mercado Pago também sai do seu valor. Para não errar para menos, a conta usa a forma de pagamento mais cara (PIX ou cartão). O extrato mostra a tarifa real de cada venda.</p>
+          <p className="wb-text-body" style={{ margin: 0 }}>Exemplo: preço R$ 100,00, menos a comissão {pct === null ? '' : `(${pctText(pct)}) `}{direct ? 'é o resultado simulado.' : 'e a tarifa do Mercado Pago, é o valor que você recebe.'}</p>
+          <p className="wb-text-body" style={{ margin: 0 }}>{direct ? 'No teste a comissão é só calculada, nunca cobrada.' : 'A Webag retém a comissão de cada venda.'} O percentual da sua loja é definido pela Webag. Vale a comissão do dia da venda.</p>
+          {direct ? null : <p className="wb-text-body" style={{ margin: 0 }}>A tarifa do Mercado Pago também sai do seu valor. Para não errar para menos, a conta usa a forma de pagamento mais cara (PIX ou cartão). O extrato mostra a tarifa real de cada venda.</p>}
         </Dialog>
       ) : null}
     </div>
