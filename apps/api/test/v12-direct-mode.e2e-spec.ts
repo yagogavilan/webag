@@ -437,7 +437,7 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       expect(await ctx.db.select().from(ledgerTransactions).where(eq(ledgerTransactions.orderId, o.orderId))).toEqual([]);
       const summary = (await ctx.http.get(`/v1/stores/${shop.store.id}/finance/summary?from=${today()}&to=${today()}`).set(auth(shop.owner)).expect(200)).body;
       expect(summary.simulated.commission.amount).toBe(0);
-      expect((await ctx.db.select().from(orderEvents).where(eq(orderEvents.orderId, o.orderId))).at(-1)!.toStatus).toBe('delivered');
+      expect((await ctx.db.select().from(orderEvents).where(eq(orderEvents.orderId, o.orderId)).orderBy(orderEvents.id)).at(-1)!.toStatus).toBe('delivered');
     });
   });
 
