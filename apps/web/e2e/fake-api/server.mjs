@@ -176,6 +176,7 @@ const PERMS = {
   'legal:read': ['super_admin', 'operations', 'finance', 'support'],
   'legal:write': ['super_admin'],
   'audit:read': ['super_admin'],
+  'audit:own': ['super_admin', 'operations', 'finance', 'support'],
   'admins:manage': ['super_admin'],
   'stores:read': ['super_admin', 'operations', 'support'],
   'stores:write': ['super_admin', 'operations'],
@@ -491,10 +492,12 @@ route('POST', '/v1/privacy/requests', { public: true }, (req, res, ctx) => {
 route('GET', '/__test/privacy-requests', { public: true }, (req, res) => json(res, 200, { data: privacyRequests }));
 
 // auditoria
-route('GET', '/v1/admin/audit-log', { perm: 'audit:read' }, (req, res, ctx) => {
+route('GET', '/v1/admin/audit-log', { perm: 'audit:own' }, (req, res, ctx) => {
   const q = ctx.query;
   const limit = Math.min(Number(q.get('limit') ?? 50), 100);
-  let rows = audit.filter((a) => (!q.get('actorId') || a.actorId === q.get('actorId')) && (!q.get('action') || a.action === q.get('action')) && (!q.get('targetType') || a.targetType === q.get('targetType')) && (!q.get('targetId') || a.targetId === q.get('targetId')) && (!q.get('from') || a.at >= q.get('from')) && (!q.get('to') || a.at <= q.get('to')));
+  // Como a API: super admin vê tudo; os demais, só as próprias ações.
+  const actorId = ctx.user.profile === 'super_admin' ? q.get('actorId') : ctx.user.id;
+  let rows = audit.filter((a) => (!actorId || a.actorId === actorId) && (!q.get('action') || a.action === q.get('action')) && (!q.get('targetType') || a.targetType === q.get('targetType')) && (!q.get('targetId') || a.targetId === q.get('targetId')) && (!q.get('from') || a.at >= q.get('from')) && (!q.get('to') || a.at <= q.get('to')));
   const cursor = q.get('cursor');
   if (cursor) rows = rows.filter((a) => a.id < Number(cursor));
   const page = rows.slice(0, limit);
@@ -1819,19 +1822,31 @@ const standingOf = (userId) => {
 route('GET', '/v1/admin/users/:id/direct-orders', { perm: 'users:read' }, (req, res, ctx) => json(res, 200, standingOf(ctx.params[0])));
 route('POST', '/v1/admin/users/:id/direct-orders/unblock', { perm: 'users:block' }, (req, res, ctx) => {
   unblocked.add(ctx.params[0]);
-  record(req, ctx, { action: 'user.direct_unblock', targetType: 'user', targetId: ctx.params[0], reason: ctx.body.reason });
+  record(req, ctx, { action: 'user.direct_orders_unblock', actorName: ctx.user.name, targetType: 'user', targetId: ctx.params[0], reason: ctx.body.reason, after: { waivedOrders: standingOf(ctx.params[0]).occurrences.map((o) => o.orderId) } });
   json(res, 200, standingOf(ctx.params[0]));
 });
 route('GET', '/v1/admin/finance/commissions', { perm: 'reports:finance' }, (req, res, ctx) => {
   const totals = (count, commission) => ({ orders: count, sales: money(commission * 10), commission: money(commission) });
   json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, data: [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', simulated: totals(3, 2697), real: totals(0, 0) }], totals: { simulated: totals(3, 2697), real: totals(0, 0) } });
 });
+// DEC-161: `settlement` escolhe o bloco de vendas; `simulated` é sempre o teste e `commission`/`net` sempre o real.
+const settlementOf = (ctx, s) => ctx.query.get('settlement') ?? (s.direct ? 'direct' : 'in_app');
+const deliveredDirect = (s) => [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct' && o.status === 'delivered');
 route('GET', '/v1/stores/:id/finance/summary', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
   if (!s) return;
-  const delivered = [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct' && o.status === 'delivered').length;
+  const delivered = deliveredDirect(s).length;
+  const settlement = settlementOf(ctx, s);
+  const count = settlement === 'direct' ? delivered : 0;
   const zero = money(0);
-  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, sales: { period: {}, orders: delivered, gross: money(delivered * 9490), averageTicket: money(delivered ? 9490 : 0) }, commission: { charged: zero, returned: zero, net: zero }, providerFees: zero, refunds: zero, net: zero, receivable: {}, simulated: { orders: delivered, gross: money(delivered * 8990), deliveryFee: money(delivered * 500), commission: money(delivered * 899), result: money(delivered * 8591) } });
+  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, settlement, sales: { period: {}, orders: count, gross: money(count * 9490), averageTicket: money(count ? 9490 : 0) }, commission: { charged: zero, returned: zero, net: zero }, providerFees: zero, refunds: zero, net: zero, receivable: {}, simulated: { orders: delivered, gross: money(delivered * 8990), deliveryFee: money(delivered * 500), commission: money(delivered * 899), result: money(delivered * 8591) } });
+});
+route('GET', '/v1/stores/:id/finance/statement', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  if (!s) return;
+  const only = ctx.query.get('settlement');
+  const rows = only === 'in_app' ? [] : deliveredDirect(s);
+  json(res, 200, { data: rows.map((o) => ({ orderId: o.id, number: o.number, paidAt: o.createdAt, orderStatus: o.status, gross: money(8990), commission: money(899), providerFee: money(0), refunds: money(0), net: money(8591), payoutStatus: 'direct', settlement: 'direct', commissionSimulated: true, deliveryFee: money(500) })), nextCursor: null });
 });
 const banners = new Map();
 // Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.

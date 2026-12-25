@@ -74,6 +74,8 @@ export interface LegalDocument {
 }
 
 export interface AuditRow {
+  /** Nome do ator no cadastro (contrato: `AuditEntry.actorName`). */
+  actorName?: string | null;
   id: number;
   at: string;
   actorId: string | null;

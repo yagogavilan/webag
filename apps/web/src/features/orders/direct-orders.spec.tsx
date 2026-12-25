@@ -104,7 +104,7 @@ describe('cadastro sem conta de recebimento (WB-401 C2)', () => {
 
 describe('financeiro do lojista no teste (WB-417)', () => {
   it('mostra o resultado simulado, sem recebimentos nem "Você recebe"', async () => {
-    const summary = { period: {}, sales: { orders: 1, gross: money(10600), averageTicket: money(10600) }, commission: { charged: money(0), returned: money(0), net: money(0) }, providerFees: money(0), refunds: money(0), net: money(0), receivable: {}, simulated: { orders: 1, gross: money(10000), deliveryFee: money(600), commission: money(1000), result: money(9600) } };
+    const summary = { period: {}, sales: { orders: 0, gross: money(0), averageTicket: money(0) }, commission: { charged: money(0), returned: money(0), net: money(0) }, providerFees: money(0), refunds: money(0), net: money(0), receivable: {}, simulated: { orders: 1, gross: money(10000), deliveryFee: money(600), commission: money(1000), result: money(9600) } };
     const api = { id: 's1', status: 'approved', documentType: 'cpf', document: '', legalName: null, name: 'Casa Bela', phone: null, whatsapp: null, mainCategoryId: null, address: null, reviewItems: [], submittedAt: null, decisionReason: null, createdAt: '2026-12-01T00:00:00Z', role: 'owner', paymentAccountRequired: false };
     vi.stubGlobal(
       'fetch',

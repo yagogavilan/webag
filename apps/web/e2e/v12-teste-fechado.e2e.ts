@@ -151,6 +151,13 @@ test.describe('Admin no teste fechado', () => {
     await page.getByTestId('admin.bloqueio-teste.reason').fill('Falha da loja');
     await page.getByTestId('admin.bloqueio-teste.confirm').click();
     await expect(page.getByTestId('admin.bloqueio-teste.state')).toHaveText('Pode pedir');
+    // O registro aparece na aba Desbloqueados da lista de bloqueados.
+    await page.goto('/admin/clientes');
+    await page.getByTestId('admin.clientes.tab-unblocked').click();
+    const unblocked = page.getByRole('list', { name: 'Clientes desbloqueados' }).getByRole('listitem').first();
+    await expect(unblocked).toContainText('Ana C.');
+    await expect(unblocked).toContainText('Falha da loja');
+    await expect(unblocked).toContainText('2 faltas deixaram de contar');
   });
 });
 
@@ -185,7 +192,14 @@ test.describe('Lojista no teste fechado', () => {
     await page.goto('/lojista/financeiro');
     await expect(page.getByTestId('lojista.financeiro.kpi-result')).toContainText('85,91');
     await expect(page.getByText('Simulada, não cobrada').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Vendas do teste' })).toBeVisible();
     await expect(page.getByText(/Mercado Pago/)).toHaveCount(0);
+    // DEC-161: o extrato separa as vendas do teste das reais.
+    await page.getByTestId('lojista.financeiro.tab-statement').click();
+    await expect(page.getByTestId('lojista.financeiro.statement-direct')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId(`lojista.financeiro.payment-${order.id}`)).toContainText('Simulado');
+    await page.getByTestId('lojista.financeiro.statement-in_app').click();
+    await expect(page.getByTestId('lojista.financeiro.statement-empty')).toHaveText('Sem vendas reais neste período.');
   });
 
   test('celular 390 px: o painel da loja no teste não pede Mercado Pago', async ({ page }) => {
