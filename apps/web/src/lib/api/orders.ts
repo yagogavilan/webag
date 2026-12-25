@@ -7,6 +7,7 @@ import { apiRequest } from './client';
  * (ver `docs/arquitetura/pendencias-contrato-web-lojista.md`, seção Onda 4C).
  */
 export type { OrderStatus, OrderTimelineEntry, StoreOrder, StoreOrderAction, StoreOrderCounts, StoreOrderPage, StoreOrderSummary };
+
 export type OrderScope = 'new' | 'in_progress' | 'history';
 export interface AdvanceExtra {
   /** Retirada: os 4 dígitos que o cliente informa. */

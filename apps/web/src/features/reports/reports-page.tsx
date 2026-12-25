@@ -171,6 +171,23 @@ export function ReportsPage() {
         <EmptyState icon={ChartBar} title="Sem dados neste período" text="Tente outro período ou tire um filtro." actionLabel="Limpar filtros" onAction={clear} testId={T('empty')} />
       ) : (
         <>
+          {data.bySettlement && (data.bySettlement.test.orders > 0 || data.settlement === 'direct') ? (
+            <section aria-labelledby="split-title" data-testid={T('by-settlement')}>
+              <h2 id="split-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Teste e vendas reais, separados</h2>
+              <ul className={k.kpis}>
+                {([['test', 'Teste (sem pagamento)', data.bySettlement.test], ['real', 'Vendas reais', data.bySettlement.real]] as const).map(([id, label, totals]) => (
+                  <li key={id} className={k.kpi} data-testid={T(`split-${id}`)}>
+                    <span className="wb-text-caption">{label}</span>
+                    <p className={k.kpiValue}>{formatCents(totals.gmv.amount)}</p>
+                    <span className="wb-text-caption">{totals.orders} {totals.orders === 1 ? 'pedido' : 'pedidos'}, {totals.deliveredOrders} concluídos</span>
+                  </li>
+                ))}
+              </ul>
+              <p className={cx('wb-text-caption', k.muted)}>
+                Os números abaixo são {data.settlement === 'direct' ? 'do teste (nada foi cobrado)' : 'das vendas reais'}. Os dois nunca são somados.
+              </p>
+            </section>
+          ) : null}
           <ul className={k.kpis} aria-label="Indicadores">
             <Kpi id="orders" label="Pedidos" value={String(data.kpis.orders)} speak={`${data.kpis.orders} pedidos`} definition={KPI_DEFINITION.orders} pct={data.variation.ordersPct} />
             <Kpi id="gmv" label="GMV" value={formatCents(data.kpis.gmv.amount)} speak={formatCents(data.kpis.gmv.amount)} definition={KPI_DEFINITION.gmv} pct={data.variation.gmvPct} />

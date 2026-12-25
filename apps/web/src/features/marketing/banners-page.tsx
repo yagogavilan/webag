@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp, CheckCircle, Clock, Image as ImageIcon, PencilSimple, Prohibit, Trash, WarningCircle } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, CheckCircle, Clock, Copy, DotsSixVertical, Image as ImageIcon, PencilSimple, Prohibit, Trash, WarningCircle } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
@@ -12,7 +12,7 @@ import { adminStoresApi } from '@/lib/api/admin-stores';
 import { campaignKeys, promoApi, type AdminPromoPage } from '@/lib/api/admin-campaigns';
 import { adminDirectApi, adminDirectKeys } from '@/lib/api/admin-direct';
 import { ApiError } from '@/lib/api/errors';
-import { marketingApi, marketingKeys, type AdminBanner, type CreateBannerRequest, type Highlight } from '@/lib/api/admin-marketing';
+import { isOpenEnded, marketingApi, marketingKeys, type AdminBanner, type CreateBannerRequest, type Highlight } from '@/lib/api/admin-marketing';
 import { saveErrorMessage } from '@/lib/api/messages';
 import { formatDateTime, formatPct, fromLocalInput, toLocalInput } from '@/lib/format';
 import { tid } from '@/lib/testid';
@@ -37,13 +37,15 @@ function useMaxLive(enabled: boolean): number {
 }
 
 /** Nova ordem e só as posições que precisam mudar (banners criados sem posição vêm todos com 0: trocar os dois não bastaria). */
-export function reorderChanges<B extends { id: string; position: number }>(list: B[], index: number, delta: -1 | 1): { id: string; position: number }[] {
+export function moveChanges<B extends { id: string; position: number }>(list: B[], from: number, to: number): { id: string; position: number }[] {
   const next = [...list];
-  const [moved] = next.splice(index, 1);
-  if (!moved || index + delta < 0 || index + delta > list.length - 1) return [];
-  next.splice(index + delta, 0, moved);
+  if (from === to || to < 0 || to > list.length - 1) return [];
+  const [moved] = next.splice(from, 1);
+  if (!moved) return [];
+  next.splice(to, 0, moved);
   return next.flatMap((banner, position) => (banner.position === position ? [] : [{ id: banner.id, position }]));
 }
+export const reorderChanges = <B extends { id: string; position: number }>(list: B[], index: number, delta: -1 | 1): { id: string; position: number }[] => moveChanges(list, index, index + delta);
 
 const smallest = (urls: Record<string, string>): string | null => Object.keys(urls).sort((a, b) => Number(a) - Number(b)).map((w) => urls[w]).find(Boolean) ?? null;
 
@@ -167,6 +169,9 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
   const [rowError, setRowError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const max = useMaxLive(editable);
+  // Arraste com o mouse; as setas continuam para teclado, leitor de tela e toque (WCAG 2.5.7).
+  const [dragging, setDragging] = useState<number | null>(null);
+  const duplicate = useMutation({ mutationFn: (id: string) => marketingApi.duplicateBanner(id), onSuccess: () => client.invalidateQueries({ queryKey: marketingKeys.banners }) });
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Parameters<typeof marketingApi.updateBanner>[1] }) => marketingApi.updateBanner(id, body),
     onSuccess: () => client.invalidateQueries({ queryKey: marketingKeys.banners }),
@@ -182,14 +187,23 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
       setRowError(bannerError(error, max));
     }
   }
-  async function move(list: AdminBanner[], index: number, delta: -1 | 1) {
-    const changes = reorderChanges(list, index, delta);
+  async function copy(b: AdminBanner) {
+    setRowError(null);
+    try {
+      await duplicate.mutateAsync(b.id);
+      toast.show('Cópia criada, pausada.');
+    } catch (error) {
+      setRowError(bannerError(error, max, 'Não foi possível duplicar. Nada foi alterado.'));
+    }
+  }
+  async function move(list: AdminBanner[], index: number, to: number) {
+    const changes = moveChanges(list, index, to);
     const me = list[index];
     if (!me || changes.length === 0) return;
     setRowError(null);
     try {
       for (const change of changes) await patch.mutateAsync({ id: change.id, body: { position: change.position } });
-      toast.show(`Ordem salva. ${me.title} é o ${index + delta + 1}º.`);
+      toast.show(`Ordem salva. ${me.title} é o ${to + 1}º.`);
     } catch (error) {
       setRowError(bannerError(error, max));
     }
@@ -207,7 +221,7 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
             {rowError ? <Banner tone="danger" testId={T('row-error')}>{rowError}</Banner> : null}
             <div className={m.toolbar}>
               <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('live-count')}>
-                O app mostra nesta ordem. Use as setas para mudar. {live.length} de {max} no ar.
+                O app mostra nesta ordem. Arraste ou use as setas. {live.length} de {max} no ar.
               </p>
               <Button variant="secondary" onClick={() => setPreviewing(true)} disabled={!anyLive} data-testid={T('phone-preview')}>Ver no celular</Button>
             </div>
@@ -226,9 +240,18 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
                     const status = bannerStatus(b);
                     const thumb = smallest(b.image.urls);
                     return (
-                      <tr key={b.id} data-testid={T(`row-${b.id}`)}>
+                      <tr
+                        key={b.id}
+                        data-testid={T(`row-${b.id}`)}
+                        draggable={editable && !patch.isPending}
+                        onDragStart={(e) => { setDragging(index); e.dataTransfer?.setData('text/plain', b.id); }}
+                        onDragOver={(e) => { if (dragging !== null) e.preventDefault(); }}
+                        onDrop={(e) => { e.preventDefault(); if (dragging !== null) void move(sorted, dragging, index); setDragging(null); }}
+                        onDragEnd={() => setDragging(null)}
+                      >
                         <td data-primary>
                           <span className={k.start}>
+                            {editable ? <DotsSixVertical size={20} aria-hidden="true" style={{ cursor: 'grab', flex: 'none' }} /> : null}
                             <span className="wb-text-caption" data-testid={T(`row-${b.id}-position`)}>{index + 1}º</span>
                             <Thumb url={thumb} />
                             <span className="wb-text-body-strong">{b.title}</span>
@@ -236,7 +259,7 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
                         </td>
                         <td data-label="Destino">{DEST_LABEL[b.destination.type]}{b.destination.code ? ` (${b.destination.code})` : ''}</td>
                         <td data-label="Cidades">{cityName(cities, b.cityId)}</td>
-                        <td data-label="Período">{formatDateTime(b.startsAt)} a {formatDateTime(b.endsAt)}</td>
+                        <td data-label="Período">{isOpenEnded(b) ? `desde ${formatDateTime(b.startsAt)}, sem fim` : `${formatDateTime(b.startsAt)} a ${formatDateTime(b.endsAt)}`}</td>
                         <td data-label="Status"><StatusBadge status={status} testId={T(`row-${b.id}-status`)} /></td>
                         <td data-label="Resultado" className={ui.mono}>{b.impressions ?? 0} impressões · {b.clicks ?? 0} cliques · taxa {formatPct(b.ctrPct)}</td>
                         {editable ? (
@@ -247,9 +270,10 @@ function BannerList({ cities, editable, onEdit, onNew }: { cities: City[]; edita
                         {editable ? (
                           <td>
                             <span className={k.reorder}>
-                              <button type="button" className={ui.iconButton} aria-label={`Subir ${b.title}`} disabled={index === 0 || patch.isPending} onClick={() => void move(sorted, index, -1)} data-testid={T(`row-${b.id}-up`)}><ArrowUp size={20} aria-hidden="true" /></button>
-                              <button type="button" className={ui.iconButton} aria-label={`Descer ${b.title}`} disabled={index === sorted.length - 1 || patch.isPending} onClick={() => void move(sorted, index, 1)} data-testid={T(`row-${b.id}-down`)}><ArrowDown size={20} aria-hidden="true" /></button>
+                              <button type="button" className={ui.iconButton} aria-label={`Subir ${b.title}`} disabled={index === 0 || patch.isPending} onClick={() => void move(sorted, index, index - 1)} data-testid={T(`row-${b.id}-up`)}><ArrowUp size={20} aria-hidden="true" /></button>
+                              <button type="button" className={ui.iconButton} aria-label={`Descer ${b.title}`} disabled={index === sorted.length - 1 || patch.isPending} onClick={() => void move(sorted, index, index + 1)} data-testid={T(`row-${b.id}-down`)}><ArrowDown size={20} aria-hidden="true" /></button>
                               <button type="button" className={ui.iconButton} aria-label={`Editar ${b.title}`} onClick={() => onEdit(b)} data-testid={T(`row-${b.id}-edit`)}><PencilSimple size={20} aria-hidden="true" /></button>
+                              <button type="button" className={ui.iconButton} aria-label={`Duplicar ${b.title}`} disabled={duplicate.isPending} onClick={() => void copy(b)} data-testid={T(`row-${b.id}-duplicate`)}><Copy size={20} aria-hidden="true" /></button>
                               <button type="button" className={ui.iconButton} aria-label={`Excluir ${b.title}`} onClick={() => setDeleting(b)} data-testid={T(`row-${b.id}-delete`)}><Trash size={20} aria-hidden="true" /></button>
                             </span>
                           </td>
@@ -341,7 +365,8 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
   const [destCode, setDestCode] = useState(banner?.destination.code ?? '');
   const [cityId, setCityId] = useState(banner?.cityId ?? '');
   const [startsAt, setStartsAt] = useState(banner ? toLocalInput(banner.startsAt) : '');
-  const [endsAt, setEndsAt] = useState(banner ? toLocalInput(banner.endsAt) : '');
+  const initialEnd = banner && !isOpenEnded(banner) ? toLocalInput(banner.endsAt) : '';
+  const [endsAt, setEndsAt] = useState(initialEnd);
   const [image, setImage] = useState<PickedImage | null>(null);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -351,7 +376,7 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
   const existing = banner ? smallest(banner.image.urls) : null;
   const preview = image?.preview ?? existing;
 
-  const dirty = Boolean(image) || title !== (banner?.title ?? fromPage?.title ?? '') || destType !== (banner?.destination.type ?? (fromPage ? 'promo' : 'store')) || destId !== (banner?.destination.id ?? fromPage?.id ?? '') || destCode !== (banner?.destination.code ?? '') || cityId !== (banner?.cityId ?? '') || startsAt !== (banner ? toLocalInput(banner.startsAt) : '') || endsAt !== (banner ? toLocalInput(banner.endsAt) : '');
+  const dirty = Boolean(image) || title !== (banner?.title ?? fromPage?.title ?? '') || destType !== (banner?.destination.type ?? (fromPage ? 'promo' : 'store')) || destId !== (banner?.destination.id ?? fromPage?.id ?? '') || destCode !== (banner?.destination.code ?? '') || cityId !== (banner?.cityId ?? '') || startsAt !== (banner ? toLocalInput(banner.startsAt) : '') || endsAt !== initialEnd;
   const close = () => (dirty ? setDiscarding(true) : onClose());
 
   function validate(): boolean {
@@ -363,7 +388,7 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
     const s = startsAt ? fromLocalInput(startsAt) : new Date().toISOString();
     const e = fromLocalInput(endsAt);
     if (!s) next.startsAt = 'Confira a data de início.';
-    if (!e) next.endsAt = 'Informe quando termina.';
+    if (endsAt && !e) next.endsAt = 'Confira a data de fim.';
     if (s && e && Date.parse(e) <= Date.parse(s)) next.endsAt = 'O fim precisa ser depois do começo.';
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -380,7 +405,8 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
       destinationCode: destType === 'coupon' || destType === 'campaign' ? destCode : null,
       // "Começa em" vazio = agora.
       startsAt: startsAt ? fromLocalInput(startsAt)! : new Date().toISOString(),
-      endsAt: fromLocalInput(endsAt)!,
+      // "Termina em" vazio = sem data para terminar.
+      endsAt: endsAt ? fromLocalInput(endsAt)! : null,
       active,
     };
     try {
@@ -449,7 +475,7 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
           </SelectField>
           <div className={k.grid2}>
             <TextField label="Começa em" hint="Em branco = agora." type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} error={errors.startsAt} data-testid={T('start-input')} />
-            <TextField label="Termina em" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} error={errors.endsAt} data-testid={T('end-input')} />
+            <TextField label="Termina em" hint="Em branco = sem fim." type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} error={errors.endsAt} data-testid={T('end-input')} />
           </div>
           <p className={cx('wb-text-caption', k.muted)} style={{ margin: 0 }}>Só anuncie desconto, prazo ou frete que o app cumpre.</p>
         </div>
@@ -482,7 +508,7 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
             </>
           }
         >
-          <p className="wb-text-body" style={{ margin: 0 }}>Ele aparece para quem está em {cityName(cities, cityId || null)} e sai em {endsAt ? formatDateTime(fromLocalInput(endsAt) ?? '') : 'breve'}.</p>
+          <p className="wb-text-body" style={{ margin: 0 }}>Ele aparece para quem está em {cityName(cities, cityId || null)} {endsAt ? `e sai em ${formatDateTime(fromLocalInput(endsAt) ?? '')}` : 'e fica no ar até você pausar ou excluir'}.</p>
         </Dialog>
       ) : null}
     </>

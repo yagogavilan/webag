@@ -4,7 +4,7 @@ import type { AdminProfile } from './session-types';
  * Matriz de menu e edição do admin (onda-1b-contas.md §AD0, alinhada a `permissions.ts` da API).
  * Só decide o que desenhar; quem barra de verdade é a API (403).
  */
-export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao' | 'financeiro' | 'versao_app' | 'convidados' | 'notificacoes';
+export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao' | 'financeiro' | 'versao_app' | 'convidados' | 'notificacoes' | 'clientes';
 
 const ALL_PROFILES: readonly AdminProfile[] = ['super_admin', 'operations', 'finance', 'support'];
 
@@ -47,6 +47,8 @@ const VIEW: Record<AdminSection, readonly AdminProfile[]> = {
   convidados: ['super_admin', 'operations'],
   // v1.2 (DEC-149): Operação vê, só o super admin liga, desliga e altera limites.
   notificacoes: ['super_admin', 'operations'],
+  // DEC-156: suporte só vê; desbloquear é de Operação e Super admin.
+  clientes: ['super_admin', 'operations', 'support'],
 };
 
 const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
@@ -83,6 +85,7 @@ const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
   versao_app: ['super_admin'],
   convidados: ['super_admin', 'operations'],
   notificacoes: ['super_admin'],
+  clientes: ['super_admin', 'operations'],
 };
 
 export function canView(profile: AdminProfile | null, section: AdminSection): boolean {
@@ -139,6 +142,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'pedidos', label: 'Pedidos', href: '/admin/pedidos', group: 'operation' },
   { section: 'lojas', label: 'Lojas', href: '/admin/lojas', group: 'operation' },
   { section: 'usuarios', label: 'Usuários', href: '/admin/usuarios', group: 'operation' },
+  { section: 'clientes', label: 'Clientes bloqueados', shortLabel: 'Bloqueados', href: '/admin/clientes', group: 'operation' },
   { section: 'convidados', label: 'Convidados do teste', shortLabel: 'Convidados', href: '/admin/convidados', group: 'operation' },
   { section: 'disputas', label: 'Disputas de troca', shortLabel: 'Disputas', href: '/admin/disputas', group: 'operation' },
   { section: 'estornos', label: 'Estornos', href: '/admin/estornos', group: 'operation' },

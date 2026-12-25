@@ -51,6 +51,15 @@ describe('próximo passo no pedido sem pagamento (WB-402)', () => {
 describe('cartão do pedido de teste (DEC-151)', () => {
   const server = (calls = mockFetch((url, init) => (init.method === 'POST' ? json({ ...order(), items: [], timeline: [] }) : undefined), ...storeHandlers(store))) => calls;
 
+  it('mostra a comissão simulada no cartão; sem permissão de ver valores não mostra (WB-417)', () => {
+    vi.stubGlobal('fetch', server().impl);
+    const view = renderLojista(<ul><OrderCard order={order({ commission: money(899), commissionSimulated: true })} now={Date.now()} online /></ul>).result;
+    expect(screen.getByTestId('lojista.orders.card-o1-commission')).toHaveTextContent('8,99');
+    view.unmount();
+    renderLojista(<ul><OrderCard order={order({ commission: null })} now={Date.now()} online /></ul>);
+    expect(screen.queryByTestId('lojista.orders.card-o1-commission')).not.toBeInTheDocument();
+  });
+
   it('diz "não cobrar", nunca "Pago no app", e confirma a entrega só com o código', async () => {
     const { impl, calls } = server();
     vi.stubGlobal('fetch', impl);

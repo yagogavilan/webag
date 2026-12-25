@@ -110,6 +110,11 @@ export function OrderCard({ order, now, online }: Props) {
         </p>
         {isStoreDelivery(order) ? null : <ReadyBy orderId={order.id} readyByAt={order.readyByAt} now={now} />}
         {order.total ? <p className={cx('wb-text-title2', s.total)}>{formatCents(order.total.amount)}</p> : null}
+        {isDirect(order) && order.commission && order.commission.amount > 0 ? (
+          <p className="wb-text-caption" style={{ margin: 0 }} data-testid={T(`card-${order.id}-commission`)}>
+            Comissão Webag (simulada, não cobrada): {formatCents(order.commission.amount)}
+          </p>
+        ) : null}
         {left !== null ? (
           <p className={s.countdown} data-testid={T(`card-${order.id}-countdown`)}>
             <span className={s.countdownValue}>{`${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`}</span>

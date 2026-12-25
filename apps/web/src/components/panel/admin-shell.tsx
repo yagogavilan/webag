@@ -51,6 +51,7 @@ const ICONS: Record<AdminSection, SolarName> = {
   versao_app: 'phone',
   convidados: 'mail',
   notificacoes: 'bell',
+  clientes: 'account',
 };
 
 const TEST_IDS: FrameTestIds = {

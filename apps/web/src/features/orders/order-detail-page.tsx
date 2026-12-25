@@ -31,7 +31,9 @@ const T = (id: string) => ltid('order', id);
 
 /** WB-417 C1/C4: conta do pedido de teste. Comissão congelada no pedido, marcada como simulada; sem taxa de pagamento. */
 function SimulatedValues({ values }: { values: NonNullable<StoreOrder['values']> }) {
-  const result = values.storeResult?.amount ?? values.total.amount - values.commission.amount;
+  const commission = values.commission.amount - (values.commissionReturned?.amount ?? 0);
+  const refunded = values.refunded?.amount ?? 0;
+  const result = values.storeResult?.amount ?? values.total.amount - refunded - commission;
   return (
     <section className={s.block} aria-labelledby="blk-values" data-testid={T('summary')}>
       <h2 id="blk-values" className="wb-text-title2">Valores</h2>
@@ -47,8 +49,14 @@ function SimulatedValues({ values }: { values: NonNullable<StoreOrder['values']>
         ) : null}
         <dt>Entrega da loja</dt>
         <dd>{formatCents(values.delivery.amount)}</dd>
-        <dt>Comissão Webag (simulada)</dt>
-        <dd data-testid={T('commission-simulated')}>- {formatCents(values.total.amount - result)}</dd>
+        <dt>Comissão Webag{values.commissionPct === undefined ? '' : ` (${String(values.commissionPct).replace('.', ',')}%)`} (simulada)</dt>
+        <dd data-testid={T('commission-simulated')}>- {formatCents(commission)}</dd>
+        {refunded > 0 ? (
+          <>
+            <dt>Devolvido ao cliente</dt>
+            <dd data-testid={T('refunded')}>- {formatCents(refunded)}</dd>
+          </>
+        ) : null}
         <dt className={s.sumStrong}>Resultado da loja (simulado)</dt>
         <dd className={s.sumStrong} data-testid={T('result-simulated')}>{formatCents(result)}</dd>
       </dl>
