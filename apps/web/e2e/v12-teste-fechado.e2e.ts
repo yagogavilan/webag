@@ -55,6 +55,7 @@ test.describe('Admin no teste fechado', () => {
     await post('/__test/claim-guest', { email: 'amigo@exemplo.com' });
     await page.reload();
     await expect(page.getByText('E-mail confirmado')).toBeVisible();
+    await expect(page.getByText(/confirmou em \d/)).toBeVisible();
 
     await page.goto('/admin/versao-app');
     await page.getByTestId('admin.versao-app.edit-android').click();

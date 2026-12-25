@@ -139,7 +139,7 @@ export function TestGuestsPage() {
                 </div>
                 <span className={cx('wb-text-caption', ui.muted)}>
                   {[guest.name ? guest.email : null, guest.phone ? maskPhone(guest.phone) : null].filter(Boolean).join(' · ')}
-                  {guest.claimedAt ? ` · usou em ${formatDateTime(guest.claimedAt)}` : ''}
+                  {guest.claimedAt ? ` · confirmou em ${formatDateTime(guest.claimedAt)}` : ''}
                 </span>
                 {editable ? (
                   <div>
