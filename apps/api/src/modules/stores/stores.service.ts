@@ -28,6 +28,8 @@ import { isInRegion } from './domain/region.js';
 import { isStoreVisible } from './domain/visibility.js';
 import { GEOCODING_PROVIDER, type GeocodingProvider } from './geocoding.js';
 import type { ProfileInput } from './stores.schemas.js';
+import { PaymentsService } from '../payments/index.js';
+import { haversineM } from './domain/delivery.js';
 
 export type Store = typeof stores.$inferSelect;
 
@@ -55,6 +57,7 @@ export class StoresService {
     private readonly media: MediaService,
     private readonly commission: CommissionService,
     private readonly flags: FeatureFlagsService,
+    private readonly payments: PaymentsService,
   ) {}
 
   /** ADR-021: a conta de recebimento só é exigida com pagamento no app. */
@@ -286,6 +289,7 @@ export class StoresService {
       patch[field] = assetId;
     }
 
+    const moveAlertM = await this.params.getNumber('loja_ponto_alerta_m'); // antes da transação, para não segurar uma segunda conexão
     const updated = await this.db.transaction(async (tx) => {
       const [before] = await tx.select().from(stores).where(eq(stores.id, store.id)).for('update');
       if (!before) throw errors.notFound('Loja não encontrada.');
@@ -296,6 +300,11 @@ export class StoresService {
         .where(eq(stores.id, store.id))
         .returning();
       if (!row) throw new Error('Falha ao atualizar a loja');
+      // SEC-238: loja já aprovada que se muda para longe pede conferência humana (o antes e depois vão para a auditoria abaixo).
+      if (actor.kind === 'merchant' && before.status === 'approved' && before.lat !== null && before.lng !== null && row.lat !== null && row.lng !== null) {
+        const distanceM = Math.round(haversineM({ lat: before.lat, lng: before.lng }, { lat: row.lat, lng: row.lng }));
+        if (distanceM > moveAlertM) await this.payments.raiseAlertIn(tx, 'store_location_moved', { storeId: store.id, distanceM });
+      }
       if (input.extraCategoryIds !== undefined) {
         await tx.delete(storeExtraCategories).where(eq(storeExtraCategories.storeId, store.id));
         if (input.extraCategoryIds.length > 0) await tx.insert(storeExtraCategories).values(input.extraCategoryIds.map((categoryId) => ({ storeId: store.id, categoryId })));

@@ -53,6 +53,7 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('parcela_min_cents', 3000, 1000, undefined, 'Valor mínimo da parcela (centavos)', 'HIP-011'),
   int('pedido_max_cents', 200000, 10000, undefined, 'Valor máximo por pedido (centavos)', 'HIP-012'),
   int('raio_max_km', 15, 1, 50, 'Raio máximo de entrega, global (km; a loja não tem raio próprio, DEC-036b)', 'HIP-013'),
+  int('loja_ponto_alerta_m', 500, 100, 50000, 'Loja aprovada que move o ponto no mapa mais que isto (metros) gera alerta ao admin [HIPÓTESE]', 'SEC-238'),
   int('pedido_minimo_cents', 2000, 0, 50000, 'Pedido mínimo global, sobre o subtotal de produtos (centavos)', 'HIP-L12'),
   int('frete_gratis_acima_cents', 0, 0, 1000000, 'Entrega grátis acima deste subtotal (centavos; 0 desliga; subsídio da Webag)', 'HIP-L12'),
   int('logistica_sla_atribuir_min', 10, 1, 120, 'Espera sem motoboy que deixa a corrida amarela ("Espera longa", min)', 'HIP-L10'),

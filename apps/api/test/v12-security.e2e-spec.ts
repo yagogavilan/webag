@@ -216,6 +216,22 @@ describe('v1.2: correções de segurança do modo direto', () => {
       }
       expect(await alerts('store_no_show_rate', 'storeId', shop.store.id)).toHaveLength(1);
     });
+
+    it('"cliente ausente" não conta como cancelamento da loja no relatório por loja (fica à parte)', async () => {
+      const shop = await directShop();
+      const first = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      await markAbsent(shop, await orderFrom(shop, first));
+      const second = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      await storeAct(shop, await orderFrom(shop, second), 'refuse', { reason: 'sem estoque' }).expect(200);
+      const third = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      const cancelled = await orderFrom(shop, third);
+      await storeAct(shop, cancelled, 'accept').expect(200);
+      await storeAct(shop, cancelled, 'cancel', { reason: 'acabou' }).expect(200);
+
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const report = (await ctx.http.get(`/v1/admin/reports/test-summary?from=${today}&to=${today}`).set(auth(ops)).expect(200)).body;
+      expect(report.data.find((r: { storeId: string }) => r.storeId === shop.store.id)).toMatchObject({ orders: 3, refused: 1, cancelledByStore: 1, noShows: 1 });
+    });
   });
 
   describe('SEC-236: link de "Atualize o app"', () => {
@@ -247,6 +263,21 @@ describe('v1.2: correções de segurança do modo direto', () => {
       const trail = await ctx.db.select().from(auditLog).where(and(eq(auditLog.action, 'store.update'), eq(auditLog.targetId, id))).orderBy(auditLog.id);
       expect(trail.at(-1)!.before).toMatchObject({ lat: -23.2805, lng: -46.7445 });
       expect(trail.at(-1)!.after).toMatchObject({ lat: -23.29, lng: -46.75 });
+    });
+
+    it('loja aprovada que move o ponto para longe gera alerta para o admin; ajuste pequeno não', async () => {
+      const shop = await directShop();
+      const patch = (lat: number, lng: number) => ctx.http.patch(`/v1/stores/${shop.store.id}/profile`).set(auth(shop.owner)).send({ address: { cep: '07900-100', number: '12', city: 'Francisco Morato', street: 'Rua Um', lat, lng } });
+      await ctx.db.execute(sql`update stores set lat = -23.2805, lng = -46.7445 where id = ${shop.store.id}`);
+      await patch(-23.2815, -46.7445).expect(200); // ~110 m
+      expect(await alerts('store_location_moved', 'storeId', shop.store.id)).toHaveLength(0);
+      await patch(-23.3015, -46.7445).expect(200); // ~2,2 km
+      const raised = await alerts('store_location_moved', 'storeId', shop.store.id);
+      expect(raised).toHaveLength(1);
+      expect(raised[0]!.details).toMatchObject({ distanceM: expect.any(Number) });
+      expect((raised[0]!.details as { distanceM: number }).distanceM).toBeGreaterThan(2_000);
+      const listed = (await ctx.http.get('/v1/admin/alerts?limit=50&kind=store_location_moved').set(auth(ops)).expect(200)).body;
+      expect(listed.data.map((a: { id: string }) => a.id)).toContain(raised[0]!.id);
     });
   });
 

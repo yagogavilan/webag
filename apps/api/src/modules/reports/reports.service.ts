@@ -285,7 +285,8 @@ export class ReportsService {
 
   /**
    * WB-405: por loja, os pedidos CRIADOS no período e o que aconteceu com eles, a comissão simulada (só entregues, sem as devoluções), os
-   * seguidores de hoje, os avisos enviados no período e quem pediu 2 ou mais vezes. Só contagens: nenhum dado de cliente.
+   * seguidores de hoje, os avisos enviados no período e quem pediu 2 ou mais vezes. Só contagens: nenhum dado de cliente. "Cliente ausente" não é
+   * cancelamento da loja (mesma regra do índice da loja, RN-08): aparece só em `noShows`.
    */
   async testSummary(f: ReportFilters) {
     this.validate(f);
@@ -300,7 +301,7 @@ export class ReportsService {
              count(o.id) filter (where o.status = 'delivered')::int as delivered,
              count(o.id) filter (where o.status = 'refused')::int as refused,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'customer')::int as cancelled_by_customer,
-             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'store')::int as cancelled_by_store,
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'store' and o.no_show_at is null)::int as cancelled_by_store,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'system')::int as cancelled_by_system,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'admin')::int as cancelled_by_admin,
              count(o.id) filter (where o.no_show_at is not null and o.no_show_waived_at is null)::int as no_shows,

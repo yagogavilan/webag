@@ -60,6 +60,8 @@ export const ALERT_KINDS: Readonly<Record<string, AlertKindInfo>> = {
 
   store_no_show_rate: { label: 'Loja registra "cliente ausente" demais', area: 'stores', severity: 'warning', hint: 'A loja registrou mais de 3 ausências em 7 dias; confira se as entregas estão sendo tentadas e fale com a loja.', audience: [SUPER, OPS, SUP] },
 
+  store_location_moved: { label: 'Loja aprovada mudou o ponto no mapa', area: 'stores', severity: 'warning', hint: 'O ponto decide quem vê a loja e o raio de entrega; confirme o endereço com a loja e, se estiver errado, corrija a localização na ficha dela (antes e depois estão na auditoria).', audience: [SUPER, OPS, SUP] },
+
   // ---- logística
   delivery_auto_conclude_held: { label: 'Auto-conclusão da entrega retida (cliente disse que não recebeu)', area: 'logistics', severity: 'warning', hint: 'A entrega não foi concluída sozinha porque o cliente avisou que não recebeu; a operação decide.', audience: LOGISTICS },
   delivery_ready: { label: 'Pedido pronto aguardando motoboy', area: 'logistics', severity: 'info', hint: 'A loja marcou o pedido como pronto; atribua um motoboy na Logística.', audience: LOGISTICS },
