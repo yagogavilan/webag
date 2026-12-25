@@ -7,6 +7,7 @@ import { onSessionCleared, useSession } from '../../api/session';
 import { useToast } from '../../components/Toast';
 import { t } from '../../i18n';
 import { haptic } from '../../lib/haptics';
+import { isFollowingCached } from '../notices/hooks';
 
 export type FavoriteKind = 'store' | 'product';
 
@@ -56,6 +57,7 @@ export function useFavoriteIds(): FavoriteIds {
 export function clearFavoritesCache(client: QueryClient): void {
   client.removeQueries({ queryKey: ['favorites'] });
   client.removeQueries({ queryKey: ['search-history'] });
+  client.removeQueries({ queryKey: ['follows'] });
 }
 
 export function registerFavoritesCleanup(client: QueryClient): () => void {
@@ -101,7 +103,8 @@ export function useSetFavorite() {
       if (args.silent) return;
       if (args.on) toast.show(args.kind === 'store' ? t('store.favoriteAdded') : t('favorites.saved'));
       // "Desfazer" só para loja (spec v1.2 §4.1): o coração do card some de vista depois de rolar
-      else if (args.kind === 'store') toast.show(t('favorites.removed'), { label: t('favorites.undo'), onPress: () => mutation.mutate({ ...args, on: true, silent: true }) });
+      // favoritar e seguir são separados: quem segue é avisado de que os avisos continuam (spec §4.1)
+      else if (args.kind === 'store') toast.show(isFollowingCached(client, args.id) ? t('notices.keptOn') : t('favorites.removed'), { label: t('favorites.undo'), onPress: () => mutation.mutate({ ...args, on: true, silent: true }) });
       else toast.show(t('favorites.removed'));
     },
   });

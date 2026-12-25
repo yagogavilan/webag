@@ -14,6 +14,8 @@ import { ProductArt, objectFor } from '../../../src/art/ProductArt';
 import { MiniBag } from '../../../src/features/cart/MiniBag';
 import { Pressy } from '../../../src/motion';
 import { ReportButton } from '../../../src/features/report/ReportSheet';
+import { FollowRow } from '../../../src/features/notices/FollowRow';
+import { PushedNotice, StoreNews } from '../../../src/features/notices/StoreNews';
 import { deliveryEta } from '../../../src/features/catalog/eta';
 import { logoFallback } from '../../../src/features/catalog/image';
 import { deliveryUnavailable } from '../../../src/features/catalog/unavailable';
@@ -45,11 +47,12 @@ type Row =
   | { type: 'state' };
 
 const GAP = theme.space[3];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const COVER_H = 184;
 
 /** D8. Loja (WB-016): capa, logo, nota, aberta/fechada, taxa e tempo, retirada, trocas e vitrine por seções. Loja fechada é navegável (DEC-022). */
 export default function StoreScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, notice } = useLocalSearchParams<{ id: string; notice?: string }>();
   const router = useRouter();
   const online = useOnline();
   const point = useDeliveryPoint();
@@ -58,7 +61,7 @@ export default function StoreScreen() {
   const prefetch = usePrefetchCatalog();
   const [sectionId, setSectionId] = useState<string | null>(null);
   const products = useStoreProductsQuery(id, sectionId);
-  useRevalidateOnFocus([['store', id], ['store-products', id]]);
+  useRevalidateOnFocus([['store', id], ['store-products', id], ['store-notices', id]]);
   const { view: cart } = useCartView();
   const [sheet, setSheet] = useState<'exchange' | 'about' | null>(null);
   const favorite = useFavorite('store', id, store.data?.name ?? '');
@@ -231,6 +234,7 @@ export default function StoreScreen() {
       {sameStoreCart ? <MiniBag testID="store.cart-bar" /> : null}
       <ExchangePolicySheet onClose={() => setSheet(null)} store={data} visible={sheet === 'exchange'} />
       <AboutStoreSheet onClose={() => setSheet(null)} store={data} visible={sheet === 'about'} />
+      {typeof notice === 'string' && UUID.test(notice) ? <PushedNotice key={notice} noticeId={notice} storeId={data.id} /> : null}
     </Screen>
   );
 }
@@ -420,6 +424,9 @@ function StoreHeader({ store, favorite, onAbout, onExchange, onReviews, onShare,
             </View>
           ) : null}
         </View>
+
+        <FollowRow store={{ id: store.id, name: store.name }} />
+        <StoreNews storeId={store.id} />
 
         <ScrollView contentContainerStyle={styles.tickets} horizontal showsHorizontalScrollIndicator={false} style={styles.ticketsScroll}>
           {freeAbove ? <Ticket label={freeAbove} /> : null}

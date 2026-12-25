@@ -26,6 +26,11 @@ jest.mock('../src/api/catalog-api', () => ({
   setFavoriteStore: (...a: unknown[]) => mockSetFavorite(...a),
 }));
 
+jest.mock('../src/api/notices-api', () => ({
+  fetchStoreNotices: () => Promise.resolve({ data: [], nextCursor: null }),
+  fetchFollowState: (id: string) => Promise.resolve({ storeId: id, following: false, followedAt: null, consentVersion: '1', consentText: 'x' }),
+}));
+
 const item = (id: string, over = {}) => ({ id, name: `Produto ${id}`, sectionId: null, image: { urls: { '400': 'https://img.test/x.webp' } }, price: { amount: 5000, currency: 'BRL' }, originalPrice: null, discountPercent: null, available: true, ...over });
 
 beforeEach(async () => {

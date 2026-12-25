@@ -16,15 +16,16 @@ import { useOnline } from '../../lib/useOnline';
 import { Pressy } from '../../motion';
 import { theme } from '../../theme';
 
-export type ReportTarget = 'review' | 'product' | 'store';
+export type ReportTarget = 'review' | 'product' | 'store' | 'store_notice';
 type Reason = 'offensive' | 'false' | 'prohibited' | 'scam' | 'other';
 
 const REASONS: Record<ReportTarget, readonly Reason[]> = {
   review: ['offensive', 'false', 'scam', 'other'],
   product: ['offensive', 'false', 'prohibited', 'scam', 'other'],
   store: ['offensive', 'false', 'prohibited', 'scam', 'other'],
+  store_notice: ['offensive', 'false', 'prohibited', 'scam', 'other'],
 };
-const TITLES = { review: 'report.titleReview', product: 'report.titleProduct', store: 'report.titleStore' } as const;
+const TITLES = { review: 'report.titleReview', product: 'report.titleProduct', store: 'report.titleStore', store_notice: 'report.titleNotice' } as const;
 
 /**
  * DN1. Denunciar avaliação, produto ou loja (exigência das lojas de apps, WB-038). Folha em 3 toques: motivo, texto opcional, enviar.

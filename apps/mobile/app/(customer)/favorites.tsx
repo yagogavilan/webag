@@ -18,6 +18,9 @@ import { useToast } from '../../src/components/Toast';
 import { ProductTile } from '../../src/features/catalog/ProductTile';
 import { useDeliveryPoint } from '../../src/features/catalog/queries';
 import { FavoriteStoreRow } from '../../src/features/favorites/FavoriteStoreRow';
+import { FollowLine } from '../../src/features/notices/FollowLine';
+import { useFollowedIds } from '../../src/features/notices/hooks';
+import { usePushPermission } from '../../src/features/notices/usePushPermission';
 import { useSetFavorite, type FavoriteKind } from '../../src/features/favorites/hooks';
 import { t } from '../../src/i18n';
 import { useOnline } from '../../src/lib/useOnline';
@@ -37,6 +40,8 @@ export default function FavoritesScreen() {
   const mutation = useSetFavorite();
   const authed = session.status === 'authenticated';
   const point = useDeliveryPoint();
+  const followed = useFollowedIds(kind === 'store');
+  const push = usePushPermission(authed && (followed.data?.size ?? 0) > 0);
 
   // Aberta/fechada, nota e entrega não vêm na lista de favoritos: cruzamos com as lojas que alcançam o endereço atual
   const nearby = useQuery({
@@ -97,7 +102,7 @@ export default function FavoritesScreen() {
       {
         onError: () => setHiddenKey(key, false),
         onSuccess: () =>
-          toast.show(t('favorites.removed'), {
+          toast.show(f.kind === 'store' && followed.data?.has(id) ? t('notices.keptOn') : t('favorites.removed'), {
             label: t('favorites.undo'),
             onPress: () => {
               setHiddenKey(key, false);
@@ -147,6 +152,7 @@ export default function FavoritesScreen() {
       <FlashList
         contentContainerStyle={styles.pad}
         data={items}
+        extraData={`${followed.dataUpdatedAt}-${push.status}`}
         key={`${kind}-${columns}`}
         keyExtractor={(f) => (f.kind === 'store' ? `s-${f.store?.id}` : `p-${f.product?.id}`)}
         numColumns={kind === 'product' ? columns : 1}
@@ -159,6 +165,11 @@ export default function FavoritesScreen() {
             <FavoriteStoreRow
               card={cards.get(item.store.id)}
               favorite={item}
+              follow={
+                followed.data && (!item.unavailable || followed.data.has(item.store.id)) ? (
+                  <FollowLine following={followed.data.has(item.store.id)} onPushStatus={push.setStatus} pushStatus={push.status} store={{ id: item.store.id, name: item.store.name }} />
+                ) : null
+              }
               known={nearby.data !== undefined}
               onOpen={() => router.push(`/store/${item.store?.id}`)}
               onRemove={() => remove(item)}

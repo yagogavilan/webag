@@ -20,6 +20,17 @@ jest.mock('../src/api/catalog-api', () => ({
   fetchSearchStores: (...a: unknown[]) => mockStores(...a),
 }));
 
+const mockFollows = jest.fn();
+const mockFollowState = jest.fn();
+const mockPutFollow = jest.fn();
+const mockDeleteFollow = jest.fn();
+jest.mock('../src/api/notices-api', () => ({
+  fetchFollows: (...a: unknown[]) => mockFollows(...a),
+  fetchFollowState: (...a: unknown[]) => mockFollowState(...a),
+  putFollow: (...a: unknown[]) => mockPutFollow(...a),
+  deleteFollow: (...a: unknown[]) => mockDeleteFollow(...a),
+}));
+
 const storeFav = (id: string, over = {}) => ({ kind: 'store', unavailable: false, favoritedAt: '2026-11-10T10:00:00Z', store: { id, name: `Loja ${id}`, logo: { urls: {} } }, product: null, ...over });
 const productFav = (id: string, over = {}) => ({ kind: 'product', unavailable: false, favoritedAt: '2026-11-10T10:00:00Z', store: null, product: { id, name: `Produto ${id}`, image: { urls: {} }, price: { amount: 5000, currency: 'BRL' }, storeId: 's1', storeName: 'Casa Bela' }, ...over });
 
@@ -32,6 +43,7 @@ beforeEach(async () => {
   mockSetStore.mockResolvedValue(undefined);
   mockSetProduct.mockResolvedValue(undefined);
   mockStores.mockResolvedValue({ data: [], nextCursor: null });
+  mockFollows.mockResolvedValue({ data: [], nextCursor: null });
   await sessionStore.clear();
   await seedAddress('full');
 });
@@ -65,6 +77,31 @@ describe('Favoritos (D11)', () => {
     expect(await screen.findByText('Você ainda não favoritou nenhuma loja.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Ver lojas' }));
     expect(router.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('novidades por loja: ligar mostra o mesmo consentimento e só então envia (WB-413)', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [storeFav('s1')], nextCursor: null });
+    mockFollowState.mockResolvedValue({ storeId: 's1', following: false, followedAt: null, consentVersion: '1', consentText: 'A loja verá seu primeiro nome e seu bairro.' });
+    mockPutFollow.mockResolvedValue(undefined);
+    await renderScreen(<FavoritesScreen />);
+    expect(await screen.findByText('Novidades desligadas')).toBeOnTheScreen();
+    await fireEvent(screen.getByTestId('favorites.follow-s1'), 'valueChange', true);
+    expect(await screen.findByText('A loja verá seu primeiro nome e seu bairro.')).toBeOnTheScreen();
+    expect(mockPutFollow).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('favorites.follow-confirm-accept'));
+    await waitFor(() => expect(mockPutFollow).toHaveBeenCalledWith('s1', '1'));
+  });
+
+  it('quem segue e desfavorita é avisado de que os avisos continuam', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [storeFav('s1')], nextCursor: null });
+    mockFollows.mockResolvedValue({ data: [{ storeId: 's1', storeName: 'Loja s1', logo: { urls: {} }, available: true, followedAt: '2026-12-20T10:00:00Z' }], nextCursor: null });
+    await renderScreen(<FavoritesScreen />);
+    expect(await screen.findByText('Novidades ligadas')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Remover Loja s1 dos favoritos'));
+    await waitFor(() => expect(mockSetStore).toHaveBeenCalledWith('s1', false));
+    expect(await screen.findByText('Removida. Os avisos continuam ligados.')).toBeOnTheScreen();
   });
 
   it('remover some na hora, chama a API e o toast oferece "Desfazer"', async () => {
