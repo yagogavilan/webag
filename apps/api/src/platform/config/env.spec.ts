@@ -85,6 +85,15 @@ describe('validateEnv', () => {
       expect(() => validateEnv(prod)).not.toThrow();
     });
 
+    it('ADR-021: PAYMENT_PROVIDER=none sobe em produção sem NENHUMA credencial de pagamento; o fake segue recusado', () => {
+      const without = (keys: RegExp) => Object.fromEntries(Object.entries(prod).filter(([key]) => !keys.test(key)));
+      const noMp = without(/^MP_/);
+      expect(() => validateEnv({ ...noMp, PAYMENT_PROVIDER: 'none' })).not.toThrow();
+      expect(() => validateEnv({ ...noMp, PAYMENT_PROVIDER: 'fake' })).toThrow(/PAYMENT_PROVIDER/);
+      expect(() => validateEnv(noMp)).toThrow(/MP_ACCESS_TOKEN/); // mercadopago continua exigindo as chaves
+      expect(() => validateEnv(without(/^(MP_|PAYMENT_PROVIDER$)/))).toThrow(/PAYMENT_PROVIDER/); // o padrão é `fake`: esquecer a variável derruba o boot
+    });
+
     it('SEC-221: COOKIE_SECURE=true ou ausente sobe em produção; qualquer outro valor só é tolerado fora de produção', () => {
       expect(() => validateEnv({ ...prod, COOKIE_SECURE: 'true' })).not.toThrow();
       expect(() => validateEnv({ ...prod, NODE_ENV: 'development', COOKIE_SECURE: 'false' })).not.toThrow();

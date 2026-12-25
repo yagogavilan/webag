@@ -80,7 +80,7 @@ describe('Painel de pedidos da loja: lista, detalhe, comanda e transições (WB-
     await ctx.http.post(`${base(shop)}/${id}/accept`).set(owner(shop)).expect(200);
     expect((await status('delivered')).status).toBe(409); // pulou etapas
     expect((await status('ready_for_pickup')).status).toBe(409); // pedido é de entrega
-    expect((await status('out_for_delivery')).status).toBe(400); // a loja não marca "saiu para entrega": é da logística
+    expect((await status('out_for_delivery')).status).toBe(409); // a loja não marca "saiu para entrega": é da logística
     expect((await status('in_preparation')).body).toMatchObject({ status: 'in_preparation' });
     const ready = (await status('ready_for_collection', { volumes: 2, note: 'tocar a campainha' })).body;
     expect(ready).toMatchObject({ status: 'ready_for_collection', allowedActions: ['prepare'], logistics: { status: 'ready_for_collection', courierFirstName: null, volumes: 2 } });

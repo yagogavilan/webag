@@ -29,6 +29,12 @@ describe('estados da corrida (RN-18)', () => {
 });
 
 describe('mensagem de WhatsApp (WB-232 C5, LGPD)', () => {
+  it('ADR-021: pedido sem pagamento no app nunca diz "pago no app"', () => {
+    const text = buildCourierMessage({ ...data, direct: true });
+    expect(text).toContain('nada foi pago no app');
+    expect(text).not.toContain('Pagamento: pago no app');
+  });
+
   it('segue o modelo do PRD e só leva os campos necessários', () => {
     const text = buildCourierMessage(data);
     expect(text).toBe(

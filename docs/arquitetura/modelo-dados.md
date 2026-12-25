@@ -1,4 +1,4 @@
-# Modelo de dados — Webag (estado atual: migrações 0000 a 0065)
+# Modelo de dados — Webag (estado atual: migrações 0000 a 0067)
 
 Dono: backend-dev | Revisado: 2026-11-19 (Tech Lead, Onda 7: mapa das migrações, Onda 2 e Onda 4 completas) | Fonte da verdade: `apps/api/src/modules/*/db/schema.ts` (Drizzle) + `apps/api/drizzle/*.sql` (migrações versionadas, aplicadas por `pnpm db:migrate`; nunca alterar banco à mão).
 
@@ -221,6 +221,21 @@ O razão financeiro (`ledger_*`) NÃO recebe lançamento da campanha (o desconto
 **R2.2: nenhuma migração.** O motor (`modules/campaigns`) grava nas tabelas da 0064 e a função `campaign_budget_violations()` (0066) é o invariante: vazia depois de cada cenário dos testes. As varreduras (1 minuto) ligam `scheduled -> active` repetindo as conferências, encerram por validade, orçamento ou usos e expurgam `coupon_fraud_claims`, `coupon_identifier_sightings` e `coupon_fraud_signals` acima de `cupom_fraude_retencao_meses`.
 
 **Posse (B2):** `coupons` e `coupon_redemptions` são do módulo `campaigns` (a definição Drizzle está em `campaigns/db/schema.ts`; as tabelas são as da 0004, nada migra). Privacidade: `coupon_fraud_claims` e `coupon_identifier_sightings` entram no `PRIVACY_MAP` (SEC-231).
+
+## v1.2 teste real: modo direto (migração 0067, ADR-021)
+
+| Tabela.coluna | Uso | Restrição / índice |
+|---|---|---|
+| `orders.settlement` | `in_app` (padrão) ou `direct` (sem pagamento no app; nunca muda). Em `direct`, `paid_at` = pedido recebido pela loja e `commission_cents` é SIMULADA | `orders_settlement_chk`: `direct` = `payment_method on_delivery`, sem tentativa, `application_fee`, taxa de serviço e desconto zerados |
+| `orders.delivery_by` | `webag` (padrão) ou `store` (a loja entrega; sem corrida). Em `store`, `pickup_code` também é o código da entrega | idem |
+| `orders.direct_address_key`, `direct_device_hash` | Antiabuso: `CEP\|número` e SHA-256 do aparelho; apagados na anonimização da conta | índices parciais de pedido aberto (conta, endereço, aparelho) |
+| `orders.commission_returned_cents` | Comissão simulada desfeita por devolução concluída | `orders_commission_returned_chk` (0 a `commission_cents`) |
+| `orders.no_show_at`, `no_show_reason`, `no_show_waived_at/by` | Não comparecimento (`pickup_expired`, `nobody_home`) e desfazimento pelo admin | índice parcial `(user_id, no_show_at)` |
+| `stores.location_source` | `geocoder`, `merchant` ou `admin`; loja sem `lat/lng` não é aprovada (DEC-157) | |
+| `app_releases` | Versão mínima e última do app e link, por plataforma | PK `platform` (`android`, `ios`) |
+| `dashboard_daily_facts.payment_method` | CHECK passa a aceitar `on_delivery` | |
+
+Reversão: `drizzle/down/0067.sql` (recusa se já houver pedido direto: aí só restaurando backup).
 
 ## Mapa das migrações (0000 a 0053)
 Aplicadas em ordem por `pnpm db:migrate` (Drizzle). O arquivo `apps/api/drizzle/<n>_*.sql` é a verdade; esta tabela só orienta a leitura.

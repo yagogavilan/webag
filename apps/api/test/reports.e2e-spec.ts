@@ -158,7 +158,7 @@ describe('Relatórios operacionais do admin (WB-122, RN-15, O6.4)', () => {
     const csv = await get(`orders.csv?${q()}`).expect(200);
     expect(csv.headers['content-type']).toMatch(/text\/csv/);
     const lines = csv.text.replace(String.fromCharCode(0xfeff), '').trim().split('\r\n');
-    expect(lines[0]).toBe('pedido;loja;status;modo;pago_em;entregue_em;subtotal;taxa_entrega;taxa_servico;desconto;total;comissao;cancelado_por;motivo');
+    expect(lines[0]).toBe('pedido;loja;status;modo;pago_em;entregue_em;subtotal;taxa_entrega;taxa_servico;desconto;total;comissao;comissao_tipo;cancelado_por;motivo');
     expect(lines).toHaveLength(1 + 5);
     const r = (await get(`operations?${q()}`).expect(200)).body;
     const totals = lines.slice(1).map((l) => l.split(';')).filter((c) => !['cancelled', 'refused'].includes(c[2]!)).reduce((a, c) => a + Math.round(Number(c[10]!.replace(',', '.')) * 100), 0);

@@ -2407,6 +2407,19 @@ export interface StoreAddress {
   lng?: number | null;
 }
 
+/**
+ * v1.2 (WB-421): de onde veio `address.lat/lng`. Sem ponto (`address.lat` nulo) a loja pode ser enviada, mas não aprovada; 422 `POINT_OUT_OF_REGION` quando o ponto do aparelho cai fora da região atendida
+ * @nullable
+ */
+export type StoreLocationSource = typeof StoreLocationSource[keyof typeof StoreLocationSource] | null;
+
+
+export const StoreLocationSource = {
+  geocoder: 'geocoder',
+  merchant: 'merchant',
+  admin: 'admin',
+} as const;
+
 export type StoreStatus = typeof StoreStatus[keyof typeof StoreStatus];
 
 
@@ -2584,6 +2597,11 @@ export interface Store {
   version?: number;
   /** v1.2: falso no modo direto (o cadastro e o painel não pedem conta de recebimento) */
   paymentAccountRequired?: boolean;
+  /**
+     * v1.2 (WB-421): de onde veio `address.lat/lng`. Sem ponto (`address.lat` nulo) a loja pode ser enviada, mas não aprovada; 422 `POINT_OUT_OF_REGION` quando o ponto do aparelho cai fora da região atendida
+     * @nullable
+     */
+  locationSource?: StoreLocationSource;
   /** Z.1 / DEC-072f: loja "no ar" = `status` approved + 1 ou mais produtos ativos (não removidos nem pausados) + conta de recebimento ativa. O painel do dia do lojista (vendas, ranking, avaliação) usa este campo em vez de deduzir. Campo novo, opcional para o app antigo */
   live?: boolean;
   status: StoreStatus;
@@ -2663,6 +2681,8 @@ export interface OnboardingStatus {
   missing: OnboardingStatusMissingItem[];
   /** @nullable */
   paymentAccount: OnboardingStatusPaymentAccount;
+  /** v1.2: falso no modo direto (não há etapa de conta de recebimento) */
+  paymentAccountRequired?: boolean;
   history: OnboardingStatusHistoryItem[];
 }
 

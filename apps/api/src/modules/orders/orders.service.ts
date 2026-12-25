@@ -1242,6 +1242,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
           sql`(select max(e.at) from order_events e where e.order_id = ${orders.id} and e.to_status = 'out_for_delivery') <= ${cutoff.toISOString()}::timestamptz`,
         ),
       )
+      .orderBy(asc(orders.updatedAt))
       .limit(50);
     let n = 0;
     for (const { id } of due) {

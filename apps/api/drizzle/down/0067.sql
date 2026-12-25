@@ -1,4 +1,4 @@
--- Reversão da 0067_v12_direct_to_store (v1.2, ADR-021). Rodar como webag_migrator, numa transação (psql -1 -f).
+-- Reversão da 0067_v12_direct_to_store (v1.2, ADR-021). Rodar como webag_migrator, numa transação (psql -1 -f), ANTES de 0066 e das anteriores.
 -- RECUSA rodar se já existir pedido sem pagamento no app: sem a coluna `settlement` ele passaria a parecer venda paga (receita e comissão falsas).
 -- Nesse caso a volta é pela restauração do backup, não por este script. Apaga `app_releases` (configuração, refazer no admin) e os pontos `location_source`.
 SET LOCAL lock_timeout = '5s';

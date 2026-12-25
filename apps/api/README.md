@@ -26,6 +26,8 @@ Com `PAYMENT_PROVIDER=fake` (padrão) existem rotas autenticadas que não fazem 
 ## Mercado Pago: de simulado para real só com o `.env` (WB-160)
 O mesmo código roda nos dois modos (`PaymentProvider`). Trocar não exige deploy de código, só variáveis. Com `PAYMENT_PROVIDER=mercadopago` e qualquer chave faltando a API **não sobe** e a mensagem lista os nomes (nunca os valores).
 
+**Modo sem pagamento no app (v1.2, ADR-021):** `PAYMENT_PROVIDER=none` sobe (inclusive em produção) sem nenhuma chave; o pedido é `on_delivery` e a comissão é simulada. Com um provedor configurado, o mesmo modo é ligado pela flag `pagamento_no_app` (admin, super admin, motivo). Rotas novas: `GET /v1/config/app-version`, `GET /v1/admin/payment-mode`, `PUT /v1/admin/stores/{storeId}/location`, `GET/POST /v1/admin/users/{userId}/direct-orders[/unblock]`, `GET /v1/admin/finance/commissions`.
+
 | Variável | Onde pegar (painel do Mercado Pago) |
 |---|---|
 | `MP_CLIENT_ID`, `MP_CLIENT_SECRET` | mercadopago.com.br/developers > **Suas integrações** > aplicação da Webag > **Credenciais** (produção ou de teste). Aplicação do tipo marketplace, com OAuth habilitado |

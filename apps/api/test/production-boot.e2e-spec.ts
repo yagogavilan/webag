@@ -131,6 +131,25 @@ describe('Boot em produção (SEC-036, SEC-080)', () => {
     await expect(boot({ ...staging, JWT_ACCESS_SECRET: DEV_JWT_ACCESS_SECRET })).rejects.toThrow(/JWT_ACCESS_SECRET/);
   });
 
+  it('ADR-021: produção SEM Mercado Pago (PAYMENT_PROVIDER=none) sobe e resolve o provedor desligado, nunca o fake; o OAuth também', async () => {
+    for (const key of ['MP_ACCESS_TOKEN', 'MP_WEBHOOK_SECRET', 'MP_CLIENT_ID', 'MP_CLIENT_SECRET', 'MP_OAUTH_REDIRECT_URI', 'MP_PUBLIC_KEY']) delete process.env[key];
+    const noMp = Object.fromEntries(Object.entries(productionEnv).filter(([key]) => !key.startsWith('MP_')));
+    const app = await boot({ ...noMp, PAYMENT_PROVIDER: 'none' });
+    try {
+      const { PAYMENT_PROVIDER } = await import('../src/modules/payments/payment-provider.js');
+      const { PAYMENT_OAUTH_PROVIDER } = await import('../src/modules/stores/payment-account.service.js');
+      expect(app.get<{ name: string }>(PAYMENT_PROVIDER).name).toBe('none');
+      expect(app.get<{ name: string }>(PAYMENT_OAUTH_PROVIDER).name).toBe('none');
+      await request(app.getHttpServer()).get('/health').expect(200);
+      await request(app.getHttpServer()).post('/v1/webhooks/fake?data.id=1').expect(404);
+      await request(app.getHttpServer()).post(`/v1/dev/payments/${randomUUID()}/approve`).expect(404);
+      const flags = await request(app.getHttpServer()).get('/v1/config/flags').expect(200);
+      expect(flags.body.flags.pagamento_no_app).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('NODE_ENV=production com PAYMENT_PROVIDER=fake: o processo não sobe, com erro claro e sem imprimir segredos', async () => {
     let message = '';
     try {
