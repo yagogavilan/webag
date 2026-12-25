@@ -4,6 +4,7 @@ import { ProductArt, objectFor } from '../../art/ProductArt';
 import { RemoteImage } from '../../components/RemoteImage';
 import { Sticker } from '../../components/Sticker';
 import { Text } from '../../components/Text';
+import { FavoriteHeart } from '../favorites/FavoriteHeart';
 import { t } from '../../i18n';
 import { Pressy } from '../../motion';
 import { theme } from '../../theme';
@@ -25,6 +26,7 @@ export interface StoreCoverCardProps {
 export function StoreCoverCard({ store, categoryName, width, onPress, testID }: StoreCoverCardProps) {
   const color = coverColor(store.id);
   return (
+    <View style={{ width }}>
     <Pressy
       accessibilityLabel={[store.name, categoryName, t('home.newBadge')].filter(Boolean).join(', ')}
       accessibilityRole="button"
@@ -58,6 +60,8 @@ export function StoreCoverCard({ store, categoryName, width, onPress, testID }: 
         ) : null}
       </View>
     </Pressy>
+    <FavoriteHeart storeId={store.id} storeName={store.name} testID={testID ? `${testID}.favorite` : undefined} />
+    </View>
   );
 }
 

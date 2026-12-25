@@ -4,6 +4,7 @@ import { ProductArt, objectFor } from '../../art/ProductArt';
 import { Clock, Star } from '../../components/icons';
 import { RemoteImage } from '../../components/RemoteImage';
 import { Text } from '../../components/Text';
+import { FavoriteHeart } from '../favorites/FavoriteHeart';
 import { t } from '../../i18n';
 import { Pressy } from '../../motion';
 import { theme } from '../../theme';
@@ -76,6 +77,7 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
   const color = coverColor(store.id);
   const art = objectFor(`${categoryName ?? ''} ${store.name}`);
   return (
+    <View>
     <Pressy accessibilityLabel={label} accessibilityRole="button" onPress={onPress} onPressIn={onPressIn} style={styles.card} testID={testID}>
       <View style={[styles.cover, { backgroundColor: color }]}>
         <View pointerEvents="none" style={styles.art}>
@@ -131,6 +133,8 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
         ) : null}
       </View>
     </Pressy>
+    <FavoriteHeart storeId={store.id} storeName={store.name} testID={testID ? `${testID}.favorite` : undefined} />
+    </View>
   );
 }
 

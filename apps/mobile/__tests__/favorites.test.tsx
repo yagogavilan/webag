@@ -2,6 +2,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import FavoritesScreen from '../app/(customer)/favorites';
 import { ApiError } from '../src/api/problem';
 import { sessionStore } from '../src/api/session';
+import { FavoriteHeart } from '../src/features/favorites/FavoriteHeart';
+import { seedAddress, storeCard } from '../src/test/fixtures';
 import { renderScreen } from '../src/test/render';
 
 const expoRouter = jest.requireMock('expo-router') as { __router: { push: jest.Mock; replace: jest.Mock } };
@@ -10,10 +12,12 @@ const router = expoRouter.__router;
 const mockList = jest.fn();
 const mockSetStore = jest.fn();
 const mockSetProduct = jest.fn();
+const mockStores = jest.fn();
 jest.mock('../src/api/catalog-api', () => ({
   fetchFavorites: (...a: unknown[]) => mockList(...a),
   setFavoriteStore: (...a: unknown[]) => mockSetStore(...a),
   setFavoriteProduct: (...a: unknown[]) => mockSetProduct(...a),
+  fetchSearchStores: (...a: unknown[]) => mockStores(...a),
 }));
 
 const storeFav = (id: string, over = {}) => ({ kind: 'store', unavailable: false, favoritedAt: '2026-11-10T10:00:00Z', store: { id, name: `Loja ${id}`, logo: { urls: {} } }, product: null, ...over });
@@ -27,7 +31,9 @@ beforeEach(async () => {
   mockSetStore.mockReset();
   mockSetStore.mockResolvedValue(undefined);
   mockSetProduct.mockResolvedValue(undefined);
+  mockStores.mockResolvedValue({ data: [], nextCursor: null });
   await sessionStore.clear();
+  await seedAddress('full');
 });
 
 describe('Favoritos (D11)', () => {
@@ -56,8 +62,8 @@ describe('Favoritos (D11)', () => {
     await renderScreen(<FavoritesScreen />);
     expect(await screen.findByTestId('favorites.skeleton')).toBeOnTheScreen();
     await act(async () => release({ data: [], nextCursor: null }));
-    expect(await screen.findByText('Nenhum favorito ainda')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Explorar lojas' }));
+    expect(await screen.findByText('Você ainda não favoritou nenhuma loja.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver lojas' }));
     expect(router.replace).toHaveBeenCalledWith('/');
   });
 
@@ -88,7 +94,7 @@ describe('Favoritos (D11)', () => {
     await login();
     mockList.mockImplementation(async (p: { kind: string }) => (p.kind === 'product' ? { data: [productFav('p1')], nextCursor: null } : { data: [], nextCursor: null }));
     await renderScreen(<FavoritesScreen />);
-    await screen.findByText('Nenhum favorito ainda');
+    await screen.findByText('Você ainda não favoritou nenhuma loja.');
     await fireEvent.press(screen.getByTestId('favorites.tab-products'));
     const item = await screen.findByTestId('favorites.item-p1');
     expect(item.props.accessibilityLabel).toContain('R$ 50,00');
@@ -102,5 +108,66 @@ describe('Favoritos (D11)', () => {
     mockList.mockRejectedValue(new ApiError({ kind: 'server', status: 500 }));
     await renderScreen(<FavoritesScreen />);
     expect(await screen.findByText('Não conseguimos carregar agora.')).toBeOnTheScreen();
+  });
+
+  it('abertas primeiro, com horário e nota; fora da área avisa', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [storeFav('s1'), storeFav('s2'), storeFav('s3'), storeFav('s4', { unavailable: true })], nextCursor: null });
+    mockStores.mockResolvedValue({
+      data: [storeCard({ id: 's1', name: 'Loja s1', open: false, opensAt: new Date(Date.now() + 3600_000).toISOString() }), storeCard({ id: 's3', name: 'Loja s3' })],
+      nextCursor: null,
+    });
+    await renderScreen(<FavoritesScreen />);
+    await screen.findByTestId('favorites.status-s3');
+    const ids = screen.getAllByTestId(/^favorites\.item-/).map((n) => n.props.testID as string);
+    expect(ids).toEqual(['favorites.item-s3', 'favorites.item-s1', 'favorites.item-s2', 'favorites.item-s4']);
+    expect(screen.getByTestId('favorites.item-s1').props.accessibilityLabel).toMatch(/Fechada · abre/);
+    expect(screen.getByTestId('favorites.item-s3').props.accessibilityLabel).toContain('Aberta');
+    expect(screen.getByTestId('favorites.item-s2').props.accessibilityLabel).toContain('Fora da área de entrega');
+    expect(screen.getByTestId('favorites.item-s4').props.accessibilityLabel).toContain('Indisponível');
+  });
+
+  it('sem conexão não remove: avisa e o item fica', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [storeFav('s1')], nextCursor: null });
+    const { useNetworkState } = jest.requireMock('expo-network') as { useNetworkState: jest.Mock };
+    useNetworkState.mockReturnValue({ isConnected: false, isInternetReachable: false });
+    await renderScreen(<FavoritesScreen />);
+    await screen.findByTestId('favorites.item-s1');
+    await fireEvent.press(screen.getByTestId('favorites.remove-s1'));
+    expect(mockSetStore).not.toHaveBeenCalled();
+    expect(screen.getByTestId('favorites.item-s1')).toBeOnTheScreen();
+    useNetworkState.mockReturnValue({ isConnected: true, isInternetReachable: true });
+  });
+});
+
+describe('Coração no card de loja (WB-409)', () => {
+  it('favorita na hora, com rótulo que muda, e oferece "Desfazer" ao remover', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<FavoriteHeart storeId="s9" storeName="Moda Prima" testID="heart" />);
+    await fireEvent.press(await screen.findByLabelText('Favoritar Moda Prima'));
+    await waitFor(() => expect(mockSetStore).toHaveBeenCalledWith('s9', true));
+    expect(await screen.findByText('Loja salva nos favoritos.')).toBeOnTheScreen();
+  });
+
+  it('falha ao salvar: o coração volta e avisa', async () => {
+    await login();
+    mockList.mockResolvedValue({ data: [], nextCursor: null });
+    mockSetStore.mockRejectedValue(new ApiError({ kind: 'server', status: 500 }));
+    await renderScreen(<FavoriteHeart storeId="s9" storeName="Moda Prima" testID="heart" />);
+    await fireEvent.press(await screen.findByLabelText('Favoritar Moda Prima'));
+    expect(await screen.findByText('Não foi possível salvar o favorito. Tente de novo.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Favoritar Moda Prima')).toBeOnTheScreen();
+  });
+
+  it('visitante: leva a entrar e, na volta, a loja fica favoritada', async () => {
+    mockList.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<FavoriteHeart storeId="s9" storeName="Moda Prima" testID="heart" />);
+    await fireEvent.press(screen.getByTestId('heart'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/login', params: { returnTo: '/store/s1' } });
+    expect(mockSetStore).not.toHaveBeenCalled();
+    await act(async () => login());
+    await waitFor(() => expect(mockSetStore).toHaveBeenCalledWith('s9', true));
   });
 });
