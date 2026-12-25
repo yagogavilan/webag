@@ -1,8 +1,10 @@
 v1.2 | MAPEAMENTO (não é aprovação de release) | tech-lead | 2026-12-25
 
-Objetivo: app do cliente em teste real fechado, sem pagamento no app. Tudo abaixo vem de leitura do código no branch `claude/admiring-lamport-62tq1a` (HEAD `ac1335c`). Nada foi executado (ver "Verificado").
+Objetivo: app do cliente em teste real fechado, sem pagamento no app. Tudo abaixo vem de leitura do código no branch `claude/admiring-lamport-62tq1a` (HEAD `ac1335c`). Nada foi executado (ver "Verificado"). Conciliado com o PRD `docs/produto/prd/v1-2-teste-real-app-cliente.md` e a DEC-147, publicados durante este mapeamento: onde o PRD pede mais que o pedido original, a diferença está em §0.1.
 
 ## 0. Antes de planejar
+
+**DEC-148 (respostas do fundador, registrada durante este mapeamento) prevalece onde divergir do PRD.** Teste simulado com operação real (~30 amigos, 10 lojas, ninguém recebe dinheiro); comissão calculada e mostrada como simulada; entrega pela loja ou retirada; lojista vê quem ativou novidades; servidor e contas de loja só depois do app pronto; o escopo é leva A e B com G4 local e R1.0 provada. O efeito está em §0.2.
 
 | # | Fato | Consequência |
 |---|---|---|
@@ -10,6 +12,32 @@ Objetivo: app do cliente em teste real fechado, sem pagamento no app. Tudo abaix
 | 2 | Cliente real = produção (`CLAUDE.md` §7.3 e §7.6) | Precisa de G4 com escopo "teste fechado" e autorização escrita. SEC-200 (limite por IP em rede móvel, DEC-115/117) bloqueia deploy até G4 ou aceite do fundador |
 | 3 | O branch tem a R2 (contrato, migrações 0064 a 0066, motor de cupons R2.2) fora da `main`, sem QA (DEC-145) e sem CI no HEAD. `main` (`f74f258`) está com CI verde | Decidir a base. Recomendo seguir neste branch, campanhas desligadas (orçamento R$ 0), rodar a suíte inteira e abrir PR antes de construir |
 | 4 | Parte do pedido já existe: carrossel de banners, admin de banners com upload, favoritos de loja e produto, filtros na tela de resultados | A rodada é bem menor que o pedido sugere. Se o fundador vê "um banner só", `[HIPÓTESE]` está olhando o protótipo HTML (`docs/prototipo/app-cliente-v3.html`) ou um ambiente com 1 banner: confirmar antes |
+
+### 0.1 O que o PRD v1.2 acrescenta ao mapa
+
+| Leva | Item (história) | Impacto no código | O/M/P | E |
+|---|---|---|---|---|
+| A | Pix ou dinheiro e "troco para quanto" (400 C2) | 2 colunas no pedido, contrato, telas | 0,2/0,3/0,5 | 0,3 |
+| A | Loja registra "recebi em Pix/dinheiro/não recebi" (402 C4 a C6) | Coluna, campo no concluir, estado "não informado" com lembrete | 0,5/0,8/1,5 | 0,9 |
+| A | "Devolvi o valor" e troca só conclui depois (403 C4) | Muda a conclusão da troca (`exchanges.service.ts`, `passInspection`) e alerta | 0,5/0,8/1,5 | 0,9 |
+| A | Limite por endereço, teto de R$ 300, bloqueio por não comparecimento e desbloqueio (404) | Parâmetros, contagem, tela do admin | 0,5/0,8/1,5 | 0,9 |
+| A | "Atualize o app" (406 C5) | **Não existe** (sem versão mínima na API nem no app). Precisa estar no 1º APK | 0,3/0,5/1 | 0,6 |
+| A | Banner: prévia, duplicar, recusar o 9º (411) | Hoje o limite (10) é só da listagem pública | 0,3/0,5/1 | 0,6 |
+| B | Página de promoção com produtos e lojas escolhidos (412) | Exige busca de produto no admin | 0,6/1/2 | 1,1 |
+| B | Painel do teste (405) | Consultas e tela novas | 1/1,5/2,5 | 1,6 |
+| B | Imagem no aviso, denúncia e moderação (414, 416) | Finalidade de upload, fila de denúncias | 1/1,5/3 | 1,7 |
+
+Acréscimo com revisões: leva A ~+5, leva B ~+5.
+
+### 0.2 O que a DEC-148 muda
+
+| Decisão | Mudança técnica | O/M/P | E |
+|---|---|---|---|
+| Entrega pela loja | **Não existe no código:** o papel da loja termina em `ready_for_collection` (DEC-036, `orders/domain/state.ts`). Em pedido direto, a loja passa a marcar `out_for_delivery` e `delivered`, e `readyForCollection` não cria corrida. Gravar no pedido quem entrega (`delivery_by: store \| webag`) para não quebrar a logística da Webag depois | 1/1,5/2,5 | 1,6 |
+| Comissão simulada | Calcular e gravar a comissão real no pedido; painel, financeiro e relatórios mostram "simulada, não cobrada" | 0,5/0,8/1,5 | 0,9 |
+| Lojista vê quem ativou; limite por dia, semana e mês por loja | Lista só com primeiro nome e bairro; aviso no opt-in; 3 limites por loja no admin. Substitui "só contagem" (RN-T16, PO atualiza) | 0,5/0,8/1,5 | 0,9 |
+
+Pagamento registrado pela loja (PRD 402 C4 a C6): como ninguém recebe dinheiro, o PO pode cortar (~0,9 UT).
 
 ## (a) Item a item
 
@@ -60,12 +88,13 @@ PERT em UT (1 UT = 1 janela de um agente) `[HIPÓTESE, não calibrada]`. O/M/P e
 ### Dinheiro e razão
 | Campo | Modo direto |
 |---|---|
-| `total` | subtotal - cupom da loja + entrega (ver decisão de entrega) |
-| `serviceFee`, `commission`, `applicationFee` (colunas) | 0 |
-| Comissão "memória" | `finance.memoCommissionCents` + `commissionPctBp` dos itens (já gravado) |
-| Ledger | Nenhum lançamento, nenhum repasse, nenhum estorno. Custo de motoboy segue registrado como hoje |
-| Cupons | Só os bancados pela loja. Recusar plataforma, frete grátis e campanha com parte da Webag (senão a Webag fica devendo à loja) |
-| Extrato do lojista | `net` hoje viria 0 (ledger vazio): mostrar o bruto como "recebido por você", `payoutStatus: direct` |
+| `total` | subtotal + entrega |
+| `commission` | **Calculada pela regra normal e gravada** (DEC-148), marcada como simulada por `settlement = direct` |
+| `serviceFee`, `applicationFee` | 0 (sem taxa e sem split) |
+| Entrega | Da loja: entra no que ela recebe, fora da base da comissão |
+| Ledger | **Nenhum lançamento** (razão é dinheiro real e append-only), nenhum repasse, nenhum estorno |
+| Cupons | **Todos desligados** (RN-T06, DEC-147): recusar na sacola, inclusive os da loja |
+| Financeiro e relatórios | Hoje comissão e líquido do lojista vêm do ledger (viriam 0). Para pedido direto, calcular do snapshot do pedido e separar em linha "simulada"; nunca somar à receita real. `payoutStatus: direct` |
 
 A regra vale na **cotação da sacola** (mesma conta do pedido), senão `expectedTotalCents` diverge.
 
@@ -73,21 +102,23 @@ A regra vale na **cotação da sacola** (mesma conta do pedido), senão `expecte
 - `Cart.paymentOptions: ('pix'|'card'|'on_delivery')[]` (o app obedece ao servidor, não a uma constante).
 - `createOrder.paymentMethod` + `on_delivery`; recusado se a flag está ligada; `pix`/`card` recusados se desligada (409 `PAYMENT_UNAVAILABLE`).
 - `Order.payment`: `method: on_delivery`, `status: not_applicable`. Pedido do lojista ganha `payment { method, collectCents }`.
-- `StatementLine.payoutStatus` + `direct`; filtro do admin + `on_delivery`; `MerchantStore.payout.required`.
+- `StatementLine.payoutStatus` + `direct`; campos de comissão simulada no extrato, resumo e relatórios; filtro do admin + `on_delivery`; `MerchantStore.payout.required`; ações `dispatch`/`complete` da loja em entrega direta.
 
 ### Onde mexer (além do pedido)
 - Visibilidade, num único fragmento SQL em `stores` (hoje repetido): `store-feed.service.ts:135`, `browse.service.ts:115`, `favorites.service.ts:36,101`, `cart.service.ts:183,462`, `stores.service.ts:81` + `domain/visibility.ts:11`, `:401`. Não criar conta de pagamento falsa para contornar.
 - Textos que ficam falsos: push/e-mail "Pedido pago", "Recebemos o pagamento", "estorno foi iniciado", "valor devolvido" (`notifications/domain/catalog.ts`); app `order/[id].tsx:213` (mostraria "Cartão") e `:321`; "O Webag cuida do pagamento" (`pt-BR.ts`); Termos e Privacidade.
 - Loja precisa do telefone também em **retirada** direta (hoje só entrega): é como confirma o pedido. Atualizar aviso de privacidade.
 - Trocas: desligar `trocas_voluntarias` (taxa e diferença cobram pelo provedor). Arrependimento e defeito continuam (CDC): tela e push dizem "a loja devolve o valor", sem estorno automático.
-- Parâmetros sem código: `entrega_compensacao_tipo=nenhuma` (cria cupom pago pela Webag), `frete_gratis_acima_cents=0`, `taxa_servico` desligada.
+- Parâmetros sem código: `entrega_compensacao_tipo=nenhuma` (cria cupom pago pela Webag), `frete_gratis_acima_cents=0`, `taxa_servico` desligada, `loja_aceite_timeout_min=30` (RN-T09).
+- Mudar `pagamento_no_app`: só super admin, com 2º fator e motivo, auditado (WB-401 C6) `[verificar o que as flags já exigem]`.
+- PRD 402/403 acrescentam ao pedido `direct_method` (`pix` | `cash`), `change_for_cents`, `received_method` (`pix` | `cash` | `not_received`) e a marca de devolução. São registros informativos: nunca geram ledger.
 
 ### Abuso e segurança
 | Risco | Controle mínimo |
 |---|---|
-| Pedido falso trava estoque (baixa na criação) | Máx. de pedidos diretos ativos por conta (parâmetro, padrão 1) e por aparelho (gravar HMAC do `deviceId`), sob a trava `order-create` já existente; `pedidos_pendentes_max` não cobre (só conta `awaiting_payment`) |
+| Pedido falso trava estoque (baixa na criação) | RN-T07: máx. 1 pedido aberto por conta **e por endereço** (CEP + número), sob trava; teto `pedido_sem_pagamento_max_cents`. `pedidos_pendentes_max` não cobre (só conta `awaiting_payment`). Aparelho (HMAC do `deviceId`) é reforço barato, recomendo incluir |
 | Conta descartável | E-mail confirmado obrigatório no modo direto; telefone preenchido; teto diário |
-| Não comparece | Retirada expira em `retirada_prazo_horas` (já devolve estoque); loja cancela/recusa; admin bloqueia a conta |
+| Não comparece | Retirada expira em `retirada_prazo_horas` (já devolve estoque); bloqueio após 2 ocorrências em 30 dias (RN-T08), admin desfaz com motivo |
 | Loja infla nota/mais vendidos sem custo | Barrar membro comprando na própria loja `[verificar se já há bloqueio]`; admin remove avaliação |
 | `X-Device-Id` é forjável | Aceito no teste fechado; não tratar como identidade |
 
@@ -104,8 +135,8 @@ Criação direta (estoque baixado, sem tentativa, sem ledger, sacola vazia); rep
 
 - **Banners:** reaproveitar tudo. Só: borda do próximo banner (`width` um pouco menor), mostrar no modo "Retirar". Rotação automática: não (acessibilidade, decisão atual). No navegador de desktop o mouse não arrasta a `FlatList`: testar em celular.
 - **Upload (pronto, repetir o padrão):** `POST /v1/uploads` purpose `banner` -> POST pré-assinado no bucket privado -> `complete` (magic bytes, 5 MB, 40 MP, 2:1) -> variantes WebP sem EXIF no bucket público. O original privado mantém EXIF (aceitável para arte do admin).
-- **Telas de promoção (mais simples que serve):** tabela `promotions` (título, subtítulo, `image_asset_id`, `city_id`, `starts_at`, `ends_at`, `active`, regra `{ categoryId?, storeIds?, minDiscountPct? }`). `GET /v1/promotions/{id}?lat&lng&cursor` devolve cabeçalho + produtos via `ProductFeedService` (`promoOnly`, `categoryIds` já existem). Banner ganha destino `promotion`. Aba no `/admin/banners`, permissão `banners:write`, auditada.
-- **Não faz:** vitrine não muda preço (quem define é a loja, DEC-088); sem construtor de página; sem escolha produto a produto (o admin não tem busca de produto).
+- **Página de promoção (WB-412):** tabelas `promo_pages` (título 60, texto 500, `image_asset_id`, `city_id`, `starts_at`, `ends_at`, `active`) e `promo_page_items` (loja ou produto, posição; até 50 produtos e 20 lojas). `GET /v1/promo-pages/{id}?lat&lng` devolve cabeçalho + itens visíveis no ponto via `ProductFeedService` (`productIds` já existe). Banner ganha destino `promo_page` (nome não colide com campanhas de cupom). Aba no `/admin/banners`, permissão `banners:write`, auditada.
+- **Não faz:** a página não muda preço (DEC-088); sem construtor de layout. Alternativa mais barata se apertar: regra (categoria, lojas, desconto mínimo) no lugar da escolha item a item, economiza ~1 UT; decisão do PO.
 - **Agendamento e cache:** por `starts_at`/`ends_at`, sem job; reusar `cache.wrap('banners', 60 s)` + `bump` e `Cache-Control: max-age=60`; a tela de promoção não precisa de cache no teste.
 
 ## (d) Filtros, consultas e índices
@@ -126,12 +157,14 @@ Criação direta (estoque baixado, sem tentativa, sem ledger, sacola vazia); rep
 
 - Favoritar (pronto) e **receber novidades** são coisas separadas: favoritar não inscreve.
 - `store_subscriptions(user_id, store_id, subscribed_at, unsubscribed_at)`, única ativa por par: serve de prova de consentimento (LGPD art. 8). `PUT/DELETE /v1/me/stores/{id}/news`; sino na loja; lista com "desligar tudo" em Privacidade > Notificações. Entra no mapa LGPD (SEC-167), exportação e exclusão.
-- Envio: **reusar `push_campaigns`** (coluna `store_id`, segmento `store_followers`, janela 9h a 20h, recuperação SEC-165), criado pelo painel do lojista (título 60, texto 120, destino a própria loja ou produto dela; sem URL livre; filtro de termos da moderação; admin cancela).
+- Envio: **reusar `push_campaigns`** (coluna `store_id`, segmento `store_followers`, janela 9h a 20h, recuperação SEC-165), criado pelo painel do lojista. O aviso (título 60, texto até 300, 1 imagem opcional, sem link nem telefone, 30 dias na página da loja; RN-T14) é registro próprio (`store_news`), e o push leva só título e um trecho; filtro de termos da moderação, denúncia e remoção (WB-416).
 - **BullMQ: não.** Não é dependência da API hoje; a varredura com `FOR UPDATE SKIP LOCKED` atende centenas de inscritos (DT-079). Reavaliar acima de alguns milhares ou com 2 réplicas.
-- Limites (parâmetros): 2 postagens por loja/semana; 3 pushes de loja por cliente/semana, contados à parte do teto da Webag (`push_mkt_max_semana`). A loja só vê totais, nunca quem recebeu (contagem oculta abaixo de 5). Flag `novidades_loja`.
+- Limites (RN-T15, parâmetros): 2 avisos por loja em 7 dias; 1 push de loja por cliente por dia e 5 por semana, contados à parte do teto da Webag (`push_mkt_max_semana`). Os tetos da loja são por dia, semana e mês, definidos pelo admin por loja (DEC-148); os valores da RN-T15 servem de padrão. A loja vê a lista de quem ativou só com primeiro nome e bairro (nunca telefone, e-mail ou endereço), e o opt-in avisa disso; sem exportação. Passa pelo Security. Flag `novidades_loja`.
 - Sem push configurado, a postagem também aparece na página da loja (não depende do FCM).
 
 ## (f) Checklist de go-live do teste fechado
+
+Pela DEC-148 o servidor **não** é preparado agora: até o app ficar pronto fazem-se R1.0 local, `provider none` e G4 local. O restante fica para depois. Contas grátis (Expo, Firebase) são necessárias antes para provar push em aparelho.
 
 | Item | Time | Fundador (conta, dinheiro ou decisão) |
 |---|---|---|
@@ -152,27 +185,25 @@ Criação direta (estoque baixado, sem tentativa, sem ledger, sacola vazia); rep
 
 ## (g) Ordem e cortes
 
+UT com os acréscimos do PRD (§0.1) e da DEC-148 (§0.2).
+
 | Onda | Conteúdo | E (UT) |
 |---|---|---|
-| 0 | Decisões; base (suíte + PR, 1,7); ADR-021 e contrato (1,1); design (1,0) | 3,7 |
-| 1 | Pagamento direto API, depois mobile e web em paralelo; B1; deploy (1,7); EAS e push básico (0,7) | 11,6 |
-| 2 | Grade, filtros na home, borda do banner, favoritas | 2,6 |
-| Revisões 0 a 2 | TL, Security, QA | ~4,5 |
-| **1º APK** | | **~22** |
-| 3 | Telas de promoção (4,3), novidades por loja (5,7), revisões (~2,3) | ~12 |
-| **Total** | O 22 / M 33 / P 56 | **~35** |
+| 0 | Base (suíte + PR, 1,7); ADR-021 e contrato (1,1); design (1,0) | 3,7 |
+| 1 | Pagamento direto API, depois mobile e web em paralelo; B1; entrega pela loja; comissão simulada; `provider none` e R1.0 (1,7); EAS e push básico (0,7); extras 400, 402 a 404 e "Atualize o app" | 17,7 |
+| 2 | Grade, atalhos na home, banner, favoritas | 3,2 |
+| Revisões 0 a 2 | TL, Security, QA | ~5,5 |
+| **Leva A** | | **~30** |
+| 3 (leva B) | Página de promoção, novidades por loja, moderação, painel do teste, revisões | ~19 |
+| **Total** | O 30 / M 46 / P 79 `[HIPÓTESE, não calibrada]` | **~49** |
 
-Se apertar, cortar nesta ordem: (1) push de novidades (deixar só o sino e a postagem na página da loja); (2) telas de promoção (banner para categoria ou loja já cobre campanha simples); (3) iOS (começar só Android); (4) entrega no modo direto (só retirada, via pausa de logística que já existe, sem código). Não cortar: B1 a B4, limites antiabuso, backup com restauração, contrato dos dois modos no primeiro APK.
+A DEC-148 pede leva A e B antes de publicar. Se precisar encurtar (decisão do fundador): (1) push de novidades (fica o sino e o aviso na página da loja); (2) página de promoção por regra em vez de itens escolhidos; (3) painel do teste (WB-405, usar a lista de pedidos). Não cortar: B1 a B4, WB-400 a 404 e 406, backup com restauração antes do 1º cliente, os dois modos de pagamento e "Atualize o app" no primeiro APK.
 
 ## Decisões pedidas
 
-**CEO:** base do trabalho (branch com R2 x `main`); ordem das ondas; sem BullMQ; promoção por regra.
+**CEO:** base do trabalho (branch com R2 x `main`); sem BullMQ; o PM planejar ~49 UT; PO ajustar RN-T04, RN-T16 e a entrega conforme a DEC-148.
 
-**Fundador:**
-1. Autorizar o pagamento fora do Mercado Pago no teste (registro em `decisoes.md`).
-2. Comissão no teste: zero ou anotada para cobrar depois (recomendo anotar e não cobrar, avisando o lojista).
-3. Entrega no modo direto: quem recebe o dinheiro na porta e quem fica com a taxa de entrega. Recomendo começar só com retirada; ao ligar entrega, o valor dos itens vai à loja e a taxa remunera o motoboy, a validar com contador, pois a Webag passaria a tocar no dinheiro `[validar com o jurídico]`.
-4. Gastos e contas da seção (f); confirmar onde viu o banner único.
+**Fundador:** (1) ajustar o `CLAUDE.md` §7.2 ou registrar a exceção a ele: DEC-147/148 cobrem RN-04 e DEC-036, mas não essa regra; (2) confirmar onde viu o banner único.
 
 ## Dívida a registrar (não editei `divida-tecnica.md` nesta rodada)
 - `paid_at` com sentido de "recebido" no modo direto.
