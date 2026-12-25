@@ -159,6 +159,7 @@ export class AuthService {
     // O-1: os limites de envio valem ANTES de gravar. Antes, o 429 do intervalo de 60 s vinha depois do UPDATE: o
     // cliente via erro, mas o e-mail já tinha mudado, o código antigo caía e nenhum código novo saía.
     await this.codes.enforceSendLimits(user.id, 'verify_email', newEmail, ctx);
+    const closed = await this.testAccess.closed(); // SEC-234
     try {
       await this.db.transaction(async (tx) => {
         const [changed] = await tx
@@ -168,6 +169,8 @@ export class AuthService {
           .returning({ id: users.id });
         if (!changed) throw errors.forbidden('EMAIL_ALREADY_VERIFIED', 'E-mail confirmado só muda por troca de e-mail com código.');
         await this.testAccess.release(tx, user.id); // SEC-241: o convite era do endereço antigo
+        // SEC-245: no teste fechado, o endereço novo passa pela mesma porta do cadastro; sem convite, nada muda (a transação é desfeita).
+        await this.testAccess.assertCanSignup(tx, closed, newEmail);
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw errors.conflict('EMAIL_ALREADY_REGISTERED', 'Esse e-mail já tem conta');

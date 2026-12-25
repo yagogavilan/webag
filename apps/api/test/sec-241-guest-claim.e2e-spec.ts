@@ -61,7 +61,7 @@ describe('SEC-241: convite do teste fechado só por e-mail confirmado', () => {
     return ctx.http.post('/v1/orders').set({ ...bearer(who.token), 'Idempotency-Key': randomUUID() }).send({ mode: 'pickup', cartRevision: revision, expectedTotalCents: totalCents, paymentMethod: 'on_delivery' });
   }
 
-  it('PoC e-mail: apelido do convidado + correção para o e-mail do atacante não dá pedido; a convidada entra e pede', async () => {
+  it('PoC e-mail: apelido do convidado não vai para o e-mail do atacante nem dá pedido; a convidada entra e pede', async () => {
     const tag = uniqueTag(8);
     await invite({ email: `vitima.${tag}@gmail.com` }).expect(201);
     const attacker = await account(`vitima${tag}+x@gmail.com`);
@@ -69,10 +69,11 @@ describe('SEC-241: convite do teste fechado só por e-mail confirmado', () => {
 
     const mine = `atacante-${tag}@teste.webag.local`;
     await skipResendInterval(attacker.userId);
-    await ctx.http.post('/v1/auth/email/correct').set(bearer(attacker.token)).send({ newEmail: mine, password: STRONG_PASSWORD }).expect(204);
-    await verify(attacker.token, mine).expect(204);
-    const refused = await pickupOrder({ ...attacker, email: mine });
-    expect([refused.status, refused.body.code]).toEqual([403, 'NOT_INVITED']);
+    const moved = await ctx.http.post('/v1/auth/email/correct').set(bearer(attacker.token)).send({ newEmail: mine, password: STRONG_PASSWORD });
+    expect([moved.status, moved.body.code]).toEqual([403, 'NOT_INVITED']);
+    // A conta continua no apelido, cujo código vai para a caixa da convidada: o atacante não confirma nem pede.
+    const unconfirmed = await pickupOrder(attacker);
+    expect([unconfirmed.status, unconfirmed.body.code]).toEqual([422, 'EMAIL_UNVERIFIED']);
 
     const victim = await account(`vitima.${tag}@gmail.com`);
     await verify(victim.token, victim.email).expect(204);
@@ -175,9 +176,39 @@ describe('SEC-241: convite do teste fechado só por e-mail confirmado', () => {
     expect((await lineOf(email)).claimedByUserId).toBe(user!.id);
   });
 
-  it('corrigir o e-mail solta o convite preso à conta', async () => {
+  it('SEC-245: corrigir o e-mail não leva a conta para fora da lista (403 NOT_INVITED, nada muda)', async () => {
+    const tag = uniqueTag(8);
+    const bait = `isca.${tag}@teste.webag.local`;
+    await invite({ email: bait }).expect(201);
+    const who = await account(bait);
+    const free = `livre.${tag}@teste.webag.local`;
+    await skipResendInterval(who.userId);
+    const refused = await ctx.http.post('/v1/auth/email/correct').set(bearer(who.token)).send({ newEmail: free, password: STRONG_PASSWORD });
+    expect([refused.status, refused.body.code]).toEqual([403, 'NOT_INVITED']);
+    expect((await userRow(who.userId)).email).toBe(bait);
+    expect(ctx.mail.to(free)).toEqual([]);
+    // O código enviado ao endereço convidado continua valendo.
+    await verify(who.token, bait).expect(204);
+    expect((await lineOf(bait)).claimedByUserId).toBe(who.userId);
+  });
+
+  it('SEC-245: e-mail convidado já usado por outra conta não recebe a correção', async () => {
+    const tag = uniqueTag(8);
+    await invite({ email: `usado${tag}@gmail.com` }).expect(201);
+    await invite({ email: `eu.${tag}@teste.webag.local` }).expect(201);
+    const owner = await account(`usado${tag}@gmail.com`);
+    await verify(owner.token, owner.email).expect(204);
+    const who = await account(`eu.${tag}@teste.webag.local`);
+    await skipResendInterval(who.userId);
+    const refused = await ctx.http.post('/v1/auth/email/correct').set(bearer(who.token)).send({ newEmail: `u.sado${tag}+2@gmail.com`, password: STRONG_PASSWORD });
+    expect([refused.status, refused.body.code]).toEqual([403, 'NOT_INVITED']);
+    expect((await userRow(who.userId)).email).toBe(who.email);
+  });
+
+  it('corrigir o e-mail para outro convidado solta o convite preso à conta', async () => {
     const tag = uniqueTag(8);
     await invite({ email: `solta.${tag}@teste.webag.local` }).expect(201);
+    await invite({ email: `novo.${tag}@teste.webag.local` }).expect(201);
     const who = await account(`solta.${tag}@teste.webag.local`);
     // Vínculo anterior à correção (conta não confirmada com linha presa).
     await ctx.db.update(testGuests).set({ claimedByUserId: who.userId, claimedAt: new Date() }).where(eq(testGuests.emailKey, who.email));
