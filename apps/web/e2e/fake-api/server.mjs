@@ -1258,6 +1258,13 @@ route('POST', '/v1/stores/:id/orders/:oid/accept', {}, (req, res, ctx) => {
   if (o.status === 'received') o.status = 'accepted';
   json(res, 200, orderDetail(o));
 });
+route('POST', '/v1/stores/:id/orders/:oid/refuse', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  const o = s && orders.get(ctx.params[1]);
+  if (!o) return s && problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  if (o.status === 'received') o.status = 'refused';
+  json(res, 200, orderDetail(o));
+});
 route('POST', '/v1/stores/:id/orders/:oid/status', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
   const o = s && orders.get(ctx.params[1]);
@@ -1889,6 +1896,11 @@ route('GET', '/v1/stores/:id/finance/statement', {}, (req, res, ctx) => {
   // Contrato 0.10.2 (RN-T04): o pedido de teste não entregue (aberto, recusado ou cancelado) sai zerado.
   const value = (o, cents) => money(o.status === 'delivered' ? cents : 0);
   json(res, 200, { data: rows.map((o) => ({ orderId: o.id, number: o.number, paidAt: o.createdAt, orderStatus: o.status, gross: value(o, 8990), commission: value(o, 899), providerFee: money(0), refunds: money(0), net: value(o, 8591), payoutStatus: 'direct', settlement: 'direct', commissionSimulated: true, deliveryFee: value(o, 500) })), nextCursor: null });
+});
+// CSV do extrato (WB-077): como a API, UTF-8 com BOM, `;` e nome no `content-disposition`.
+route('GET', '/v1/stores/:id/finance/statement.csv', {}, (req, res, ctx) => {
+  if (!lojistaStore(res, ctx)) return;
+  res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="extrato.csv"' }).end('\uFEFFpedido;pago_em;status_pedido;vendas\r\n');
 });
 const banners = new Map();
 // Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.

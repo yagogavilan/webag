@@ -77,6 +77,7 @@ export const CONTRACT_ROUTES = {
   'GET /v1/stores/:id/orders': 'ListStoreOrders',
   'GET /v1/stores/:id/orders/:oid': 'GetStoreOrder',
   'POST /v1/stores/:id/orders/:oid/accept': 'AcceptOrder',
+  'POST /v1/stores/:id/orders/:oid/refuse': 'RefuseOrder',
   'POST /v1/stores/:id/orders/:oid/status': 'AdvanceOrder',
   'GET /v1/stores/:id/exchanges': 'ListStoreExchanges',
   'GET /v1/stores/:id/reviews': 'ListStoreReviews',
