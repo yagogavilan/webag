@@ -68,6 +68,12 @@ condition = "AND"
 paths = ['''^docs/qa/retestes/papeis\.mjs$''']
 regexes = ['''^eyJhbGciOiJub25lIn0\.eyJzdWIiOiJ4Iiwicm9sZSI6ImFkbWluIn0\.$''']
 
+[[rules.allowlists]]
+description = "SEC-222: nova senha ficticia na prova de conceito do SEC-241 (copia de teste e2e guardada em docs, BUG-061)"
+condition = "AND"
+paths = ['''^docs/seguranca/poc/sec-241-variantes\.e2e-spec\.ts\.txt$''']
+regexes = ['''^outra-senha-bem-forte-9$''']
+
 # SEC-222: o conjunto padrão do gitleaks 8.28 não tem regra para o Mercado Pago; um access token (produção APP_USR-
 # ou teste TEST-) num arquivo liberado para a regra genérica, ou fora de atribuição com nome de chave, passaria.
 # Formato: <APP_USR|TEST>-<app id>-<data MMDDHH>-<hash 32 hex>-<user id>. A public key (UUID) é pública e não entra.
