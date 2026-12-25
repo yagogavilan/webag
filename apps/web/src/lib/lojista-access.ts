@@ -72,9 +72,10 @@ export function ordersAvailable(store: MerchantStore | null | undefined): boolea
  * produto ativo e conta de recebimento conectada). `[HIPÓTESE]` do web, ver `docs/gestao/fila-backend-dev.md`: se a API passar a mandar
  * `live`, ele vale primeiro.
  */
-export function isStoreLive(store: Pick<MerchantStore, 'status' | 'hasActiveProduct' | 'payout'>): boolean {
+export function isStoreLive(store: Pick<MerchantStore, 'status' | 'hasActiveProduct' | 'payout' | 'direct'>): boolean {
   if (store.status === 'live') return true;
-  return store.status === 'approved' && store.hasActiveProduct && store.payout.status === 'connected';
+  // No modo sem pagamento (ADR-021) a conta de recebimento não é condição.
+  return store.status === 'approved' && store.hasActiveProduct && (store.direct === true || store.payout.status === 'connected');
 }
 
 /** Financeiro só do dono (RN-13). */

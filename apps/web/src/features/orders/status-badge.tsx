@@ -1,4 +1,4 @@
-import { CheckCircle, Clock, Hourglass, Package, Storefront, Truck, XCircle } from '@phosphor-icons/react';
+import { CheckCircle, Clock, Hourglass, Package, Storefront, Truck, WarningCircle, XCircle } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 import { Badge } from '@/components/ui';
 import type { OrderStatus } from '@/lib/api/orders';
@@ -31,11 +31,21 @@ export function OrderStatusBadge({ status, testId, label }: { status: OrderStatu
 }
 
 /** Selo de tipo: Entrega ou Retirada. */
-export function ModeBadge({ mode }: { mode: 'delivery' | 'pickup' }) {
+export function ModeBadge({ mode, deliveryBy }: { mode: 'delivery' | 'pickup'; deliveryBy?: 'webag' | 'store' | undefined }) {
   const Icon = mode === 'delivery' ? Truck : Storefront;
+  const store = deliveryBy === 'store';
   return (
     <Badge tone="neutral" icon={<Icon size={16} aria-hidden="true" />}>
-      {mode === 'delivery' ? 'Entrega' : 'Retirada'}
+      {mode === 'delivery' ? (store ? 'Entrega pela loja' : 'Entrega') : store ? 'Retirada na loja' : 'Retirada'}
+    </Badge>
+  );
+}
+
+/** DEC-151: pedido sem pagamento no app. Nunca "pago", nunca "cobrar". */
+export function TestOrderBadge({ testId }: { testId?: string }) {
+  return (
+    <Badge tone="warning" icon={<WarningCircle size={16} weight="fill" aria-hidden="true" />} testId={testId}>
+      Pedido de teste: não cobrar
     </Badge>
   );
 }

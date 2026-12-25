@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Banner, Button, cx, ui } from '@/components/ui';
 import { formatClock } from '@/lib/format';
 import { ltid } from '@/lib/testid';
 import s from '../lojista.module.css';
+
+/** ADR-021: sem pagamento no app o cadastro tem 3 etapas (não há conta de recebimento). */
+export const StepCount = createContext(4);
 
 interface Props {
   /** 1 a 4; a revisão não tem número. */
@@ -34,13 +37,14 @@ export function StepFrame({ step, label, screen, title, savedAt, backHref, submi
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [title]);
-  const percent = step ? step * 25 : 100;
+  const total = useContext(StepCount);
+  const percent = step ? Math.round((step * 100) / total) : 100;
   return (
     <form onSubmit={onSubmit} className={ui.stack} noValidate data-testid={ltid(screen, 'form')}>
       <div className={s.stepHeader}>
         <div className={s.stepMeta}>
           <span className="wb-text-label" data-testid={ltid(screen, 'step-label')}>
-            {step ? `Etapa ${step} de 4` : (label ?? 'Última conferência')}
+            {step ? `Etapa ${step} de ${total}` : (label ?? 'Última conferência')}
           </span>
           {savedAt ? (
             <span className={cx('wb-text-caption', s.saved)} role="status" data-testid={ltid(screen, 'saved')}>

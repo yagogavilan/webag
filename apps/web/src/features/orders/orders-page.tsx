@@ -7,7 +7,8 @@ import { PageHeader } from '@/components/panel/page-header';
 import { Banner, EmptyState, ErrorState, Skeleton, Tabs, cx } from '@/components/ui';
 import { ApiError } from '@/lib/api/errors';
 import type { StoreOrderSummary } from '@/lib/api/orders';
-import { ORDER_GROUPS, ORDER_GROUP_LABEL, groupOf, type OrderGroup } from '@/lib/orders/status';
+import { useMerchant } from '@/features/lojista/store-context';
+import { DIRECT_GROUP_LABEL, ORDER_GROUPS, ORDER_GROUP_LABEL, groupOf, type OrderGroup } from '@/lib/orders/status';
 import { asRoute } from '@/lib/routes';
 import { ltid } from '@/lib/testid';
 import { useNow } from '@/lib/use-now';
@@ -43,6 +44,8 @@ function Board() {
   const online = useOnline();
   const now = useNow(30_000);
   const [tab, setTab] = useState<OrderGroup>('new');
+  // No teste sem pagamento a entrega é da loja: as etapas são "Novos, Em preparo, A entregar".
+  const labels = useMerchant().store.data?.direct ? DIRECT_GROUP_LABEL : ORDER_GROUP_LABEL;
 
   const groups = useMemo(() => {
     const result: Record<OrderGroup, StoreOrderSummary[]> = { new: rt.pending, preparing: [], ready: [] };
@@ -94,14 +97,14 @@ function Board() {
               label="Pedidos por etapa"
               value={tab}
               onChange={setTab}
-              tabs={ORDER_GROUPS.map((group) => ({ id: group, label: `${ORDER_GROUP_LABEL[group]} (${groups[group].length})`, testId: TAB_TEST_ID[group] }))}
+              tabs={ORDER_GROUPS.map((group) => ({ id: group, label: `${labels[group]} (${groups[group].length})`, testId: TAB_TEST_ID[group] }))}
             />
           </div>
           <div className={s.board}>
             {ORDER_GROUPS.map((group) => (
               <section key={group} id={`panel-${group}`} role="tabpanel" aria-labelledby={`tab-${group}`} className={s.column} data-active={tab === group}>
                 <h2 className={cx('wb-text-title2', s.columnHead)}>
-                  {ORDER_GROUP_LABEL[group]} <span className={cx('wb-text-body', s.columnCount)}>({groups[group].length})</span>
+                  {labels[group]} <span className={cx('wb-text-body', s.columnCount)}>({groups[group].length})</span>
                 </h2>
                 {groups[group].length === 0 ? (
                   <p className={cx('wb-text-body', s.columnEmpty)}>Nenhum pedido aqui agora.</p>

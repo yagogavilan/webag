@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Banner, Button, Dialog, RadioCards, TextArea } from '@/components/ui';
-import { REFUSE_OTHER_MAX, REFUSE_REASONS, refuseReasonText, type RefuseReasonId } from '@/lib/orders/status';
+import { REFUSE_OTHER_MAX, REFUSE_REASONS, isDirect, refuseReasonText, type RefuseReasonId } from '@/lib/orders/status';
 import type { StoreOrderSummary } from '@/lib/api/orders';
 import { ltid } from '@/lib/testid';
 import s from './orders.module.css';
@@ -10,7 +10,7 @@ import { useOrderActions } from './use-order-actions';
 
 const T = (id: string) => ltid('reject', id);
 
-type OrderRef = Pick<StoreOrderSummary, 'id' | 'number'>;
+type OrderRef = Pick<StoreOrderSummary, 'id' | 'number' | 'settlement'>;
 
 /**
  * "Por que recusar?" (P1): motivo obrigatório; "Outro" pede texto (até 140). O botão fica ativo e o erro aparece ao tocar (DEC-024d).
@@ -80,7 +80,7 @@ export function RejectDialog({ order, onClose }: { order: OrderRef; onClose: () 
       }
     >
       <p className="wb-text-body" style={{ margin: 0 }}>
-        Pedido {order.number}. O cliente recebe o valor de volta.
+        Pedido {order.number}. {isDirect(order) ? 'O cliente é avisado. Nada foi cobrado.' : 'O cliente recebe o valor de volta.'}
       </p>
       <RejectFields form={form} />
     </Dialog>

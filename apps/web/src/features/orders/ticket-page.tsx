@@ -9,8 +9,8 @@ import { Button, ErrorState, SkeletonRows, cx } from '@/components/ui';
 import { useMerchant } from '@/features/lojista/store-context';
 import { ordersApi, ordersKeys } from '@/lib/api/orders';
 import { ApiError } from '@/lib/api/errors';
-import { formatDateTime } from '@/lib/format';
-import { attributesText } from '@/lib/orders/status';
+import { formatCents, formatDateTime } from '@/lib/format';
+import { attributesText, isDirect } from '@/lib/orders/status';
 import { asRoute } from '@/lib/routes';
 import { ltid } from '@/lib/testid';
 import { OrdersGate } from './orders-gate';
@@ -49,6 +49,9 @@ function Ticket({ orderId, autoPrint }: { orderId: string; autoPrint: boolean })
   }, [autoPrint, query.data]);
 
   const ticket = query.data;
+  // A comanda da API não traz valores: no pedido de teste o "Total (não cobrar)" vem do detalhe (só com permissão de valores). Comissão NUNCA vai no papel.
+  const detail = useQuery({ queryKey: ordersKeys.detail(storeId, orderId), queryFn: () => ordersApi.get(storeId, orderId), enabled: Boolean(storeId) && ticket?.settlement === 'direct' });
+  const total = ticket?.settlement === 'direct' ? detail.data?.values?.total.amount : undefined;
   const notFound = query.error instanceof ApiError && query.error.status === 404;
 
   return (
@@ -82,9 +85,10 @@ function Ticket({ orderId, autoPrint }: { orderId: string; autoPrint: boolean })
             <p className={s.sheetBrand}>WEBAG · PEDIDO</p>
             <p className={s.sheetNumber}>{ticket.number}</p>
             <p className={s.sheetLine}>{formatDateTime(ticket.createdAt)}</p>
-            <p className={s.sheetMode}>{ticket.mode === 'delivery' ? 'ENTREGA' : 'RETIRADA'}</p>
+            {isDirect(ticket) ? <p className={s.sheetPaid} data-testid={T('test-order')}>PEDIDO DE TESTE: NÃO COBRAR</p> : null}
+            <p className={s.sheetMode}>{ticket.mode === 'delivery' ? (ticket.deliveryBy === 'store' ? 'ENTREGA PELA LOJA' : 'ENTREGA') : 'RETIRADA'}</p>
             <p className={s.sheetLine}>Cliente: {ticket.customerFirstName}</p>
-            <p className={s.sheetLine}>{ticket.mode === 'delivery' ? 'Coleta Webag' : 'Retirada no balcão'}</p>
+            <p className={s.sheetLine}>{ticket.mode === 'delivery' ? (ticket.deliveryBy === 'store' ? ticket.destination : 'Coleta Webag') : 'Retirada no balcão'}</p>
             <hr className={s.sheetRule} />
             <ul className={s.sheetItems}>
               {ticket.items.map((item, index) => (
@@ -95,7 +99,11 @@ function Ticket({ orderId, autoPrint }: { orderId: string; autoPrint: boolean })
               ))}
             </ul>
             <hr className={s.sheetRule} />
-            <p className={s.sheetPaid}>PAGO ONLINE</p>
+            {isDirect(ticket) ? (
+              total !== undefined ? <p className={s.sheetPaid}>Total (não cobrar): {formatCents(total)}</p> : null
+            ) : (
+              <p className={s.sheetPaid}>PAGO ONLINE</p>
+            )}
           </article>
         </div>
       )}

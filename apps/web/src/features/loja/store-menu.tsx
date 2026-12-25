@@ -40,7 +40,7 @@ function Menu({ store, settings, refresh }: { store: MerchantStore; settings: St
   const hours = hoursSummary(settings.hours);
   const d = settings.delivery;
   const p = settings.pickup;
-  const delivery = [d.acceptsDelivery ? `Entrega pela Webag${d.prepMinutes ? ` · preparo ${d.prepMinutes} min${d.prepMinutesIsDefault ? ' (padrão)' : ''}` : ''}` : null, p.enabled ? 'Retirada ligada' : null].filter(Boolean).join(' · ');
+  const delivery = [d.acceptsDelivery ? `Entrega ${store.direct ? 'pela loja' : 'pela Webag'}${d.prepMinutes ? ` · preparo ${d.prepMinutes} min${d.prepMinutesIsDefault ? ' (padrão)' : ''}` : ''}` : null, p.enabled ? 'Retirada ligada' : null].filter(Boolean).join(' · ');
   const exchange = settings.exchangePolicy.voluntaryDays > 0 ? `Troca em até ${settings.exchangePolicy.voluntaryDays} dias${settings.exchangePolicy.collectionFeeCents > 0 ? ` · coleta ${formatCents(settings.exchangePolicy.collectionFeeCents)}` : ''}` : 'Sem troca por tamanho ou cor';
   const connected = store.payout.status === 'connected';
   const items: { id: string; href: string; title: string; summary: string; alert?: string }[] = [
@@ -48,7 +48,7 @@ function Menu({ store, settings, refresh }: { store: MerchantStore; settings: St
     { id: 'hours', href: '/lojista/loja/horarios', title: 'Horários e pausa', summary: hours ?? 'Sem horário definido', ...(hours ? {} : { alert: 'Falta o horário' }) },
     { id: 'delivery', href: '/lojista/loja/entrega', title: 'Entrega e retirada', summary: delivery || 'Nada ligado' },
     { id: 'exchange', href: '/lojista/loja/trocas', title: 'Política de trocas', summary: exchange },
-    { id: 'payout', href: '/lojista/onboarding/4', title: 'Recebimento', summary: connected ? (store.payout.maskedAccount ?? 'Conta conectada') : 'Conta não conectada', ...(connected ? {} : { alert: 'Falta conectar o Mercado Pago' }) },
+    ...(store.direct ? [] : [{ id: 'payout', href: '/lojista/onboarding/4', title: 'Recebimento', summary: connected ? (store.payout.maskedAccount ?? 'Conta conectada') : 'Conta não conectada', ...(connected ? {} : { alert: 'Falta conectar o Mercado Pago' }) }]),
     { id: 'notifications', href: '/lojista/loja/avisos', title: 'Avisos de pedido novo', summary: settings.notifications?.newOrderEmail === false ? 'E-mail desligado. Alerta e som no painel sempre ligados' : 'E-mail ligado. Alerta e som no painel sempre ligados' },
     { id: 'team', href: '/lojista/equipe', title: 'Equipe', summary: 'Quem acessa o painel' },
   ];

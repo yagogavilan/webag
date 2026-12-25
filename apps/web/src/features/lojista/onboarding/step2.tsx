@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Banner, Button, CheckboxField, SelectField, Skeleton, TextField, ui } from '@/components/ui';
 import { apiRequest } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
+import { geolocationErrorText, readPosition } from '@/lib/geo';
 import { merchantApi, type MerchantStore, type StoreAddress } from '@/lib/api/lojista';
 import { isServedCity } from '@/lib/br/city';
 import { isValidEmail, isValidMobile, maskCep, maskPhone, onlyDigits } from '@/lib/br/mask';
@@ -38,6 +39,8 @@ export function Step2({ store, next, backHref }: Props) {
   const [cepState, setCepState] = useState<'idle' | 'loading' | 'found' | 'notfound' | 'offline'>(store?.address?.street ? 'found' : 'idle');
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const categories = useQuery({ queryKey: ['lojista', 'categories'], queryFn: () => apiRequest<CategoryTree>('lojista', 'categories'), staleTime: 5 * 60_000 });
   const regions = useQuery({ queryKey: ['lojista', 'regions'], queryFn: () => apiRequest<PublicRegionList>('lojista', 'regions'), staleTime: 5 * 60_000 });
@@ -67,6 +70,20 @@ export function Step2({ store, next, backHref }: Props) {
 
   function patch(change: Partial<StoreAddress>) {
     setAddress((current) => ({ ...current, ...change }));
+  }
+
+  /** WB-421 C1: CEP sem ponto no mapa e lojista na loja. Só lê a posição quando a pessoa toca; o que foi digitado não se perde. */
+  async function fillFromDevice() {
+    setLocationError(null);
+    setLocating(true);
+    try {
+      const point = await readPosition();
+      patch({ lat: point.lat, lng: point.lng });
+    } catch (caught) {
+      setLocationError(geolocationErrorText(caught, 'peça à Webag para informar o ponto'));
+    } finally {
+      setLocating(false);
+    }
   }
 
   function onCep(value: string) {
@@ -99,6 +116,10 @@ export function Step2({ store, next, backHref }: Props) {
       router.push(next as never);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'CITY_NOT_SERVED') return setErrors({ city: `Ainda não atendemos ${address.city}.` });
+      if (caught instanceof ApiError && caught.code === 'POINT_OUT_OF_REGION') {
+        patch({ lat: null, lng: null });
+        return setFormError(caught.detail ?? 'Esse ponto fica fora da região atendida.');
+      }
       setFormError(draftErrorMessage(caught));
     }
   }
@@ -161,10 +182,26 @@ export function Step2({ store, next, backHref }: Props) {
         </div>
         <TextField label="Complemento (opcional)" value={address.complement} maxLength={80} onChange={(e) => patch({ complement: e.target.value })} autoComplete="address-line2" data-testid={ltid('etapa2', 'complement-input')} />
 
-        {cepState === 'found' && (address.lat === null || address.lng === null) ? (
-          <Banner tone="info" testId={ltid('etapa2', 'no-point')}>
-            Não achamos o ponto exato no mapa. A equipe do Webag confere o endereço na análise.
-          </Banner>
+        {cepState === 'found' || manual ? (
+          <div className={ui.stack}>
+            {address.lat === null || address.lng === null ? (
+              <Banner tone="info" testId={ltid('etapa2', 'no-point')}>
+                Ainda sem o ponto exato no mapa. Se você está na loja agora, toque em “Usar minha localização”. Se não, a equipe do Webag confirma o ponto na análise.
+              </Banner>
+            ) : (
+              <p className="wb-text-caption" role="status" style={{ margin: 0 }} data-testid={ltid('etapa2', 'point-ok')}>
+                Localização marcada no mapa.
+              </p>
+            )}
+            <Button type="button" variant="secondary" onClick={() => void fillFromDevice()} loading={locating} loadingLabel="Lendo a localização…" data-testid={ltid('etapa2', 'locate')}>
+              Usar minha localização
+            </Button>
+            {locationError ? (
+              <Banner tone="warning" testId={ltid('etapa2', 'location-error')}>
+                {locationError}
+              </Banner>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </StepFrame>

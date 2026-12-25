@@ -30,11 +30,11 @@ function storePrep(d: StoreSettings['delivery']): string {
 }
 
 export function DeliveryPage() {
-  return <SettingsScreen>{({ store, settings, refresh }) => <DeliveryForm storeId={store.id} settings={settings} refresh={refresh} />}</SettingsScreen>;
+  return <SettingsScreen>{({ store, settings, refresh }) => <DeliveryForm storeId={store.id} settings={settings} refresh={refresh} direct={Boolean(store.direct)} />}</SettingsScreen>;
 }
 
 /** C4 (DEC-036, DEC-053): a loja liga a entrega pela Webag e diz o tempo de preparo; taxa, raio e pedido mínimo são do admin. Retirada na loja. */
-export function DeliveryForm({ storeId, settings, refresh }: { storeId: string; settings: StoreSettings; refresh: () => Promise<unknown> }) {
+export function DeliveryForm({ storeId, settings, refresh, direct = false }: { storeId: string; settings: StoreSettings; refresh: () => Promise<unknown>; /** ADR-021: sem pagamento no app, quem entrega é a própria loja. */ direct?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const online = useOnline();
@@ -116,22 +116,22 @@ export function DeliveryForm({ storeId, settings, refresh }: { storeId: string; 
       submitLabel="Salvar entrega e retirada"
       onSubmit={() => void submit()}
       error={formError}
-      aside={<PreviewCard storeId={storeId} enabled={delivery} online={online} prep={prep} savedPrep={d.prepMinutes} />}
+      aside={<PreviewCard storeId={storeId} enabled={delivery} online={online} prep={prep} savedPrep={d.prepMinutes} direct={direct} />}
     >
       <section className={ui.stack} aria-labelledby="entrega-titulo">
-        <h2 id="entrega-titulo" className="wb-text-title2" style={{ margin: 0 }}>Entrega pela Webag</h2>
+        <h2 id="entrega-titulo" className="wb-text-title2" style={{ margin: 0 }}>{direct ? 'Entrega pela loja' : 'Entrega pela Webag'}</h2>
         <Switch checked={delivery} onChange={toggleDelivery} label="Entregar em casa" onText="Ligado" offText="Desligado" testId={T('delivery-switch')} />
         {lastOff ? <p role="alert" className="wb-text-caption" style={{ margin: 0, color: 'var(--wb-color-text-danger)' }} data-testid={T('last-off')}>Ligue a entrega ou a retirada. A loja precisa de ao menos uma.</p> : null}
         {delivery ? (
           <>
-            <Banner tone="info" testId={T('webag-delivers')}>A Webag cuida do motoboy. A taxa, o raio e o pedido mínimo são definidos por região, e o cliente vê uma faixa de horário para receber.</Banner>
+            <Banner tone="info" testId={T('webag-delivers')}>{direct ? 'É a sua loja que entrega. A taxa, o raio e o pedido mínimo são definidos por região; a taxa aparece no total do cliente como valor da loja e, no teste, nada é cobrado.' : 'A Webag cuida do motoboy. A taxa, o raio e o pedido mínimo são definidos por região, e o cliente vê uma faixa de horário para receber.'}</Banner>
             <TextField
               label="Tempo de preparo (min)"
               inputMode="numeric"
               value={prep}
               onChange={(e) => setPrep(e.target.value.replace(/\D/g, '').slice(0, 3))}
               error={errors.prep}
-              hint={`Do aceite até o pedido ficar pronto para coleta, de ${PREP_MIN} a ${PREP_MAX} min. ${d.prepMinutesIsDefault && d.prepMinutes ? `Hoje vale o padrão da Webag, ${d.prepMinutes} min. ` : ''}Vazio usa o padrão da Webag. Preparo longo aumenta a faixa que o cliente vê.`}
+              hint={`Do aceite até o pedido ${direct ? 'sair para entrega' : 'ficar pronto para coleta'}, de ${PREP_MIN} a ${PREP_MAX} min. ${d.prepMinutesIsDefault && d.prepMinutes ? `Hoje vale o padrão da Webag, ${d.prepMinutes} min. ` : ''}Vazio usa o padrão da Webag. Preparo longo aumenta a faixa que o cliente vê.`}
               data-testid={T('prep-input')}
             />
           </>
@@ -185,7 +185,7 @@ export function previewPrep(text: string): number | undefined {
  * "Prévia para o cliente" (WB-257, spec `onda-7-paineis-v3.md` §2.2): a conta é a do servidor (`POST /delivery-preview`, a mesma do checkout), com o
  * preparo ainda não salvo do formulário. Sem geocodificador contratado (DEC-067) a API não aceita CEP: o lojista escolhe a distância.
  */
-function PreviewCard({ storeId, enabled, online, prep, savedPrep }: { storeId: string; enabled: boolean; online: boolean; prep: string; savedPrep?: number }) {
+function PreviewCard({ storeId, enabled, online, prep, savedPrep, direct }: { storeId: string; enabled: boolean; online: boolean; prep: string; savedPrep?: number; direct: boolean }) {
   const [km, setKm] = useState('3');
   const [debounced, setDebounced] = useState({ km: '3', prep: previewPrep(prep) });
   useEffect(() => {
@@ -207,7 +207,7 @@ function PreviewCard({ storeId, enabled, online, prep, savedPrep }: { storeId: s
     <div className={ui.stack} data-testid={T('preview-card')}>
       <h2 className="wb-text-title2" style={{ margin: 0 }}>Prévia para o cliente</h2>
       {!enabled ? (
-        <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('preview-off')}>Ligue a entrega pela Webag para ver o horário que o cliente recebe.</p>
+        <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('preview-off')}>Ligue {direct ? 'a entrega em casa' : 'a entrega pela Webag'} para ver o horário que o cliente recebe.</p>
       ) : (
         <>
           <p className="wb-text-caption" style={{ margin: 0 }}>Usa o preparo que está no campo, mesmo sem salvar. Escolha a distância até o cliente.</p>
@@ -221,7 +221,7 @@ function PreviewCard({ storeId, enabled, online, prep, savedPrep }: { storeId: s
           <div aria-live="polite" className={ui.stack} data-testid={T('preview-result')}>
             {query.isFetching && !r ? <p className="wb-text-caption" style={{ margin: 0 }}>Calculando…</p> : null}
             {query.isError ? <Banner tone="warning" testId={T('preview-error')}>Não foi possível calcular agora. Tente de novo em instantes.</Banner> : null}
-            {r ? <PreviewResult r={r} km={kmN} /> : null}
+            {r ? <PreviewResult r={r} km={kmN} direct={direct} /> : null}
           </div>
         </>
       )}
@@ -237,7 +237,7 @@ function PreviewCard({ storeId, enabled, online, prep, savedPrep }: { storeId: s
   );
 }
 
-function PreviewResult({ r, km }: { r: EtaPreview; km: number }) {
+function PreviewResult({ r, km, direct }: { r: EtaPreview; km: number; direct: boolean }) {
   if (!r.available || !r.eta) {
     return r.reason === 'NO_FEE_TABLE' ? (
       <Banner tone="warning" testId={T('preview-nofee')}>Ainda não há taxa de entrega cadastrada para essa distância. Fale com o suporte da Webag.</Banner>
@@ -253,7 +253,7 @@ function PreviewResult({ r, km }: { r: EtaPreview; km: number }) {
       <p className={cx('wb-text-title2', l.previewHeadline)} data-testid={T('preview-band')}>Chega em {e.fromMin} a {e.toMin} min</p>
       <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('preview-sum')}>
         {r.fee ? (r.fee.amount === 0 ? 'O cliente não paga entrega. ' : `O cliente paga ${formatCents(r.fee.amount)} de entrega. `) : ''}
-        Conta: preparo {e.prepMin} + espera do motoboy {e.dispatchMin} + trajeto {e.travelMin} min, com folga de {e.bandMin} para mais e para menos.
+        Conta: preparo {e.prepMin} + {direct ? 'saída' : 'espera do motoboy'} {e.dispatchMin} + trajeto {e.travelMin} min, com folga de {e.bandMin} para mais e para menos.
       </p>
     </div>
   );

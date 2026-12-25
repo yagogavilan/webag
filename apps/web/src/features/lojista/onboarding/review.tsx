@@ -35,7 +35,7 @@ export function missingItems(store: MerchantStore): Missing[] {
     if (!sent.has(kind)) out.push({ text: DOCUMENT_LABEL[kind].toLowerCase(), step: 3 });
   }
   // A API só aceita o envio com a conta de recebimento conectada (divergência com o L7, ver pendências do contrato).
-  if (store.payout.status === 'not_connected') out.push({ text: 'conta de recebimento (Mercado Pago)', step: 4 });
+  if (!store.direct && store.payout.status === 'not_connected') out.push({ text: 'conta de recebimento (Mercado Pago)', step: 4 });
   return out;
 }
 
@@ -90,7 +90,7 @@ export function Review({ store, backHref }: { store: MerchantStore; backHref?: s
   return (
     <StepFrame screen="revisao" title="Confira e envie" backHref={backHref} submitLabel="Enviar para análise" busyLabel="Enviando…" busy={busy} onSubmit={submit} error={formError ? <SaveError message={formError} /> : null}>
       {categories.isPending ? <SkeletonRows rows={1} height={24} label="Carregando o resumo" /> : null}
-      {!connected ? (
+      {!connected && !store.direct ? (
         <Banner tone={showMissing ? 'danger' : 'info'} testId={ltid('revisao', 'payout-banner')}>
           Falta conectar a conta de recebimento (<Link href={`${onboardingPath('4')}?de=revisao` as never}>Etapa 4</Link>). Sem ela não dá para enviar para análise.
         </Banner>
@@ -144,7 +144,7 @@ export function Review({ store, backHref }: { store: MerchantStore; backHref?: s
           {store.documents.length} {store.documents.length === 1 ? 'documento enviado' : 'documentos enviados'}
         </p>
       </Block>
-      <Block id="4" title="Receber" href={edit(4)}>
+      {store.direct ? null : <Block id="4" title="Receber" href={edit(4)}>
         {connected ? (
           <span className="wb-text-body" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
             <CheckCircle size={20} weight="fill" aria-hidden="true" /> {store.payout.simulated ? 'Conta de teste conectada' : 'Conta conectada'}
@@ -152,7 +152,7 @@ export function Review({ store, backHref }: { store: MerchantStore; backHref?: s
         ) : (
           <Banner tone="warning">Falta conectar</Banner>
         )}
-      </Block>
+      </Block>}
     </StepFrame>
   );
 }
