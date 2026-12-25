@@ -239,3 +239,49 @@ Gatilho `push` no `main` e `pull_request` (sem `pull_request_target`); `permissi
   4. Lista de convidados conferida (8.7-1) antes do primeiro convite.
 - **Com dono, sem bloquear o teste fechado:** 9.7-1 a 4; as pendências de §6, 8.6 e 8.7; DT-013.
 - **Limites:** revisão de código, e2e e smoke em sandbox Docker. Não testei o servidor real, DNS/Let's Encrypt, firewall do provedor, e-mail real, Play/TestFlight nem builds das lojas. Pentest antes de abrir ao público continua recomendado.
+
+## 10. Re-revisão pós-G4 (2026-12-25, `d9edbe0..a35e052`)
+
+Escopo: correções do veto da 2ª rodada do QA (DEC-170, BUG-057 a BUG-061). Lidos por inteiro, risco alto: `636b88a`/`ab438b8` (overrides, `turbo.json`), `412160d` (`.gitleaks.toml`), `a899fb3` (nginx e script), `e62ff33`/`bef1030` (boot e tipo `Tx`), `bfe72e5` (proxy e `upstream.ts`). Passada de risco médio: `8c8a334` e `28c5781` (SQL do relatório: só filtros fixos, nenhuma interpolação nova). Passada rápida: `9876079` e `e3d9ec3` (CSS/texto de UI), `b04c5e6` (guia). **Não lidos:** evidências e testes Playwright do QA, PNGs.
+
+### 10.1 Testes executados (neste container)
+| Teste | Resultado |
+|---|---|
+| `sh infra/scripts/check-nginx-headers.sh` | 22/22 ok (14 de Permissions-Policy + 8 novos: estáticos sem 429, `/api/session` com 429, caminho disfarçado 404, `POST ?delete`/`?uploads` 403) |
+| Sonda própria: nginx com os modelos reais + upstream `web` que ecoa a URI recebida | Ver 10.3. Cabeçalhos no `location` de estáticos: HSTS, `nosniff`, `X-Frame-Options DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP presentes |
+| Sonda no `next start` (build standalone, env fictício, sem `.env`) | `%2e%2e` simples É normalizado pelo Next (chega a `/api/proxy/admin/*`); `%252e%252e` NÃO (404). Confirma que a trava do nginx precisa de `%2e` e que ela basta (10.3) |
+| `gitleaks git` 8.28.0 (binário oficial, checksum do CI) com `.gitleaks.toml` | 897 commits, **no leaks found** |
+| `pnpm audit --prod` | **0 críticas, 0 altas**, 10 moderadas, 2 baixas (antes: 1 crítica, 4 altas). `pnpm audit` completo: 0 críticas/altas, 11 moderadas, 2 baixas |
+| `tsc --noEmit` da API (prova do `Tx` nos 3 chamadores) | ok |
+| unit `env.spec`, `infra-config.spec` (API); `proxy-route.spec` (web) | 76/76; 15/15 |
+
+### 10.2 (a) Exceção do gitleaks. OK
+Fica dentro de `[[rules]] id = "generic-api-key"` (`.gitleaks.toml:70-74`), `condition = "AND"`, caminho exato (`^docs/seguranca/poc/sec-241-variantes\.e2e-spec\.ts\.txt$`) e valor exato ancorado (`^outra-senha-bem-forte-9$`). Segue a regra SEC-222 do topo do arquivo; regras específicas (private-key, jwt, `mercadopago-access-token`) continuam valendo no arquivo; outro valor no mesmo arquivo, ou o mesmo valor em outro arquivo, dispara. O valor só aparece em teste e na PoC (`git grep`), nunca em seed, compose ou env.
+
+### 10.3 (b) Estáticos com zona própria e burst 80. Não enfraquece login/OTP/API
+- **Separação:** `panel-static.conf` casa só `^/(_next/static|brand|fonts)/` (caminho normalizado), só GET/HEAD (POST = 403, testado). `/api/session` e `/api/proxy` continuam no `limit_req zone=webag_panel` do `server` (20 r/s). A trava `$request_uri ~* (\.\.|%2e|%2f|%5c|\\)` impede que um caminho disfarçado caia na zona folgada e seja lido pelo Next como outra rota.
+- **Tentativas de desvio (sonda):** `%2e%2e`, `%2E%2E`, `..%2f`, `a.js;/../..` a partir de `/_next/static/`: o próprio nginx resolve para `/api/proxy/...` e a requisição sai pelo `location /` (zona das páginas), não pelo de estáticos. `%5c`, `..`, `//..`, `/lojista/../_next/...`: 404. `%252e%252e` cai nos estáticos, mas o Next responde 404 (não normaliza duas vezes). `/_NEXT/` (maiúsculas) vai à zona das páginas.
+- **Força bruta:** 300 requisições paralelas de um IP em `/api/session/admin`: 50 passam, 250 levam 429 (o `limit_conn 50` corta antes do burst). Saturar os estáticos (500/500 ok) não consome a zona das páginas (57 ok, 243 com 429 logo depois). A taxa sustentada não mudou (20 r/s); o burst 40 -> 80 só muda o pico inicial. O controle que de fato segura senha e código continua na API e não foi tocado: `auth.controller.ts:56` (login 60/min), `:64` (2º fator 30/min), `:116-133` (recuperação), falhas por conta com bloqueio (`auth.service.ts:201-209`), tentativas por código e por ticket (`code.service.ts:116-124`, `ticket.service.ts:39-49`). Host `api.` (app) sem mudança (30 r/s, burst 60).
+- **9.7-1: Corrigido.** `map "$request_method:$args"` + `if ... return 403` no bloco de arquivos (`00-global.conf.template`, `default.conf.template:204`). Sonda: `POST ?delete=`, `?uploadId=1`, `?restore`, `?select&select-type=2` = 403; POST sem query (e com `?` vazio) segue ao storage, como deve (o POST assinado do navegador não leva query).
+
+### 10.4 (c) `domutils` 4 sem `isTag`. Sem caminho de produção afetado
+Único consumidor no lockfile: `@webag/mobile > react-native-svg 15.16.0 > css-select 5.2.2 > domutils 4.1.2` (`pnpm why -r`); web e API não têm `css-select`. No `react-native-svg`, só `src/css/css.tsx` importa `css-select`, e passa adaptador próprio com `isTag` (`css.tsx:42`, `:191-198`). A entrada principal (`src/index.ts`) não importa `css`, e o app só importa `'react-native-svg'` (8 arquivos, nenhum `react-native-svg/css`, `SvgCss*` ou `LocalSvg`). Se um dia alguém importar `/css`, o efeito seria quebra funcional, não brecha. O `domutils@3.2.2` que ainda aparece em `node_modules/.pnpm` é sobra da loja local, fora do lockfile.
+
+### 10.5 (d) CSV do extrato pelo proxy. Sem path traversal nem IDOR
+- **Proxy:** `STATEMENT_CSV = /^stores\/[0-9a-f-]{36}\/finance\/statement\.csv$/` (`route.ts:24`), só área `lojista` e só GET (`:38`); a recusa de segmentos `..`, `.` e vazios continua antes (`:39`). O ponto só é aceito no sufixo fixo, então não abre `.` em geral. Segmento com `%2F` decodificado gera o mesmo caminho canônico (o regex é sobre o resultado). Teste com 8 variantes de recusa e POST 404 sem chamar a API (`proxy-route.spec.ts`).
+- **Autorização é da API e não mudou:** `@StorePermission('finance')` + `uuidParam` (`store-finance.controller.ts:94-98`), rate limit 20/h e auditoria da exportação. e2e já prova: funcionário sem `finance` 403, outra loja e cliente 404 (`store-finance.e2e-spec.ts:97-104`, SEC-020).
+- **BOM:** `upstream.ts:79-81` só troca a decodificação (`ignoreBOM`) quando o upstream diz `text/csv`; o corpo continua neutralizado contra fórmula na API (`csvCell`). Sem efeito de segurança.
+
+### 10.6 Demais mudanças
+- **9.7-2: Corrigido.** `env.ts:285-289`: com `STORAGE_DRIVER=s3` e `storage-local` em `COMPOSE_PROFILES`, sem `S3_INTERNAL_ENDPOINT` o boot de produção recusa (falha fechado; teste em `env.spec.ts`). Limite: se o operador ligar o perfil por `--profile` na linha de comando em vez do `.env`, a variável chega vazia e a checagem não dispara; volta ao comportamento de 9.2 (falha fechada e visível no primeiro envio). O `prod.sh` usa o `.env`; sem SEC.
+- **9.7-3: Corrigido.** `recordRefund/Chargeback/Coverage` e `lockOrder` exigem `Tx` (`ledger.service.ts:58`, `:81`, `:101`, `:119`); `tsc` verde.
+- **`turbo.json` repassa `REQUIRE_DB_ROLES`:** reforça o SEC-212 (o teste de papéis do banco não é pulado em silêncio).
+- **Overrides:** limitados por faixa (`<versão corrigida`) e com nota para remover quando o pai atualizar. `cross-spawn` está em produção via `argon2 > cross-env` (uso em build/instalação); `minimatch` e `parse5` só desenvolvimento.
+
+### 10.7 9.7-4 (mais cabeçalhos no script): Aberto, parcial
+O script ganhou limites e recusas, mas ainda confere só `Permissions-Policy` entre os cabeçalhos. HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy` e COOP conferidos à mão de novo (10.1, inclusive no `location` novo de estáticos, que poderia perdê-los se ganhasse um `add_header` próprio). Dono: backend-dev; sem bloquear. Sugestão: uma função `header host caminho nome valor` no script, nos 5 hosts e no `location` de estáticos.
+
+### 10.8 Parecer
+- **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `a35e052`.** Nenhum achado novo (0 Crítica, 0 Alta, 0 Média, 0 Baixa); nenhum controle enfraquecido; 9.7-1, 9.7-2 e 9.7-3 Corrigidos; `audit --prod` sem Crítica/Alta pela primeira vez no v1.2; gitleaks verde.
+- **Condições do go-live (9.8) continuam todas valendo**; a 2 passa a se referir ao commit que o QA aprovar na 3ª rodada.
+- **Limites:** sondas em nginx e Next locais com upstream falso; não testei o servidor real, Cloudflare/CDN à frente (mudaria o IP visto pelo `limit_req`), nem a rede de verdade. Pentest antes de abrir ao público continua recomendado.
