@@ -1,7 +1,8 @@
 # Revisão de segurança: v1.2 leva B e rodada de fechamento (2026-12-25)
 
 - **Autor:** security-engineer. **Base:** `f74f258` (main) até `527c00a` (HEAD de `claude/admiring-lamport-62tq1a`).
-- **Parecer:** **APROVADO COM RESSALVAS** para o G4 do teste fechado (sem Crítica nem Alta). Duas Médias (SEC-241, SEC-244) são **condição para o go-live**. Detalhe em §6.
+- **Parecer:** **APROVADO COM RESSALVAS** para o G4 do teste fechado (sem Crítica nem Alta). Duas Médias (SEC-241, SEC-244) eram **condição para o go-live**. Detalhe em §7.
+- **Re-revisão (2026-12-25, sobre `0107ff9`):** SEC-241 a SEC-244 **Corrigidos**; veto do Security ao go-live **levantado** nas partes SEC-241 e SEC-244 (segue a condição dos textos de privacidade). Novo SEC-245 (Baixa). Ver §8.
 - Contexto lido: DEC-150 a DEC-163, threat model v1.1 §20 e §21, ADR-021, ADR-022, revisão do TL `v1-2-leva-a-2026-12-25.md`, guia `docs/deploy/guia-go-live-teste-v1-2.md`.
 
 ## 1. Escopo
@@ -37,32 +38,33 @@ Fora: `docs/` de outros papéis, marketing, protótipos; alterações não commi
 
 | ID | Sev. | Status | Resumo | Dono |
 |---|---|---|---|---|
-| SEC-241 | Média | Aberto | Convite do teste fechado reivindicado com e-mail ou celular **sem prova de posse**: fura o SEC-234 e tranca o convidado | backend-dev |
-| SEC-242 | Baixa | Aberto | `APP_DOWNLOAD_HOSTS` compara só o host; o guia manda acrescentar `expo.dev` (qualquer conta Expo hospeda APK ali) | backend-dev; guia WB-420 |
-| SEC-243 | Baixa | Aberto | `store_notice_recipients` (quem recebeu cada aviso) fica até a exclusão da conta; o teto por cliente só precisa de 7 dias | backend-dev |
-| SEC-244 | Média | Aberto | `engine.io` 6.6.11 e `ws` 8.21.3 com DoS públicos (GHSA-v775-f652-7rv6, GHSA-c8pq-854x-25q2, GHSA-37g9-w4hg-h9qr) no gateway Socket.IO exposto | backend-dev |
+| SEC-241 | Média | Corrigido (7a7148d; §8) | Convite do teste fechado reivindicado com e-mail ou celular **sem prova de posse**: fura o SEC-234 e tranca o convidado | backend-dev |
+| SEC-242 | Baixa | Corrigido (3b0f04b + endurecimento §8.3) | `APP_DOWNLOAD_HOSTS` compara só o host; o guia manda acrescentar `expo.dev` (qualquer conta Expo hospeda APK ali) | backend-dev; guia WB-420 |
+| SEC-243 | Baixa | Corrigido (30bdbb6; §8) | `store_notice_recipients` (quem recebeu cada aviso) fica até a exclusão da conta; o teto por cliente só precisa de 7 dias | backend-dev |
+| SEC-244 | Média | Corrigido (9afb0ae; §8) | `engine.io` 6.6.11 e `ws` 8.21.3 com DoS públicos (GHSA-v775-f652-7rv6, GHSA-c8pq-854x-25q2, GHSA-37g9-w4hg-h9qr) no gateway Socket.IO exposto | backend-dev |
+| SEC-245 | Baixa | Aberto | Teste fechado: "corrigir e-mail" leva a conta para um e-mail fora da lista (conta não convidada existe, confirma e vira lojista; o pedido segue barrado). Variante do SEC-241, §8.2 | backend-dev; mobile-dev e web para a mensagem |
 
-#### SEC-241 | Severidade: Média | Status: Aberto
+#### SEC-241 | Severidade: Média | Status: Corrigido (ver §8)
 - **Onde:** `apps/api/src/modules/admin/test-access.service.ts:40-52` (`claim` casa `email_key` OU `phone`), `:44` (celular, nunca verificado no sistema), `:55` (`claimAtSignup` com e-mail ainda não confirmado), `:66`; `identity/auth.service.ts:93` (reivindica na transação do cadastro); `identity/auth.service.ts:142-158` (`correctEmail` troca o e-mail não confirmado e não revê o convite); `orders/orders.service.ts:198` (`assertCanOrder` só olha `claimed_by_user_id`).
 - **Problema:** a linha da lista de convidados é presa à conta no cadastro por um identificador que ninguém provou possuir. Depois disso o pedido só confere "esta conta tem uma linha", não "o e-mail confirmado desta conta é o convidado".
 - **Cenário de ataque (provado em e2e; PoC em `docs/seguranca/poc/sec-241-guest-claim.e2e-spec.ts.txt`, copiar para `apps/api/test/` como `.e2e-spec.ts` para rodar; hoje as asserções passam = falha presente):** (a) Celular: o fundador convida um lojista pelo celular (o guia sugere "e-mail ou celular"; celular de loja costuma ser público). O atacante cria conta com o próprio e-mail e esse celular (201), confirma o próprio e-mail e faz pedido (201). (b) E-mail: o atacante cadastra `vitima<tag>+x@gmail.com` (o apelido cai na mesma linha), chama `POST /v1/auth/email/correct` para o e-mail dele, confirma e faz pedido (201); a convidada verdadeira recebe **403 `NOT_INVITED`** ao criar a conta. Consequência provável, não executada: a exportação de dados do atacante (`testInvitation`) devolve nome e celular da linha. Volta o cenário do SEC-234 (pedidos falsos contra as 10 lojas) por quem conhece um contato da lista, e tira um convidado do teste.
 - **Correção recomendada:** (1) no cadastro, com o teste fechado, só **conferir** que existe linha livre para o `email_key` (sem reivindicar); reivindicar em `verifyEmail`, pelo e-mail confirmado; (2) em `assertCanOrder`, exigir `test_guests.email_key = normalizeEmailAlias(users.email)` com `email_verified_at` preenchido (a linha reivindicada por outra conta continua recusando); (3) `correctEmail` e a troca de e-mail soltam a linha na mesma transação; (4) não reivindicar por celular enquanto não houver verificação por SMS: convite só com e-mail (o admin pode manter o celular como anotação) e ajustar o texto 5.7 do guia. Exemplo de (2): `where(and(eq(testGuests.claimedByUserId, userId), eq(testGuests.emailKey, normalizeEmailAlias(user.email))))`.
 - **Como verificar a correção:** os 2 cenários da PoC viram 403 `NOT_INVITED` no pedido; a convidada verdadeira cria conta (201) e pede (201); o e2e atual `v12-security.e2e-spec.ts:128-130` (convite só por celular abre conta) muda de expectativa.
 
-#### SEC-242 | Severidade: Baixa | Status: Aberto
+#### SEC-242 | Severidade: Baixa | Status: Corrigido (ver §8)
 - **Onde:** `apps/api/src/modules/admin/app-version.service.ts:28-37` (só `hostname`); `docs/deploy/guia-go-live-teste-v1-2.md:304` ("acrescente `,expo.dev`").
 - **Problema:** host permitido não diz de quem é o arquivo. Em `expo.dev` qualquer conta publica um APK; em `play.google.com` qualquer app tem página.
 - **Cenário:** admin com sessão e TOTP comprometidos (ou insider) põe `minVersion` alta e um link `https://expo.dev/artifacts/eas/<apk do atacante>`: os ~30 aparelhos são levados a instalar o APK. A reautenticação, a auditoria e a defesa na leitura (`:61`) já tornam isso caro; por isso Baixa.
 - **Correção recomendada:** trocar a lista de hosts por lista de **prefixos** (`APP_DOWNLOAD_URL_PREFIXES`, ex.: `https://play.google.com/store/apps/details?id=br.com.webag`, `https://testflight.apple.com/join/<código>`, `https://expo.dev/accounts/<conta-webag>/`), ou tirar a sugestão do `expo.dev` do guia e usar só Play teste interno e TestFlight.
 - **Como verificar:** com o prefixo configurado, `https://expo.dev/artifacts/eas/x.apk` e `https://play.google.com/store/apps/details?id=com.outro` dão 400.
 
-#### SEC-243 | Severidade: Baixa | Status: Aberto
+#### SEC-243 | Severidade: Baixa | Status: Corrigido (ver §8)
 - **Onde:** `apps/api/src/modules/privacy/privacy-map.ts` (`store_notice_recipients`: apagado só na exclusão); `notices/dispatch.service.ts` (`classify` lê só a semana corrente).
 - **Problema:** o registro "quem recebeu qual aviso de qual loja" é perfil de interesse do cliente e fica sem prazo; a finalidade (no máximo 1 push por aviso e teto por cliente) acaba em 7 dias (LGPD art. 6º III e 15).
 - **Correção recomendada:** passo no `retention.service.ts` apagando linhas com mais de 30 dias (aviso já fechado) e o prazo no `PRIVACY_MAP`. A contagem `recipients_count` do aviso já guarda o agregado.
 - **Como verificar:** e2e da retenção: linha de 31 dias apagada, a de 6 dias fica; o teto por cliente continua valendo.
 
-#### SEC-244 | Severidade: Média | Status: Aberto
+#### SEC-244 | Severidade: Média | Status: Corrigido (ver §8)
 - **Onde:** `pnpm-lock.yaml` (`engine.io@6.6.11`, `ws@8.21.3`, via `socket.io@4.8.4` em `apps/api`); avisos publicados em 2026-12-01 e 2026-12-04, depois do último lockfile (2026-11-19).
 - **Problema:** o gateway de tempo real roda no mesmo processo da API e é alcançável pelo nginx. Os avisos descrevem esgotamento de memória e erro de upgrade não tratado sem autenticação.
 - **Cenário:** qualquer pessoa que ache o host da API (está no APK) manda upgrades/pongs malformados e derruba ou trava o processo: pedidos, painel e status ficam fora para as 10 lojas até reiniciar.
@@ -118,3 +120,67 @@ Fora: `docs/` de outros papéis, marketing, protótipos; alterações não commi
 - **Condições para o go-live do teste (veto do Security):** (1) **SEC-241** corrigido (correção pequena; enquanto isso o SEC-234 não está cumprido); (2) **SEC-244**: dependências atualizadas; (3) textos de privacidade do §21.6-4 publicados.
 - **Com dono, antes de plugar o pagamento ou abrir ao público:** SEC-242, SEC-243, observações 1 a 4, resíduos do SEC-235 e do SEC-238.
 - SEC-234 a SEC-238 e SEC-240 passam a **Corrigido** (§21 atualizado, `threat-model-v1-1.md` §21.7).
+
+## 8. Re-revisão das correções (2026-12-25, sobre `0107ff9`)
+
+Escopo: `7a7148d` (SEC-241), `9afb0ae` (SEC-244), `3b0f04b` (SEC-242), `30bdbb6` (SEC-243), `0330228` (resíduos SEC-235/238, passada rápida), `1dac5f1` (guia e contrato, só os trechos do convite e do download). Contexto: DEC-164, DEC-165. Não relido: `886b273` (seed), telas do app.
+
+### 8.1 Testes executados (Docker local, PostgreSQL 18/PostGIS e Redis 8)
+| Comando | Resultado |
+|---|---|
+| `REQUIRE_DB_ROLES=1 TEST_DB_NAME=webag_sec_test TEST_REDIS_DB=13 npx vitest run --config ./vitest.config.e2e.ts` com `sec-241-guest-claim`, `v12-security`, `v12-notices`, `realtime`, `fix-r5-realtime`, `contract`, `production-boot`, `auth`, `codes-reset`, `privacy-export`, `privacy-dsr-retention`, `sec167-privacy-map`, `stores-team-payment`, `v12-direct-mode` | **14 arquivos, 155/155** (142 s) |
+| PoC de variantes `docs/seguranca/poc/sec-241-variantes.e2e-spec.ts.txt` (rodada em `apps/api/test/` e retirada) | **5/5** com as asserções do comportamento observado (§8.2) |
+| Sonda do casamento de prefixos (27 URLs maliciosas ou normalizáveis, script descartável sobre `matchesDownloadPrefix`) | 2 aceitações indevidas por barra codificada e 3 prefixos genéricos aceitos no boot: corrigidos em §8.3 |
+| `npx vitest run src/platform src/modules/identity src/modules/admin` (API) | **33 arquivos, 458/458** (inclui `download-links.spec` com os casos novos); `tsc --noEmit` limpo |
+| `npx vitest run src/features/direct-mode/admin-direct.spec.tsx` (web) | **15/15** |
+| `pnpm audit --prod` (2026-12-25) | 1 crítica, 4 altas, 14 moderadas, 2 baixas; **nenhum** dos 3 GHSA do SEC-244; lockfile e `node_modules` resolvem `engine.io@6.6.13` -> `ws@8.23.0` |
+| Node: `emailSchema` com Unicode (`K` Kelvin, `İ`, `ı`, `ą`, espaço de largura zero) | Só o Kelvin passa, e vira `k` ASCII **antes** de gravar (o endereço gravado é o de entrega); os outros são recusados |
+
+### 8.2 SEC-241: Corrigido. Evidência por ponto pedido
+| # | Ponto | Veredito | Evidência |
+|---|---|---|---|
+| a1 | Normalização não junta e-mails distintos | OK. `normalizeEmailAlias` só tira `+tag` (todo provedor) e pontos em `gmail.com`/`googlemail.com`; caixa baixa vem do `emailSchema`, ASCII apenas. Pontos em outro provedor contam: `ab@outlook.com` contra convite `a.b@outlook.com` = 403 | `platform/identifiers/email.ts:5-17`; `auth.schemas.ts:5-10`; PoC (a) |
+| a2 | Dois e-mails reivindicando a mesma linha | OK. Índice único em `email_key`; reserva por `UPDATE ... WHERE claimed_by IS NULL OR = eu` (a 2ª transação reavalia e perde). Dois apelidos confirmando ao mesmo tempo: 1 pedido 201, outro 403 | `admin/db/schema.ts:227`; `test-access.service.ts:64-75`; PoC (a) concorrência |
+| a3 | `+` tirado de todo provedor | Aceito. Colisão exigiria provedor compartilhado que aceita `+` no **nome** da caixa `[HIPÓTESE: Gmail, Outlook, Yahoo, iCloud, UOL e BOL não aceitam]`; domínio próprio já é do atacante | Sem teste possível aqui |
+| b1 | Redefinição de senha | OK. O código devolve o destino e só vale se for o e-mail atual; o `UPDATE` exige o mesmo e-mail (corrida com "corrigir"); reset de conta já confirmada com outro e-mail não mexe no convite | `identity/code.service.ts:103-130`; `auth.service.ts:358`, `:393-400`; e2e `sec-241` "código mandado a um endereço..."; PoC (b) |
+| b2 | Correção de e-mail | OK. Só sem confirmação (`WHERE email_verified_at IS NULL`, 403 depois de confirmado), solta a linha na mesma transação, invalida códigos e tickets. `verifyEmail` confere `users.email = destino` | `auth.service.ts:155-180`, `:140-151`; PoC (b) 403 |
+| b3 | Outros caminhos que marcam e-mail como confirmado | OK. Só 4: `verifyEmail`, reset, aceite de convite de equipe (o token foi ao e-mail; trava `FOR UPDATE` contra a correção) e convite de admin (sem reserva; o pedido continua barrado). Nenhum `PATCH /v1/me` aceita `email` | `team.service.ts:104-122`; `admin-users.service.ts:159`; `account.controller.ts:55-62` |
+| b4 | Pedido confere o vínculo, não só a linha | OK. `assertCanOrder` lê o e-mail atual, exige confirmação e reserva pela chave dele; linha presa a outra conta (dado antigo) = 403 | `test-access.service.ts:80-93`; e2e `sec-241` "o vínculo é conferido no pedido" |
+| c | Exportação | OK. Só a linha cuja chave é a do e-mail **confirmado** da conta; conta não confirmada com linha presa não recebe nome nem celular | `data-export.service.ts:312`; e2e `sec-241` (2 casos); PoC (c) |
+| d | Celular | OK. Convite sem e-mail = 400; celular é anotação e não abre conta nem pedido; painel e guia (6.6, 5.7) dizem isso | `test-access.controller.ts:11-21`; `test-guests-page.tsx:27-32`; guia linhas 464-522 |
+| e | "Conta sem convite existe corrigindo o e-mail, mas não pede" | **Aceitável para o go-live, com dono (SEC-245).** Confirmado na PoC (e): a conta corrige para um e-mail livre, confirma, ganha o papel de lojista (`cadastro_lojista` nasce ligado e o guia precisa dele para as lojas) e pode seguir lojas e denunciar; o pedido dá 403. O ativo do SEC-234 (pedidos falsos contra as lojas) está protegido no pedido; loja nova passa pela análise manual do admin | PoC (e); `auth.service.ts:468-479`; `feature-flags.definitions.ts:21` |
+
+#### SEC-245 | Severidade: Baixa | Status: Aberto
+- **Onde:** `apps/api/src/modules/identity/auth.service.ts:155-180` (`correctEmail` não confere a lista com o teste fechado); variante do SEC-241 (a porta do cadastro confere o e-mail num momento só, outro caminho troca o e-mail depois).
+- **Problema:** com `teste_fechado` ligado, a conta criada com um e-mail convidado pode trocar para qualquer outro e-mail ainda não confirmado. Fica uma conta confirmada fora da lista, que não pede, mas vira lojista, envia cadastro de loja com documentos, segue lojas e denuncia conteúdo.
+- **Cenário:** quem conhece um e-mail convidado cria a conta com ele (não precisa da caixa), corrige para o próprio e manda cadastros de loja falsos ou denúncias em série. Custo para o atacante baixo; impacto limitado a ruído na fila do admin e dado pessoal de não convidado guardado. Por isso Baixa.
+- **Correção recomendada:** em `correctEmail`, com o teste fechado, depois do `release` chamar `testAccess.assertCanSignup(tx, closed, newEmail)` (403 `NOT_INVITED`, já coberto pelo `403` documentado da rota; atualizar a descrição no contrato); `closed` lido antes da transação, como no cadastro. App (`app/(auth)/verify-email.tsx:96-114`) e web (`features/lojista/email-code-step.tsx`) mostram "Esse e-mail não está na lista de convidados" (hoje o app cairia em "sem conexão"). Não corrigi aqui porque depende do texto no app.
+- **Como verificar:** PoC (e) passa a receber 403 `NOT_INVITED` na correção; correção para outro apelido do mesmo convite continua 204.
+
+### 8.3 SEC-242: Corrigido, com endurecimento aplicado pelo Security
+- **Correto em `3b0f04b`:** host exato, https sem usuário/senha/porta, caminho por segmento inteiro, `?id=` exato e sem repetição, URL gravada normalizada (`new URL().href`) e conferida de novo na leitura. Sonda: `play.google.com.evil.com`, `play.google.com.`, `@`, `\@`, `#@`, `%2e` no host, `..` e `%2e%2e` em claro, tab/quebra de linha, caixa no caminho, `%69d=` e `id` duplicado: todos recusados ou normalizados para dentro do prefixo.
+- **Achado na sonda e corrigido neste commit** (`apps/api/src/platform/config/download-links.ts` e `.spec.ts`):
+  1. Barra ou ponto **codificado** dentro do prefixo passava (`.../br.com.webag.app/..%2fcom.outro`, `https://expo.dev/accounts/webag/..%2f..%2faccounts%2fatacante%2fx.apk`). Só vira desvio se o servidor de destino decodificar e resolver `..` (suspeita, não provada no expo.dev). Agora `%2f`, `%5c` e `%2e` no caminho do link = recusado.
+  2. O boot aceitava prefixos genéricos de loja (`https://testflight.apple.com/join/`, `https://play.google.com/apps/testing/`, `https://apps.apple.com/br/app/`): um `.env` assim reabria o SEC-242. Agora TestFlight exige `/join/<código>`, Play `/apps/testing/<pacote>` ou `details?id=`, App Store `.../id<número>`; o padrão, o `.env` de exemplo, o e2e e o guia 6.5 continuam válidos (TestFlight com o código real; o marcador `SEU-CODIGO` derruba o boot, de propósito).
+- Resíduo aceito: parâmetros extras livres (`ID=` maiúsculo convive com `id=`); a Play distingue caixa nos parâmetros `[HIPÓTESE]`.
+
+### 8.4 SEC-243: Corrigido
+`retention.service.ts` apaga em lotes destinatários de avisos **encerrados** (nunca `scheduled`/`sending`, que ainda precisam da marca de "já enviado") com mais de `retencao_aviso_destinatario_dias` (padrão 30, mínimo 8, acima da janela de 7 dias do teto por cliente); `PRIVACY_MAP` atualizado; e2e `v12-notices` (31 dias apagado, recente fica) verde com `REQUIRE_DB_ROLES=1` (o papel da aplicação tem `DELETE`).
+
+### 8.5 SEC-244: Corrigido
+`pnpm.overrides` (`engine.io >=6.6.13 <7`, `ws >=8.0.0 <8.23.0 -> >=8.23.0 <9`) no `pnpm-workspace.yaml`; lockfile só com `engine.io@6.6.13`, `ws@8.23.0` e `ws@7.5.14` (Metro, fora do `--prod`); `socket.io@4.8.4` resolve `engine.io@6.6.13` no disco. `pnpm audit --prod` sem os 3 GHSA. Restante igual à triagem de §3 (`cross-spawn` só Windows na instalação; `domutils`/`css-what` no SVG embutido do app). Novos moderados/baixos (`glob`, `minimatch`, `terser`, `node-forge`) são de ferramentas de build/teste do app e do Sentry: sem entrada externa no servidor. O override deve sair quando o `socket.io` trouxer as versões (anotado no próprio arquivo).
+
+### 8.6 Resíduos SEC-235/238 (`0330228`, passada rápida)
+"Ausente" saiu de `cancelled_by_store` no resumo do teste (`reports.service.ts:304`). Alerta `store_location_moved` quando loja aprovada move o ponto mais que `loja_ponto_alerta_m` (500 m) em **uma** edição; mover em passos de 499 m não alerta (cada passo fica na auditoria). Melhor medir contra o último ponto validado pelo admin: anotado para antes de abrir ao público, sem SEC.
+
+### 8.7 Observações (sem SEC)
+1. **Dados antigos de convite:** linhas reservadas antes de `7a7148d` (por celular ou e-mail não confirmado) continuam reservadas até a conta corrigir o e-mail ou ser excluída. Não dão pedido (o pedido confere a chave), mas barram o convidado verdadeiro no cadastro. Linhas só com celular agora não liberam ninguém. Antes do go-live: na tela de convidados, conferir linhas sem e-mail e linhas "usadas" por conta desconhecida (remover e cadastrar de novo). Se o banco de produção nasce vazio, não se aplica.
+2. **Oráculo da lista:** cadastro (201 x 403) e pedido (422 `EMAIL_UNVERIFIED` x 403) dizem se um e-mail está convidado. É inerente a lista fechada; limites de cadastro (20/h por IP, 3/dia por aparelho) seguram a enumeração. Aceito.
+3. **`completeReset` (admin com TOTP)** relê a conta depois do ticket e não guarda o destino do código: só importaria para admin com e-mail não confirmado que corrigisse o e-mail entre os passos, e quem faz isso já é admin ativo com TOTP. Guardar o destino no ticket quando alguém mexer ali.
+4. O celular continua com índice único na lista: anotação repetida dá "já está na lista" (só UX).
+
+### 8.8 Parecer atualizado
+- **Veto do Security ao go-live: LEVANTADO** quanto a SEC-241 e SEC-244 (condições 1 e 2 de §7). SEC-234 passa a estar cumprido de fato (convite só por e-mail confirmado, conferido no pedido).
+- **Continua condição:** textos de privacidade do teste publicados (§7 condição 3; threat model §21.6-4; rascunho `docs/produto/legal/aditivo-teste-fechado-v1-2.md`).
+- **Com dono, sem bloquear o teste fechado:** SEC-245 (Baixa), observações 8.7-1 (conferir a lista antes do go-live) e 8.6; as de §6 seguem.
+- **Limites:** revisão de código e e2e locais; não testei e-mail real, provedores de e-mail, Play/TestFlight reais nem o servidor de produção. Pentest antes de abrir ao público continua recomendado.

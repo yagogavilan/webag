@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { DataExportService } from '../src/modules/privacy/data-export.service.js';
+import { testGuests, users } from '../src/platform/database/schema.js';
+import { bearer, createTestApp, STRONG_PASSWORD, uniqueTag, type TestContext } from './helpers/app.js';
+import { isolatedPoint, makeStore, northOf, variantOf } from './helpers/discovery.js';
+import { acceptedCustomer, acceptedMerchant, createAdmin, ensureCity, ensureLegalDocs, type TestAdmin } from './helpers/fixtures.js';
+import { addToCart, cartView } from './helpers/orders.js';
+
+/** Re-revisão do SEC-241 (Security, 2026-12-25): variantes. Asserções = comportamento observado no HEAD. */
+describe('Re-revisão SEC-241: variantes', () => {
+  let ctx: TestContext;
+  let superAdmin: TestAdmin;
+  let ops: TestAdmin;
+  let variant: Awaited<ReturnType<typeof variantOf>>;
+  const setFlag = (key: string, enabled: boolean, extra: Record<string, unknown> = {}) =>
+    ctx.http.put(`/v1/admin/feature-flags/${key}`).set(bearer(superAdmin.accessToken)).send({ enabled, reason: 'teste automatizado', ...extra }).expect(200);
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await ensureLegalDocs(ctx);
+    await ensureCity(ctx, 'Francisco Morato');
+    [superAdmin, ops] = [await createAdmin(ctx, 'super_admin'), await createAdmin(ctx, 'operations')];
+    await setFlag('pagamento_no_app', false);
+    const store = await makeStore(ctx, { name: `Loja RR241 ${uniqueTag(6)}`, at: await northOf(ctx, isolatedPoint(), 900), payment: false, pickupEnabled: true, products: [{ name: 'Pote', priceCents: 2_000, stock: 50 }] });
+    variant = await variantOf(ctx, store.productIds[0]!);
+    await setFlag('teste_fechado', true);
+  });
+  afterAll(async () => {
+    await setFlag('teste_fechado', false);
+    await setFlag('pagamento_no_app', true, { confirm: true });
+    await ctx.close();
+  });
+
+  const phone = () => `119${String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')}`;
+  const invite = (body: object) => ctx.http.post('/v1/admin/test-guests').set(bearer(ops.accessToken)).send(body);
+  const register = async (email: string) => ctx.http.post('/v1/auth/register').send({ name: 'Pessoa', email, phone: phone(), password: STRONG_PASSWORD, adultDeclaration: true, acceptedDocuments: await acceptedCustomer(ctx) });
+  const verify = (token: string, email: string) => ctx.http.post('/v1/auth/email/verify').set(bearer(token)).send({ code: ctx.mail.lastCode(email) });
+  const lineOf = async (k: string) => (await ctx.db.select().from(testGuests).where(eq(testGuests.emailKey, k)))[0]!;
+  const skip = async (userId: string) => { for (const k of await ctx.redis.keys(`*code:int:*${userId}*`)) await ctx.redis.del(k); };
+  async function account(email: string) {
+    const r = await register(email);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    return { token: r.body.tokens.accessToken as string, userId: r.body.user.id as string, email };
+  }
+  async function order(who: { token: string; userId: string; email: string }) {
+    const u = { accessToken: who.token, email: who.email, userId: who.userId, password: STRONG_PASSWORD, refreshToken: '', ip: '' };
+    await addToCart(ctx, u, variant, 1).expect(200);
+    const { revision, totalCents } = await cartView(ctx, u, undefined);
+    return ctx.http.post('/v1/orders').set({ ...bearer(who.token), 'Idempotency-Key': randomUUID() }).send({ mode: 'pickup', cartRevision: revision, expectedTotalCents: totalCents, paymentMethod: 'on_delivery' });
+  }
+
+  it('(a) pontos só são ignorados no Gmail: outro provedor com ponto a menos não é o convidado; +tag e caixa sim', async () => {
+    const tag = uniqueTag(8);
+    await invite({ email: `a.b${tag}@outlook.com` }).expect(201);
+    expect((await register(`ab${tag}@outlook.com`)).body.code).toBe('NOT_INVITED');
+    expect((await register(`A.B${tag}+loja@OUTLOOK.com`)).status).toBe(201);
+  });
+
+  it('(a) dois apelidos do mesmo Gmail confirmando ao mesmo tempo: uma conta só fica com o convite', async () => {
+    const tag = uniqueTag(8);
+    await invite({ email: `par${tag}@gmail.com` }).expect(201);
+    const one = await account(`p.ar${tag}+1@gmail.com`);
+    const two = await account(`pa.r${tag}+2@gmail.com`);
+    await Promise.all([verify(one.token, one.email).expect(204), verify(two.token, two.email).expect(204)]);
+    const owner = (await lineOf(`par${tag}@gmail.com`)).claimedByUserId;
+    expect([one.userId, two.userId]).toContain(owner);
+    const results = [(await order(one)).status, (await order(two)).status].sort();
+    expect(results).toEqual([201, 403]);
+  });
+
+  it('(b) reset de senha de conta já confirmada com outro e-mail não move o convite', async () => {
+    const tag = uniqueTag(8);
+    await setFlag('teste_fechado', false);
+    const me = await account(`rr-me-${tag}@teste.webag.local`);
+    await verify(me.token, me.email).expect(204);
+    await setFlag('teste_fechado', true);
+    await invite({ email: `rr-alvo-${tag}@teste.webag.local` }).expect(201);
+    await skip(me.userId);
+    await ctx.http.post('/v1/auth/password/forgot').send({ email: me.email }).expect(202);
+    await ctx.http.post('/v1/auth/password/reset').send({ email: me.email, code: ctx.mail.lastCode(me.email), newPassword: 'outra-senha-bem-forte-9' }).expect(200);
+    expect((await lineOf(`rr-alvo-${tag}@teste.webag.local`)).claimedByUserId).toBeNull();
+    // Corrigir e-mail depois de confirmado é recusado (não reabre).
+    const login = await ctx.http.post('/v1/auth/login').send({ email: me.email, password: 'outra-senha-bem-forte-9' }).expect(200);
+    const fix = await ctx.http.post('/v1/auth/email/correct').set(bearer(login.body.tokens.accessToken)).send({ newEmail: `rr-alvo-${tag}@teste.webag.local`, password: 'outra-senha-bem-forte-9' });
+    expect(fix.status).toBe(403);
+  });
+
+  it('(c) exportação de conta não confirmada com linha presa (dado antigo) não devolve o convite', async () => {
+    const tag = uniqueTag(8);
+    await invite({ name: 'Sigilo', email: `rr-exp-${tag}@teste.webag.local`, phone: phone() }).expect(201);
+    const who = await account(`rr-exp-${tag}@teste.webag.local`);
+    await ctx.db.update(testGuests).set({ claimedByUserId: who.userId, claimedAt: new Date() }).where(eq(testGuests.emailKey, who.email));
+    const exported = await ctx.app.get(DataExportService).collect(who.userId);
+    expect(JSON.stringify(exported)).not.toContain('Sigilo');
+  });
+
+  it('(e) OBSERVADO: conta sem convite existe corrigindo o e-mail, confirma, vira lojista; só o pedido é barrado', async () => {
+    const tag = uniqueTag(8);
+    await invite({ email: `rr-isca-${tag}@teste.webag.local` }).expect(201);
+    const who = await account(`rr-isca-${tag}@teste.webag.local`);
+    const free = `rr-livre-${tag}@teste.webag.local`;
+    await skip(who.userId);
+    await ctx.http.post('/v1/auth/email/correct').set(bearer(who.token)).send({ newEmail: free, password: STRONG_PASSWORD }).expect(204);
+    await verify(who.token, free).expect(204);
+    const [row] = await ctx.db.select().from(users).where(eq(users.id, who.userId));
+    expect(row!.emailVerifiedAt).not.toBeNull();
+    const login = await ctx.http.post('/v1/auth/login').send({ email: free, password: STRONG_PASSWORD }).expect(200);
+    const merchant = await ctx.http.post('/v1/me/merchant-role').set(bearer(login.body.tokens.accessToken)).send({ acceptedDocuments: await acceptedMerchant(ctx) });
+    expect(merchant.status).toBe(204);
+    const refused = await order({ ...who, token: login.body.tokens.accessToken, email: free });
+    expect([refused.status, refused.body.code]).toEqual([403, 'NOT_INVITED']);
+  });
+});
