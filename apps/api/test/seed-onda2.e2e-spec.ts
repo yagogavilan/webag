@@ -17,6 +17,12 @@ describe('Seed da Onda 2: lojas fictícias em Francisco Morato e Franco da Rocha
     await ctx.close();
   });
 
+  it('o seed atende Cajamar, com bairros', async () => {
+    await seedOnda1(ctx.db, {});
+    const rows = await ctx.db.execute<{ name: string }>(sql`select n.name from neighborhoods n join cities c on c.id = n.city_id where c.slug = 'cajamar-sp' and c.active and n.active`);
+    expect(rows.rows.map((r) => r.name)).toEqual(expect.arrayContaining(['Centro', 'Jordanésia', 'Polvilho']));
+  });
+
   it('cria 7 lojas aprovadas e visíveis com produtos, variações, promoções e fotos geradas; rodar de novo não duplica', async () => {
     await seedOnda1(ctx.db, {});
     const storage = ctx.app.get<MemoryObjectStorage>(OBJECT_STORAGE);

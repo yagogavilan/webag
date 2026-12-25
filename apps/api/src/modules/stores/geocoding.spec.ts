@@ -112,3 +112,11 @@ describe('FakeGeocodingProvider', () => {
     expect(await fake.lookup('07900100')).toMatchObject({ lat: center.lat, lng: center.lng });
   });
 });
+
+describe('cidades do provedor fake (DEC-009)', () => {
+  it('separa Cajamar de Caieiras pela faixa do CEP', async () => {
+    const fake = new FakeGeocodingProvider();
+    for (const cep of ['07750000', '07760100', '07790000']) expect(await fake.lookup(cep)).toMatchObject({ city: 'Cajamar' });
+    for (const cep of ['07700100', '07749000']) expect(await fake.lookup(cep)).toMatchObject({ city: 'Caieiras' });
+  });
+});

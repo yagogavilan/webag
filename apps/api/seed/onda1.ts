@@ -26,6 +26,7 @@ const CITIES = [
   { name: 'Francisco Morato', slug: 'francisco-morato-sp', neighborhoods: ['Centro', 'Jardim Alegria', 'Vila Rosa', 'Jardim Dos Eucaliptos', 'Jardim Santa Rita'] },
   { name: 'Franco da Rocha', slug: 'franco-da-rocha-sp', neighborhoods: ['Centro', 'Vila Rosalina', 'Jardim Luciana', 'Vila Lanfranchi'] },
   { name: 'Caieiras', slug: 'caieiras-sp', neighborhoods: ['Centro', 'Laranjeiras', 'Jardim São Judas'] },
+  { name: 'Cajamar', slug: 'cajamar-sp', neighborhoods: ['Centro', 'Jordanésia', 'Polvilho', 'Ponunduva'] },
   { name: 'Campo Limpo Paulista', slug: 'campo-limpo-paulista-sp', neighborhoods: ['Centro', 'Jardim Bom Jesus', 'Vila Pires'] },
 ] as const;
 
