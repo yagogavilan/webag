@@ -69,6 +69,9 @@ describe('Financeiro do lojista: vendas, comissão, a receber e extrato (RN-10, 
     const lines = csv.text.trim().split('\r\n');
     expect(lines[0]).toContain('pedido;pago_em;status_pedido;vendas;comissao');
     expect(lines).toHaveLength(3);
+    // Em venda real a taxa de entrega é da Webag, não da loja: a coluna sai zerada.
+    expect(lines[0]!.endsWith(';entrega')).toBe(true);
+    expect(lines.slice(1).every((l) => l.endsWith(';0,00'))).toBe(true);
     expect(lines.some((l) => l.includes('200,00') && l.includes('50,00') && l.includes('a receber'))).toBe(true);
     const audit = await ctx.db.select().from(auditLog).where(eq(auditLog.action, 'store.finance.export'));
     expect(audit.some((r) => r.targetId === shop.store.id)).toBe(true);

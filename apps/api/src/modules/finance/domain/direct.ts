@@ -11,12 +11,12 @@ export interface DirectOrderMoney {
 }
 
 /** Pedido cancelado ou recusado não aconteceu. */
-const dead = (status: string): boolean => status === 'cancelled' || status === 'refused';
+export const isDeadDirectOrder = (status: string): boolean => status === 'cancelled' || status === 'refused';
 
-export const simulatedCommissionCents = (o: Omit<DirectOrderMoney, 'totalCents' | 'directRefundedCents'>): number => (dead(o.status) ? 0 : o.commissionCents - o.commissionReturnedCents);
+export const simulatedCommissionCents = (o: Omit<DirectOrderMoney, 'totalCents' | 'directRefundedCents'>): number => (isDeadDirectOrder(o.status) ? 0 : o.commissionCents - o.commissionReturnedCents);
 
 /** Resultado da loja = total - devolvido - comissão que sobrou. */
-export const directResultCents = (o: DirectOrderMoney): number => (dead(o.status) ? 0 : o.totalCents - o.directRefundedCents - simulatedCommissionCents(o));
+export const directResultCents = (o: DirectOrderMoney): number => (isDeadDirectOrder(o.status) ? 0 : o.totalCents - o.directRefundedCents - simulatedCommissionCents(o));
 
 /**
  * Percentual de comissão do pedido para a tela: o dos itens quando é um só; com categorias de taxas diferentes, o efetivo sobre a base
