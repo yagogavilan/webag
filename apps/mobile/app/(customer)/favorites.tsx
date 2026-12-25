@@ -1,10 +1,10 @@
 import { FlashList } from '@shopify/flash-list';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import type { Favorite, StoreCard } from '@webag/shared';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import type { Favorite } from '@webag/shared';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { fetchFavorites, fetchSearchStores } from '../../src/api/catalog-api';
+import { fetchFavorites } from '../../src/api/catalog-api';
 import { useSession } from '../../src/api/session';
 import { Button } from '../../src/components/Button';
 import { Header } from '../../src/components/Header';
@@ -43,18 +43,10 @@ export default function FavoritesScreen() {
   const followed = useFollowedIds(kind === 'store');
   const push = usePushPermission(authed && (followed.data?.size ?? 0) > 0);
 
-  // Aberta/fechada, nota e entrega não vêm na lista de favoritos: cruzamos com as lojas que alcançam o endereço atual
-  const nearby = useQuery({
-    queryKey: ['favorites', 'nearby', point?.lat ?? null, point?.lng ?? null],
-    queryFn: ({ signal }) => fetchSearchStores({ lat: point?.lat ?? 0, lng: point?.lng ?? 0, limit: 50 }, signal),
-    enabled: authed && point !== null && kind === 'store',
-    staleTime: 60_000,
-  });
-  const cards = useMemo(() => new Map<string, StoreCard>((nearby.data?.data ?? []).map((s) => [s.id, s])), [nearby.data]);
-
+  // Com o ponto do endereço, a lista já vem com aberta/fechada, nota, distância e entrega (contrato 0.8.0)
   const query = useInfiniteQuery({
-    queryKey: ['favorites', 'list', kind],
-    queryFn: ({ pageParam }) => fetchFavorites({ kind, limit: 20, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryKey: ['favorites', 'list', kind, point?.lat ?? null, point?.lng ?? null],
+    queryFn: ({ pageParam }) => fetchFavorites({ kind, limit: 20, ...(point ? { lat: point.lat, lng: point.lng } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: '' as string,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: authed,
@@ -70,11 +62,11 @@ export default function FavoritesScreen() {
     // Abertas primeiro, depois fechadas, sem informação e, por último, as indisponíveis (a ordem da API se mantém em cada grupo)
     const rank = (f: Favorite): number => {
       if (f.unavailable) return 3;
-      const card = f.store ? cards.get(f.store.id) : undefined;
-      return card ? (card.open ? 0 : 1) : 2;
+      if (f.store?.open === true) return 0;
+      return f.store?.open === false ? 1 : 2;
     };
     return [...visible].sort((a, b) => rank(a) - rank(b));
-  }, [query.data, hidden, kind, cards]);
+  }, [query.data, hidden, kind]);
 
   const columns = width >= 600 ? 3 : 2;
   const tile = Math.floor((Math.min(width, 720) - theme.layout.screenPaddingX * 2 - GAP * (columns - 1)) / columns);
@@ -163,14 +155,13 @@ export default function FavoritesScreen() {
         renderItem={({ item }) =>
           item.kind === 'store' && item.store ? (
             <FavoriteStoreRow
-              card={cards.get(item.store.id)}
               favorite={item}
               follow={
                 followed.data && (!item.unavailable || followed.data.has(item.store.id)) ? (
                   <FollowLine following={followed.data.has(item.store.id)} onPushStatus={push.setStatus} pushStatus={push.status} store={{ id: item.store.id, name: item.store.name }} />
                 ) : null
               }
-              known={nearby.data !== undefined}
+              hasPoint={point !== null}
               onOpen={() => router.push(`/store/${item.store?.id}`)}
               onRemove={() => remove(item)}
             />

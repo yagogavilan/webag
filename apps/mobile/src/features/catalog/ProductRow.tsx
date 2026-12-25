@@ -1,11 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 import { RemoteImage } from '../../components/RemoteImage';
+import { Star } from '../../components/icons';
 import { OfferSeal } from '../../components/Sticker';
 import { Text } from '../../components/Text';
 import { t } from '../../i18n';
 import { formatMoney } from '../../lib/format';
 import { Pressy } from '../../motion';
 import { theme } from '../../theme';
+import { formatRating, ratingA11y } from './format';
 import { productFallback } from './image';
 import { Price } from './Price';
 import type { ProductTileData } from './ProductTile';
@@ -28,6 +30,7 @@ export function ProductRow({ product, onPress, onPressIn, testID }: ProductRowPr
     product.priceCents !== null ? formatMoney(product.priceCents) : null,
     promo && product.discountPercent ? t('catalog.off', { pct: product.discountPercent }) : null,
     product.storeName ? `${t('catalog.storeOf')} ${product.storeName}` : null,
+    product.storeRating ? ratingA11y(product.storeRating) : null,
     closed ? (product.closedText ?? t('catalog.closed')) : null,
   ]
     .filter(Boolean)
@@ -40,9 +43,19 @@ export function ProductRow({ product, onPress, onPressIn, testID }: ProductRowPr
           {product.name}
         </Text>
         {product.storeName ? (
-          <Text color="secondary" numberOfLines={1} variant="caption">
-            {product.storeName}
-          </Text>
+          <View style={styles.store}>
+            <Text color="secondary" numberOfLines={1} style={styles.storeName} variant="caption">
+              {product.storeName}
+            </Text>
+            {product.storeRating ? (
+              <>
+                <Star color={theme.color.rating.star} size={16} weight="fill" />
+                <Text color="secondary" testID={testID ? `${testID}.rating` : undefined} variant="caption">
+                  {formatRating(product.storeRating)}
+                </Text>
+              </>
+            ) : null}
+          </View>
         ) : null}
         {closed ? (
           <Text color="warning" numberOfLines={1} variant="captionStrong">
@@ -61,5 +74,7 @@ export function ProductRow({ product, onPress, onPressIn, testID }: ProductRowPr
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: theme.space[3], paddingVertical: theme.space[3], borderBottomWidth: theme.borderWidth.hairline, borderBottomColor: theme.color.border.subtle, minHeight: PHOTO },
   info: { flex: 1, gap: theme.space[1] },
+  store: { flexDirection: 'row', alignItems: 'center', gap: theme.space[1] },
+  storeName: { flexShrink: 1 },
   price: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space[2], marginTop: 'auto' },
 });

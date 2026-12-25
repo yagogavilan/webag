@@ -15,8 +15,6 @@ export interface FiltersSheetProps {
   visible: boolean;
   filters: Filters;
   categories: readonly CategoryNode[];
-  /** Aba Lojas: sem preço e desconto (a API não filtra loja por produto). */
-  forStores: boolean;
   /** Só com loja de 3+ avaliações perto: antes disso o filtro de nota não existe (spec v1.2 §1.3). */
   showRating?: boolean;
   /** Só com alguma loja de entrega grátis perto (WB-408 C7). */
@@ -30,7 +28,7 @@ export interface FiltersSheetProps {
 const PRESET_LABELS: Record<string, MessageKey> = { 'upto-50': 'filters.priceUpTo50', '50-100': 'filters.price50to100', '100-200': 'filters.price100to200', 'over-200': 'filters.priceOver200' };
 
 /** Folha "Filtros" (D7): rascunho local, nada muda até "Ver resultados". Preço em faixas e campos (sem slider: ruim para acessibilidade). */
-export function FiltersSheet({ visible, filters, categories, forStores, showRating = true, showFreeDelivery = true, hideCategory, onApply, onClose }: FiltersSheetProps) {
+export function FiltersSheet({ visible, filters, categories, showRating = true, showFreeDelivery = true, hideCategory, onApply, onClose }: FiltersSheetProps) {
   const [draft, setDraft] = useState<Filters>(filters);
   const [minText, setMinText] = useState(centsToField(filters.minPriceCents));
   const [maxText, setMaxText] = useState(centsToField(filters.maxPriceCents));
@@ -53,8 +51,7 @@ export function FiltersSheet({ visible, filters, categories, forStores, showRati
       void haptic('error');
       return;
     }
-    // na aba Lojas os filtros de produto não são editados: o que já valia na aba Produtos continua
-    onApply({ ...draft, minPriceCents: forStores ? filters.minPriceCents : min, maxPriceCents: forStores ? filters.maxPriceCents : max });
+    onApply({ ...draft, minPriceCents: min, maxPriceCents: max });
   };
 
   const clearAll = () => {
@@ -87,46 +84,42 @@ export function FiltersSheet({ visible, filters, categories, forStores, showRati
         </Group>
       ) : null}
 
-      {!forStores ? (
-        <Group title={t('filters.price')}>
-          <View style={styles.chips}>
-            {PRICE_PRESETS.map((preset) => {
-              const selected = min === preset.min && max === preset.max;
-              return (
-                <Chip
-                  key={preset.id}
-                  label={t(PRESET_LABELS[preset.id] as MessageKey)}
-                  onPress={() => {
-                    setMinText(selected ? '' : centsToField(preset.min));
-                    setMaxText(selected ? '' : centsToField(preset.max));
-                  }}
-                  selected={selected}
-                  testID={`filters.preset-${preset.id}`}
-                />
-              );
-            })}
+      <Group title={t('filters.price')}>
+        <View style={styles.chips}>
+          {PRICE_PRESETS.map((preset) => {
+            const selected = min === preset.min && max === preset.max;
+            return (
+              <Chip
+                key={preset.id}
+                label={t(PRESET_LABELS[preset.id] as MessageKey)}
+                onPress={() => {
+                  setMinText(selected ? '' : centsToField(preset.min));
+                  setMaxText(selected ? '' : centsToField(preset.max));
+                }}
+                selected={selected}
+                testID={`filters.preset-${preset.id}`}
+              />
+            );
+          })}
+        </View>
+        <View style={styles.priceRow}>
+          <View style={styles.flex}>
+            <TextField error={invalid ? t('filters.priceError') : undefined} keyboardType="decimal-pad" label={t('filters.priceMin')} onChangeText={setMinText} placeholder="R$ 0,00" testID="filters.price-min" value={minText} />
           </View>
-          <View style={styles.priceRow}>
-            <View style={styles.flex}>
-              <TextField error={invalid ? t('filters.priceError') : undefined} keyboardType="decimal-pad" label={t('filters.priceMin')} onChangeText={setMinText} placeholder="R$ 0,00" testID="filters.price-min" value={minText} />
-            </View>
-            <View style={styles.flex}>
-              <TextField keyboardType="decimal-pad" label={t('filters.priceMax')} onChangeText={setMaxText} placeholder="R$ 0,00" testID="filters.price-max" value={maxText} />
-            </View>
+          <View style={styles.flex}>
+            <TextField keyboardType="decimal-pad" label={t('filters.priceMax')} onChangeText={setMaxText} placeholder="R$ 0,00" testID="filters.price-max" value={maxText} />
           </View>
-        </Group>
-      ) : null}
+        </View>
+      </Group>
 
-      {!forStores ? (
-        <Group title={t('filters.discount')}>
-          <SwitchRow label={t('filters.discountOnly')} onChange={(v) => setDraft((d) => ({ ...d, promoOnly: v, minDiscountPct: v ? d.minDiscountPct : null }))} testID="filters.discount-only" value={draft.promoOnly || draft.minDiscountPct !== null} />
-          <View style={styles.chips}>
-            {DISCOUNTS.map((pct) => (
-              <Chip key={pct} label={t('filters.discountMin', { pct })} onPress={() => setDraft((d) => ({ ...d, promoOnly: true, minDiscountPct: d.minDiscountPct === pct ? null : pct }))} selected={draft.minDiscountPct === pct} testID={`filters.discount-${pct}`} />
-            ))}
-          </View>
-        </Group>
-      ) : null}
+      <Group title={t('filters.discount')}>
+        <SwitchRow label={t('filters.discountOnly')} onChange={(v) => setDraft((d) => ({ ...d, promoOnly: v, minDiscountPct: v ? d.minDiscountPct : null }))} testID="filters.discount-only" value={draft.promoOnly || draft.minDiscountPct !== null} />
+        <View style={styles.chips}>
+          {DISCOUNTS.map((pct) => (
+            <Chip key={pct} label={t('filters.discountMin', { pct })} onPress={() => setDraft((d) => ({ ...d, promoOnly: true, minDiscountPct: d.minDiscountPct === pct ? null : pct }))} selected={draft.minDiscountPct === pct} testID={`filters.discount-${pct}`} />
+          ))}
+        </View>
+      </Group>
 
       <Group title={t('filters.distance')}>
         <View style={styles.chips}>

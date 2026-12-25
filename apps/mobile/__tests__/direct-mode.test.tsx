@@ -158,6 +158,10 @@ describe('Revisar pedido no modo do teste (WB-400)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Falar com o suporte' }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/help'));
 
+    mockPlace.mockRejectedValueOnce(problem(429, 'DAILY_ORDER_LIMIT', 'Você chegou ao limite de pedidos de hoje neste período de teste.'));
+    await fireEvent.press(screen.getByTestId('checkout.submit'));
+    expect(await screen.findByText('Você chegou ao limite de pedidos de hoje neste período de teste.')).toBeOnTheScreen();
+
     mockPlace.mockRejectedValueOnce(problem(422, 'DIRECT_ORDER_LIMIT', 'No período de teste o pedido vai até R$ 1.000,00.'));
     await fireEvent.press(screen.getByTestId('checkout.submit'));
     expect(await screen.findByText('No período de teste o pedido vai até R$ 1.000,00.')).toBeOnTheScreen();

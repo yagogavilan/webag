@@ -74,7 +74,7 @@ export default function ResultsScreen() {
   const columns = width >= 600 ? 2 : 1;
 
   // A categoria da tela de categoria é o contexto (título), não um chip removível; quem veio de busca por termo vê o chip dela
-  const chipOpts = { withCategory: !isCategory, withProductFilters: tab === 'products' };
+  const chipOpts = { withCategory: !isCategory };
   const chips = activeChips(filters, (id) => names.get(id), chipOpts);
   const filterCount = activeFilterCount(filters, chipOpts);
   const sortValue = tab === 'products' ? productSort : storeSort;
@@ -175,7 +175,7 @@ export default function ResultsScreen() {
       <ErrorState onRetry={() => void active.refetch()} retryLabel={t('common.tryAgain')} testID="results.error" text={t('results.errorText')} title={t('results.errorTitle')} />
     );
   } else if (count === 0) {
-    const filtered = activeFilterCount(filters, { ...chipOpts, withCategory: !isCategory }) > 0;
+    const filtered = activeFilterCount(filters, chipOpts) > 0;
     const onlyDiscount = tab === 'products' && filtered && (filters.promoOnly || filters.minDiscountPct !== null) && activeFilterCount(filters, chipOpts) === 1;
     const rating = filters.minRating !== null;
     const empty = onlyDiscount
@@ -255,18 +255,12 @@ export default function ResultsScreen() {
   return (
     <Screen header={header} padded={false} scroll={false} testID="results.screen">
       {controls}
-      {tab === 'stores' && activeFilterCount(filters, { withCategory: false }) > activeFilterCount(filters, { withCategory: false, withProductFilters: false }) ? (
-        <Text color="secondary" style={styles.padX} testID="results.product-filters-note" variant="caption">
-          {t('results.productFiltersOnly')}
-        </Text>
-      ) : null}
       <View accessibilityLiveRegion="polite" style={styles.flex}>
         {body}
       </View>
       <FiltersSheet
         categories={tree}
         filters={filters}
-        forStores={tab === 'stores'}
         hideCategory={isCategory}
         onApply={(next) => {
           setFilters(next);

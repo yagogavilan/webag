@@ -8,7 +8,7 @@ import { pushTerm, searchHistoryStore } from '../src/features/search/history';
 import {
   activeChips, activeFilterCount, centsToField, NO_FILTERS, parseMoneyToCents, priceRangeInvalid, toProductParams, toStoreParams,
 } from '../src/features/search/filters';
-import { categories, productCard, seedAddress, storeCard } from '../src/test/fixtures';
+import { categories, productCard, seedAddress, storeCard, rating } from '../src/test/fixtures';
 import { renderScreen } from '../src/test/render';
 
 const expoRouter = jest.requireMock('expo-router') as { __router: { push: jest.Mock; replace: jest.Mock }; useLocalSearchParams: jest.Mock };
@@ -50,8 +50,8 @@ describe('filtros (lógica)', () => {
   it('monta os parâmetros da API só com o que está ativo', () => {
     const f = { ...NO_FILTERS, maxDistanceKm: 3, freeShipping: true, minPriceCents: 1000 };
     expect(toProductParams({ lat: 1, lng: 2 }, f, 'tênis', 'price_asc')).toEqual({ lat: 1, lng: 2, q: 'tênis', maxDistanceKm: 3, freeShipping: 'true', minPriceCents: 1000, sort: 'price_asc', limit: 20 });
-    // loja não leva preço
-    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'distance', 'abc')).toEqual({ lat: 1, lng: 2, maxDistanceKm: 3, freeShipping: 'true', sort: 'distance', limit: 20, cursor: 'abc' });
+    // loja também filtra por preço (ao menos um produto que atende)
+    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'distance', 'abc')).toEqual({ lat: 1, lng: 2, maxDistanceKm: 3, freeShipping: 'true', minPriceCents: 1000, sort: 'distance', limit: 20, cursor: 'abc' });
   });
 
   it('preço em reais vira centavos e valida mínimo maior que máximo', () => {
@@ -323,13 +323,19 @@ describe('Resultados e filtros (D7)', () => {
     expect(screen.getByLabelText('Remover filtro 20% ou mais de desconto')).toBeOnTheScreen();
     expect(screen.getByLabelText('Remover filtro Abertas agora')).toBeOnTheScreen();
 
-    // na aba Lojas preço e desconto não se aplicam (a API não filtra loja por produto) e a tela diz isso
+    // na aba Lojas os mesmos critérios valem (contrato 0.8.0)
     await fireEvent.press(screen.getByTestId('results.tab-stores'));
-    expect(await screen.findByTestId('results.product-filters-note')).toBeOnTheScreen();
-    await waitFor(() => expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ openNow: 'true' }), expect.anything()));
-    const lastStores = mockStores.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(lastStores).not.toHaveProperty('minDiscountPct');
-    expect(screen.getByLabelText('Filtros, 1 ativos')).toBeOnTheScreen();
+    await waitFor(() => expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ openNow: 'true', promoOnly: 'true', minDiscountPct: 20, minPriceCents: 5000, maxPriceCents: 10000 }), expect.anything()));
+    expect(screen.getByLabelText('Filtros, 3 ativos')).toBeOnTheScreen();
+  });
+
+  it('produto mostra a nota da loja e a loja mostra o maior desconto', async () => {
+    mockProducts.mockResolvedValue({ data: [productCard({ store: { id: 's1', name: 'Casa Bela', open: true, opensAt: null, distanceM: 1200, rating: rating(4.6, 12) } })], nextCursor: null });
+    mockStores.mockResolvedValue({ data: [storeCard({ maxDiscountPct: 30 })], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    expect(await screen.findByTestId('results.product-p1.rating')).toHaveTextContent('4,6 · 12');
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    expect(await screen.findByText('até 30% off')).toBeOnTheScreen();
   });
 
   it('sem loja com 3+ avaliações (nem frete grátis): o filtro de nota, a ordenação por nota e "Entrega grátis" somem', async () => {

@@ -12,12 +12,10 @@ const router = expoRouter.__router;
 const mockList = jest.fn();
 const mockSetStore = jest.fn();
 const mockSetProduct = jest.fn();
-const mockStores = jest.fn();
 jest.mock('../src/api/catalog-api', () => ({
   fetchFavorites: (...a: unknown[]) => mockList(...a),
   setFavoriteStore: (...a: unknown[]) => mockSetStore(...a),
   setFavoriteProduct: (...a: unknown[]) => mockSetProduct(...a),
-  fetchSearchStores: (...a: unknown[]) => mockStores(...a),
 }));
 
 const mockFollows = jest.fn();
@@ -42,7 +40,6 @@ beforeEach(async () => {
   mockSetStore.mockReset();
   mockSetStore.mockResolvedValue(undefined);
   mockSetProduct.mockResolvedValue(undefined);
-  mockStores.mockResolvedValue({ data: [], nextCursor: null });
   mockFollows.mockResolvedValue({ data: [], nextCursor: null });
   await sessionStore.clear();
   await seedAddress('full');
@@ -147,19 +144,27 @@ describe('Favoritos (D11)', () => {
     expect(await screen.findByText('Não conseguimos carregar agora.')).toBeOnTheScreen();
   });
 
-  it('abertas primeiro, com horário e nota; fora da área avisa', async () => {
+  it('abertas primeiro, com horário, nota e entrega vindos da própria lista; fora da área avisa', async () => {
     await login();
-    mockList.mockResolvedValue({ data: [storeFav('s1'), storeFav('s2'), storeFav('s3'), storeFav('s4', { unavailable: true })], nextCursor: null });
-    mockStores.mockResolvedValue({
-      data: [storeCard({ id: 's1', name: 'Loja s1', open: false, opensAt: new Date(Date.now() + 3600_000).toISOString() }), storeCard({ id: 's3', name: 'Loja s3' })],
+    const card = storeCard();
+    const fav = (id: string, over: Record<string, unknown>) => storeFav(id, { store: { id, name: `Loja ${id}`, logo: { urls: {} }, open: true, opensAt: null, rating: card.rating, distanceM: 1200, delivery: card.delivery, ...over } });
+    mockList.mockResolvedValue({
+      data: [
+        fav('s1', { open: false, opensAt: new Date(Date.now() + 3600_000).toISOString() }),
+        fav('s2', { delivery: null, distanceM: null }),
+        fav('s3', {}),
+        storeFav('s4', { unavailable: true }),
+      ],
       nextCursor: null,
     });
     await renderScreen(<FavoritesScreen />);
     await screen.findByTestId('favorites.status-s3');
+    expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ kind: 'store', lat: expect.any(Number), lng: expect.any(Number) }));
     const ids = screen.getAllByTestId(/^favorites\.item-/).map((n) => n.props.testID as string);
-    expect(ids).toEqual(['favorites.item-s3', 'favorites.item-s1', 'favorites.item-s2', 'favorites.item-s4']);
+    expect(ids).toEqual(['favorites.item-s2', 'favorites.item-s3', 'favorites.item-s1', 'favorites.item-s4']);
     expect(screen.getByTestId('favorites.item-s1').props.accessibilityLabel).toMatch(/Fechada · abre/);
-    expect(screen.getByTestId('favorites.item-s3').props.accessibilityLabel).toContain('Aberta');
+    expect(screen.getByTestId('favorites.item-s3').props.accessibilityLabel).toContain('4,8 de 5');
+    expect(screen.getByTestId('favorites.item-s3').props.accessibilityLabel).toContain('Entrega R$ 5,00');
     expect(screen.getByTestId('favorites.item-s2').props.accessibilityLabel).toContain('Fora da área de entrega');
     expect(screen.getByTestId('favorites.item-s4').props.accessibilityLabel).toContain('Indisponível');
   });

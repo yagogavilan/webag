@@ -53,6 +53,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function toCheckoutFailure(error: unknown): CheckoutFailure {
   if (!(error instanceof ApiError)) return { kind: 'unknown' };
   if (error.isConnectivity) return { kind: 'offline' };
+  // Teto diário do teste (DEC-162): é 429, mas repetir não adianta; mostra o texto do servidor
+  if (error.code === 'DAILY_ORDER_LIMIT') return { kind: 'blocked', message: error.detail ?? t('checkout.dailyLimit') };
   if (error.status === 429) return { kind: 'too-many' };
   switch (error.code) {
     case 'CART_CHANGED':

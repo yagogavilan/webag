@@ -62,12 +62,14 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
   const backLabel = unavailable?.back ? unavailable.chip : null;
   const eta = range ? `Chega entre ${range.start} e ${range.end}` : null;
   const status = store.open ? t('catalog.open') : closedLabel(store.opensAt);
+  const discount = store.maxDiscountPct ? t('catalog.upToOff', { pct: store.maxDiscountPct }) : null;
   const label = [
     store.name,
     categoryName,
     ratingA11y(store.rating),
     unavailable ? unavailable.chip : eta,
     meta,
+    discount,
     status,
     store.delivery.freeShipping && !pickup ? t('catalog.freeShipping') : null,
     store.acceptsExchange ? t('catalog.acceptsExchange') : null,
@@ -126,6 +128,11 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
         <Text color="secondary" variant="caption">
           {meta}
         </Text>
+        {discount ? (
+          <Text color="brand" variant="captionStrong">
+            {discount}
+          </Text>
+        ) : null}
         {!store.open ? (
           <Text color="warning" variant="captionStrong">
             {closedLabel(store.opensAt)}

@@ -46,7 +46,7 @@ export type ProductSort = NonNullable<SearchProductsParams['sort']>;
 export type StoreSort = NonNullable<SearchStoresParams['sort']>;
 
 export const PRODUCT_SORTS: readonly ProductSort[] = ['relevance', 'discount', 'price_asc', 'rating', 'distance'];
-export const STORE_SORTS: readonly StoreSort[] = ['relevance', 'distance', 'rating', 'fee'];
+export const STORE_SORTS: readonly StoreSort[] = ['relevance', 'discount', 'distance', 'rating', 'fee'];
 
 export function sortLabel(sort: ProductSort | StoreSort): string {
   switch (sort) {
@@ -69,16 +69,14 @@ export const hasFilters = (f: Filters): boolean => activeFilterCount(f) > 0;
 
 export interface CountOptions {
   withCategory?: boolean;
-  /** Falso na aba Lojas: preço e desconto são filtros de produto e não contam ali. */
-  withProductFilters?: boolean;
 }
 
 export function activeFilterCount(f: Filters, opts: CountOptions = {}): number {
-  const { withCategory = true, withProductFilters = true } = opts;
+  const { withCategory = true } = opts;
   return [
     withCategory && f.categoryId !== null,
-    withProductFilters && (f.minPriceCents !== null || f.maxPriceCents !== null),
-    withProductFilters && (f.promoOnly || f.minDiscountPct !== null),
+    f.minPriceCents !== null || f.maxPriceCents !== null,
+    f.promoOnly || f.minDiscountPct !== null,
     f.openNow,
     f.maxDistanceKm !== null,
     f.minRating !== null,
@@ -106,24 +104,22 @@ function common(f: Filters, q: string | undefined): Common {
   };
 }
 
-export function toProductParams(p: Position, f: Filters, q: string | undefined, sort: ProductSort, cursor?: string): SearchProductsParams {
+/** Preço e desconto: na aba Lojas, ficam as lojas com ao menos um produto que atende (spec v1.2 §2). */
+function productCriteria(f: Filters) {
   return {
-    lat: p.lat,
-    lng: p.lng,
-    ...common(f, q),
     ...(f.minPriceCents !== null ? { minPriceCents: f.minPriceCents } : {}),
     ...(f.maxPriceCents !== null ? { maxPriceCents: f.maxPriceCents } : {}),
     ...(f.promoOnly ? { promoOnly: 'true' as const } : {}),
     ...(f.minDiscountPct !== null ? { minDiscountPct: f.minDiscountPct } : {}),
-    sort,
-    limit: 20,
-    ...(cursor ? { cursor } : {}),
   };
 }
 
-/** Loja não filtra por preço nem desconto de produto (a API não aceita): só os demais critérios. */
+export function toProductParams(p: Position, f: Filters, q: string | undefined, sort: ProductSort, cursor?: string): SearchProductsParams {
+  return { lat: p.lat, lng: p.lng, ...common(f, q), ...productCriteria(f), sort, limit: 20, ...(cursor ? { cursor } : {}) };
+}
+
 export function toStoreParams(p: Position, f: Filters, q: string | undefined, sort: StoreSort, cursor?: string): SearchStoresParams {
-  return { lat: p.lat, lng: p.lng, ...common(f, q), sort, limit: 20, ...(cursor ? { cursor } : {}) };
+  return { lat: p.lat, lng: p.lng, ...common(f, q), ...productCriteria(f), sort, limit: 20, ...(cursor ? { cursor } : {}) };
 }
 
 /** "12,50" ou "12" em reais -> centavos. Vazio ou inválido: null. */
@@ -150,11 +146,11 @@ export interface FilterChip {
 export function activeChips(f: Filters, categoryName: (id: string) => string | undefined, opts: CountOptions = {}): FilterChip[] {
   const chips: FilterChip[] = [];
   if (opts.withCategory !== false && f.categoryId) chips.push({ id: 'category', label: categoryName(f.categoryId) ?? t('filters.category'), remove: (x) => ({ ...x, categoryId: null }) });
-  if (opts.withProductFilters !== false && (f.minPriceCents !== null || f.maxPriceCents !== null)) {
+  if (f.minPriceCents !== null || f.maxPriceCents !== null) {
     const range = f.minPriceCents !== null && f.maxPriceCents !== null ? `${formatMoney(f.minPriceCents)} a ${formatMoney(f.maxPriceCents)}` : f.minPriceCents !== null ? `a partir de ${formatMoney(f.minPriceCents)}` : `até ${formatMoney(f.maxPriceCents ?? 0)}`;
     chips.push({ id: 'price', label: t('filters.chipPrice', { range }), remove: (x) => ({ ...x, minPriceCents: null, maxPriceCents: null }) });
   }
-  if (opts.withProductFilters !== false && (f.promoOnly || f.minDiscountPct !== null)) {
+  if (f.promoOnly || f.minDiscountPct !== null) {
     const label = f.minDiscountPct !== null ? t('filters.chipDiscountMin', { pct: f.minDiscountPct }) : t('filters.chipDiscount');
     chips.push({ id: 'discount', label, remove: (x) => ({ ...x, promoOnly: false, minDiscountPct: null }) });
   }

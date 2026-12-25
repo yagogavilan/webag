@@ -1,4 +1,4 @@
-import type { Favorite, StoreCard } from '@webag/shared';
+import type { Favorite } from '@webag/shared';
 import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Badge } from '../../components/Badge';
@@ -15,10 +15,8 @@ import { coverColor } from '../catalog/StoreRow';
 
 export interface FavoriteStoreRowProps {
   favorite: Favorite;
-  /** Dados da loja neste endereço; ausente enquanto carrega ou quando a loja não alcança o endereço. */
-  card: StoreCard | undefined;
-  /** A lista de lojas do endereço já chegou (para poder dizer "fora da área"). */
-  known: boolean;
+  /** O endereço atual foi enviado: sem `delivery`, a loja não entrega ali. */
+  hasPoint: boolean;
   onOpen: () => void;
   onRemove: () => void;
   /** Linha das novidades (opt-in separado do favorito); ausente enquanto não se sabe quem o cliente segue. */
@@ -26,15 +24,24 @@ export interface FavoriteStoreRowProps {
 }
 
 /** Loja favorita (spec v1.2 §5): situação com horário, nota, previsão e entrega; indisponível fica até o cliente remover. */
-export function FavoriteStoreRow({ favorite, card, known, onOpen, onRemove, follow }: FavoriteStoreRowProps) {
+export function FavoriteStoreRow({ favorite, hasPoint, onOpen, onRemove, follow }: FavoriteStoreRowProps) {
   const store = favorite.store;
   if (!store) return null;
-  const range = card ? deliveryEta(card.delivery) : null;
-  const status = card ? (card.open ? t('catalog.open') : closedLabel(card.opensAt)) : null;
-  const fee = card ? formatFee(card.delivery.feeCents) : null;
-  const meta = card ? [range ? `${range.start} – ${range.end}` : null, fee ? `${t('catalog.delivery')} ${fee}` : null, formatDistance(card.distanceM)].filter(Boolean).join(' · ') : null;
-  const out = !favorite.unavailable && known && !card;
-  const label = [store.name, favorite.unavailable ? t('favorites.unavailable') : null, status, card ? ratingA11y(card.rating) : null, meta, out ? t('favorites.outOfReach') : null].filter(Boolean).join(', ');
+  const live = !favorite.unavailable && typeof store.open === 'boolean';
+  const delivery = live ? (store.delivery ?? null) : null;
+  const range = delivery ? deliveryEta(delivery) : null;
+  const status = live ? (store.open ? t('catalog.open') : closedLabel(store.opensAt ?? null)) : null;
+  const rating = live ? (store.rating ?? null) : null;
+  const fee = delivery ? formatFee(delivery.feeCents) : null;
+  const meta = [
+    range ? `${range.start} – ${range.end}` : null,
+    fee ? `${t('catalog.delivery')} ${fee}` : null,
+    live && typeof store.distanceM === 'number' ? formatDistance(store.distanceM) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const out = live && hasPoint && delivery === null;
+  const label = [store.name, favorite.unavailable ? t('favorites.unavailable') : null, status, rating ? ratingA11y(rating) : null, meta, out ? t('favorites.outOfReach') : null].filter(Boolean).join(', ');
   return (
     <View style={styles.box}>
       <View style={styles.row}>
@@ -45,14 +52,18 @@ export function FavoriteStoreRow({ favorite, card, known, onOpen, onRemove, foll
               {store.name}
             </Text>
             {favorite.unavailable ? <Badge label={t('favorites.unavailable')} /> : null}
-            {card ? (
+            {status ? (
               <View style={styles.rating}>
-                <Star color={theme.color.rating.star} size={16} weight="fill" />
-                <Text color="secondary" variant="caption">
-                  {formatRating(card.rating)}
-                </Text>
-                <Text color={card.open ? 'secondary' : 'warning'} testID={`favorites.status-${store.id}`} variant="captionStrong">
-                  {` · ${status}`}
+                {rating ? (
+                  <>
+                    <Star color={theme.color.rating.star} size={16} weight="fill" />
+                    <Text color="secondary" variant="caption">
+                      {`${formatRating(rating)} · `}
+                    </Text>
+                  </>
+                ) : null}
+                <Text color={store.open ? 'secondary' : 'warning'} testID={`favorites.status-${store.id}`} variant="captionStrong">
+                  {status}
                 </Text>
               </View>
             ) : null}

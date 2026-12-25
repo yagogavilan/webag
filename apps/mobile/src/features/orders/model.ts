@@ -45,7 +45,9 @@ export const isActive = (status: OrderStatus): boolean => ACTIVE_STATUSES.includ
 export const isFailed = (status: OrderStatus): boolean => FAILED_STATUSES.includes(status);
 
 /** Pedido sem pagamento no app (ADR-021): a própria loja entrega ou o cliente retira; nada é cobrado nem estornado. */
-export const isDirectOrder = (order: { payment?: Pick<Order['payment'], 'method'> | null }): boolean => order.payment?.method === 'on_delivery';
+export const isDirectOrder = (order: { settlement?: Order['settlement']; payment?: Pick<Order['payment'], 'method'> | null }): boolean =>
+  // `settlement` é o campo do contrato 0.8.0; o método cobre respostas sem ele
+  order.settlement ? order.settlement === 'direct' : order.payment?.method === 'on_delivery';
 
 /** Título do acompanhamento no modo direto (spec v1.2 §6.4), sem citar motoboy; estados de encerramento usam o rótulo padrão. */
 export function directTitle(status: OrderStatus, mode: Order['mode']): string {

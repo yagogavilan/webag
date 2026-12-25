@@ -70,7 +70,7 @@ export const fetchProductReviews = (productId: string, cursor?: string) =>
 
 // ---- Favoritos e histórico da conta (exigem login) ----
 
-export const fetchFavorites = (params: { kind?: ListFavoritesKind; cursor?: string; limit?: number }) =>
+export const fetchFavorites = (params: { kind?: ListFavoritesKind; cursor?: string; limit?: number; lat?: number; lng?: number }) =>
   request((init) => listFavorites(params, init), { retry: true });
 
 export const setFavoriteStore = (storeId: string, on: boolean) =>
