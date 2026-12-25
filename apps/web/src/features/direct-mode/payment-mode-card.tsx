@@ -12,6 +12,8 @@ const PROVIDER_LABEL: Record<PaymentModeView['provider'], string> = { none: 'nen
 
 export function paymentModeFacts(view: PaymentModeView): string[] {
   const facts = [`Provedor de pagamento: ${PROVIDER_LABEL[view.provider]}.`];
+  // SEC-237: trocar o provedor no servidor nunca liga o pagamento sozinho.
+  if (view.confirmationRequired) facts.push('Falta o super admin confirmar: ligue de novo "Pagamento no app" em Feature flags para este provedor.');
   if (view.openDirectOrders > 0) facts.push(`${view.openDirectOrders} ${view.openDirectOrders === 1 ? 'pedido de teste em aberto' : 'pedidos de teste em aberto'} (terminam sem cobrança).`);
   if (!view.inApp && view.storesWithoutPaymentAccount > 0) {
     facts.push(`${view.storesWithoutPaymentAccount} ${view.storesWithoutPaymentAccount === 1 ? 'loja aprovada sem conta de recebimento sumiria' : 'lojas aprovadas sem conta de recebimento sumiriam'} do app se o pagamento fosse ligado.`);

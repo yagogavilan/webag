@@ -124,4 +124,5 @@ export const SECTION_PERMISSIONS: Record<AdminSection, { read: AdminPermission; 
   manutencao: { read: 'maintenance:read', write: 'maintenance:write' },
   financeiro: { read: 'reports:finance', write: null },
   versao_app: { read: 'maintenance:read', write: 'maintenance:write' },
+  convidados: { read: 'users:block', write: 'users:block' },
 };

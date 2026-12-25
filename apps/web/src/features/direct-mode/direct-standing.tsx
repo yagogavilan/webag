@@ -46,7 +46,8 @@ export function DirectStanding({ userId, name }: { userId: string; name: string 
         <>
           <p className="wb-text-body" style={{ margin: 0 }}>
             <Badge tone={data.blocked ? 'danger' : 'success'} testId={T('state')}>{data.blocked ? 'Bloqueado para pedir' : 'Pode pedir'}</Badge>{' '}
-            {count} {count === 1 ? 'não comparecimento conta' : 'não comparecimentos contam'} (bloqueia com {data.limit} em 30 dias). {data.openOrders} {data.openOrders === 1 ? 'pedido em aberto' : 'pedidos em aberto'}.
+            {data.blocked && data.blockedStores.length > 0 ? `Bloqueado em: ${data.blockedStores.map((store) => store.storeName).join(', ')}. ` : ''}
+            {count} {count === 1 ? 'não comparecimento conta' : 'não comparecimentos contam'} (bloqueia com {data.limit} na mesma loja em 30 dias). {data.openOrders} {data.openOrders === 1 ? 'pedido em aberto' : 'pedidos em aberto'}.
           </p>
           {data.occurrences.length === 0 ? (
             <p className={cx('wb-text-body', s.muted)} data-testid={T('empty')}>Nenhum não comparecimento.</p>
@@ -56,14 +57,19 @@ export function DirectStanding({ userId, name }: { userId: string; name: string 
                 <li key={item.orderId} className={s.cardTop}>
                   {can('orders:read') ? <Link href={asRoute(`/admin/pedidos/${item.orderId}`)} className={cx('wb-text-body-strong', s.titleLink)}>#{item.number}</Link> : <span className="wb-text-body-strong">#{item.number}</span>}
                   <span className={cx('wb-text-caption', s.muted)}>
-                    {REASON_LABEL[item.reason]} · {formatDateTime(item.at)}
+                    {REASON_LABEL[item.reason]} · {item.storeName} · {formatDateTime(item.at)}
                     {item.waivedAt ? ` · desfeito em ${formatDateTime(item.waivedAt)}` : ''}
                   </span>
+                  {item.reviewRequestedAt && !item.waivedAt ? (
+                    <span className="wb-text-body" data-testid={T(`review-${item.orderId}`)}>
+                      <Badge tone="warning">Cliente pediu revisão</Badge> {item.reviewNote ?? 'Sem mensagem.'}
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
-          {data.blocked && can('users:block') ? (
+          {(data.blocked || data.occurrences.some((o) => o.reviewRequestedAt && !o.waivedAt)) && can('users:block') ? (
             <div>
               <Button variant="secondary" icon={<LockOpen size={20} aria-hidden="true" />} onClick={() => setAsking(true)} disabled={!online} data-testid={T('unblock')}>Desbloquear cliente</Button>
             </div>

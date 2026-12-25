@@ -15,7 +15,7 @@ import s from './admin-home.module.css';
 const ICONS: Record<string, SolarName> = {
   lojas: 'shield', logistica: 'scooter', estornos: 'wallet', frete: 'tag', comissoes: 'percent', trocas: 'exchange', moderacao: 'eye', regioes: 'map', categorias: 'layers',
   parametros: 'sliders', parametros_entrega: 'settings', flags: 'flag', termos: 'document', auditoria: 'clipboard', admins: 'team', banners: 'gallery', push: 'bell', cupons: 'ticket', relatorios: 'chart',
-  denuncias: 'warning', ajuda: 'info', titulares: 'user', disputas: 'exchange', alertas: 'alert', pedidos: 'orders', usuarios: 'account', manutencao: 'settings', financeiro: 'wallet', versao_app: 'phone',
+  denuncias: 'warning', ajuda: 'info', titulares: 'user', disputas: 'exchange', alertas: 'alert', pedidos: 'orders', usuarios: 'account', manutencao: 'settings', financeiro: 'wallet', versao_app: 'phone', convidados: 'mail',
 };
 
 /** Início do admin (RL2): atalhos para as áreas do perfil e, para quem despacha, o aviso das entregas esperando motoboy. As contagens por área vêm de `GET /v1/admin/overview/pending` (W.7); área sem permissão vem nula e não aparece. */

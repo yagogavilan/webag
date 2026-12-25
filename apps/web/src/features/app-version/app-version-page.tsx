@@ -71,7 +71,7 @@ function EditDialog({ release, onClose }: { release: AppRelease; onClose: () => 
         <>
           <TextField label="Versão mínima (obrigatória)" inputMode="decimal" autoComplete="off" value={min} onChange={(e) => setMin(e.target.value.slice(0, 14))} error={touched ? errors.min : undefined} data-testid={T('min')} />
           <TextField label="Última versão publicada" inputMode="decimal" autoComplete="off" value={latest} onChange={(e) => setLatest(e.target.value.slice(0, 14))} error={touched ? errors.latest : undefined} data-testid={T('latest')} />
-          <TextField label="Link para baixar" type="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value.slice(0, 300))} error={touched ? errors.url : undefined} data-testid={T('url')} />
+          <TextField label="Link para baixar" hint="Só Google Play, App Store ou TestFlight." type="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value.slice(0, 300))} error={touched ? errors.url : undefined} data-testid={T('url')} />
         </>
       }
       precheck={() => {

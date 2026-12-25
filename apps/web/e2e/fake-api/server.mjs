@@ -64,6 +64,7 @@ const ICONS = ['basket', 'shopping-bag', 'storefront', 'pizza', 'hamburger', 'br
 
 const param = (key, type, def, min, max, description, legalFloor = false, extra = {}) => ({ key, value: def, default: def, type, min: min ?? null, max: max ?? null, values: null, description, ref: 'HIP', legalFloor, updatedAt: null, ...extra });
 const parameters = [
+  param('banners_ativos_max', 'int', 6, 1, 10, 'Banners no ar ao mesmo tempo, por cidade'),
   param('pix_expiracao_min', 'int', 15, 5, 60, 'Validade do PIX (min)'),
   param('entrega_preparo_padrao_min', 'int', 20, 5, 120, 'ETA: preparo padrão da loja (min); a loja pode definir o seu'),
   param('entrega_despacho_min', 'int', 15, 0, 60, 'ETA: espera de despacho até o motoboy sair (min)'),
@@ -96,6 +97,8 @@ const flags = [
   ['login_social', false, 'Login com Google e Apple'],
   ['taxa_servico', false, 'Taxa de serviço ao cliente'],
   ['cadastro_lojista', true, 'Cadastro aberto de lojistas'],
+  ['pagamento_no_app', false, 'Pagamento no app'],
+  ['teste_fechado', true, 'Teste fechado'],
 ].map(([key, enabled, description]) => ({ key, enabled, description, updatedAt: null }));
 // Textos legais: os REAIS do seed da API (apps/api/seed/legal, DEC-080). SEC-187: como o seed real, escreve os valores de empresa no texto ao gravar
 // a versão (aqui só foro e e-mail do encarregado têm valor; o resto vira "a definir"); só SITE_URL, VERSAO e VIGENCIA ficam como variável.
@@ -585,6 +588,9 @@ const apiStore = (s, viewer = 'owner') => ({
   logo: null,
   cover: null,
   pendingReview: false,
+  // v1.2 (ADR-021): loja do teste sem pagamento (`direct`) não precisa de conta de recebimento; `locationSource` diz de onde veio o ponto.
+  paymentAccountRequired: !s.direct,
+  locationSource: s.locationSource ?? (s.address?.lat != null ? 'geocoder' : null),
   reviewItems: s.reviewItems.filter((i) => !i.resolved).map((i) => ({ item: i.item, reason: i.reason })),
   submittedAt: s.submittedAt,
   decisionReason: s.status === 'rejected' || s.status === 'suspended' ? s.decisionReason : null,
@@ -789,6 +795,7 @@ function decide(req, res, ctx, from, to, apply) {
 }
 route('POST', '/v1/admin/stores/:id/approve', { perm: 'stores:decide' }, (req, res, ctx) => {
   const s = stores.get(ctx.params[0]);
+  if (s?.status === 'in_review' && s.address?.lat == null) return void problem(res, 409, 'STORE_LOCATION_MISSING', 'Loja sem localização', 'Confirme a latitude e a longitude da loja antes de aprovar.');
   if (s?.status === 'in_review') {
     // SEC-188: 409 DOCUMENTS_NOT_REVIEWED com `errors[].field = documents.<kind>` do que quem aprova ainda não abriu.
     const missing = s.documents.filter((d) => !d.superseded && !s.viewedBy?.has(`${ctx.user.id}:${d.id}`));
@@ -1124,6 +1131,8 @@ route('POST', '/__test/seed-merchant', { public: true }, (req, res, ctx) => {
   users.set(owner.id, owner);
   const document = String(Math.floor(10_000_000_000 + Math.random() * 89_999_999_999));
   const s = { id: randomUUID(), ownerId: owner.id, status: ctx.body.status ?? 'approved', documentType: 'cpf', document, legalName: null, name: ctx.body.name ?? 'Casa Bela', description: null, whatsapp: '11987654321', mainCategoryId: categories[2].id, address: { cep: '07900-000', street: 'Rua das Flores', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 }, documents: CPF_KINDS.map((kind) => ({ id: randomUUID(), kind, createdAt: now(), superseded: false })), reviewItems: [], history: [], payment: { status: 'active' }, submittedAt: now(), decidedBy: null, decisionReason: null, createdAt: now() };
+  // v1.2: loja do teste sem pagamento no app, sem conta de recebimento.
+  if (ctx.body.direct) Object.assign(s, { direct: true, payment: null });
   stores.set(s.id, s);
   json(res, 201, { email: owner.email, password: owner.password, storeId: s.id });
 });
@@ -1135,6 +1144,7 @@ route('POST', '/__test/seed-store', { public: true }, (req, res, ctx) => {
   users.set(owner.id, owner);
   const document = String(Math.floor(10_000_000_000 + Math.random() * 89_999_999_999));
   const s = { id: randomUUID(), ownerId: owner.id, status: 'in_review', documentType: 'cpf', document, legalName: null, name, description: null, whatsapp: '11987654321', mainCategoryId: categories[2].id, address: { cep: '07900-000', street: 'Rua das Flores', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 }, documents: CPF_KINDS.map((kind) => ({ id: randomUUID(), kind, createdAt: now(), superseded: false })), reviewItems: [], history: [], payment: { status: 'active' }, submittedAt: ctx.body.submittedAt ?? now(), decidedBy: null, decisionReason: null, createdAt: now() };
+  if (ctx.body.noLocation) Object.assign(s.address, { lat: null, lng: null });
   stores.set(s.id, s);
   json(res, 201, { id: s.id, name, documents: s.documents.map((d) => d.id) });
 });
@@ -1146,15 +1156,25 @@ const couriers = new Map();
 const exchanges = new Map();
 let orderSeq = 4000;
 const money = (amount) => ({ amount, currency: 'BRL' });
+const DIRECT_CODE = '4321';
+const directActionsFor = (o) => {
+  const own = o.mode === 'delivery';
+  if (o.status === 'received') return ['accept', 'refuse'];
+  if (o.status === 'accepted') return ['prepare', own ? 'dispatch' : 'ready', 'cancel'];
+  if (o.status === 'in_preparation') return [own ? 'dispatch' : 'ready', 'cancel'];
+  if (o.status === 'out_for_delivery' || o.status === 'ready_for_pickup') return ['complete', 'cancel'];
+  return [];
+};
 const storeActionsFor = (o) => {
+  if (o.settlement === 'direct') return directActionsFor(o);
   const a = [];
   if (o.status === 'received') a.push('accept', 'refuse');
   if (o.status === 'accepted') a.push('prepare', 'ready', 'cancel');
   if (o.status === 'in_preparation') a.push('ready', 'cancel');
   return a;
 };
-const orderSummary = (o) => ({ id: o.id, number: o.number, status: o.status, mode: o.mode, createdAt: o.createdAt, paidAt: o.createdAt, acceptDeadlineAt: o.status === 'received' ? new Date(Date.parse(o.createdAt) + 10 * 60_000).toISOString() : null, customerFirstName: 'Carla', itemCount: 2, firstItemName: 'Camiseta Básica', total: money(8990), allowedActions: storeActionsFor(o) });
-const orderDetail = (o) => ({ ...orderSummary(o), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: {}, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined });
+const orderSummary = (o) => ({ id: o.id, number: o.number, status: o.status, mode: o.mode, createdAt: o.createdAt, paidAt: o.createdAt, acceptDeadlineAt: o.status === 'received' ? new Date(Date.parse(o.createdAt) + 10 * 60_000).toISOString() : null, customerFirstName: 'Carla', itemCount: 2, firstItemName: 'Camiseta Básica', total: money(o.settlement === 'direct' ? 9490 : 8990), allowedActions: storeActionsFor(o), settlement: o.settlement ?? 'in_app', deliveryBy: o.settlement === 'direct' ? 'store' : 'webag' });
+const orderDetail = (o) => ({ ...orderSummary(o), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: {}, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined, ...(o.settlement === 'direct' ? { values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(899), netBeforeProviderFee: money(8591), commissionSimulated: true, storeResult: money(8591) } } : {}) });
 const mineStore = (ctx) => [...stores.values()].find((s) => s.ownerId === ctx.user?.id);
 const deliveryView = (d) => {
   const wait = Math.max(0, Math.floor((Date.now() - Date.parse(d.readyAt)) / 60_000));
@@ -1172,7 +1192,7 @@ const lojistaStore = (res, ctx) => {
 
 route('POST', '/__test/seed-order', { public: true }, (req, res, ctx) => {
   const id = randomUUID();
-  const o = { id, storeId: ctx.body.storeId, number: `WB-${++orderSeq}`.slice(0, 8), status: 'received', mode: 'delivery', createdAt: now(), deliveryId: null };
+  const o = { id, storeId: ctx.body.storeId, number: `WB-${++orderSeq}`.slice(0, 8), status: 'received', mode: ctx.body.mode ?? 'delivery', settlement: ctx.body.direct ? 'direct' : 'in_app', createdAt: now(), deliveryId: null };
   orders.set(id, o);
   json(res, 201, { id, number: o.number });
 });
@@ -1218,7 +1238,11 @@ route('POST', '/v1/stores/:id/orders/:oid/status', {}, (req, res, ctx) => {
   const o = s && orders.get(ctx.params[1]);
   if (!o) return s && problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   const to = ctx.body.status;
-  if (to === 'in_preparation') o.status = 'in_preparation';
+  if (o.settlement === 'direct' && (to === 'out_for_delivery' || to === 'ready_for_pickup')) o.status = to;
+  else if (o.settlement === 'direct' && to === 'delivered') {
+    if (ctx.body.pickupCode !== DIRECT_CODE) return problem(res, 422, 'PICKUP_CODE_INVALID', 'Código incorreto');
+    o.status = 'delivered';
+  } else if (to === 'in_preparation') o.status = 'in_preparation';
   else if (to === 'ready_for_collection') {
     o.status = 'ready_for_collection';
     const d = { id: randomUUID(), kind: 'delivery', orderId: o.id, orderNumber: o.number, storeId: s.id, storeName: s.name, status: 'ready_for_collection', readyAt: now(), courier: null, volumes: ctx.body.volumes ?? 1, note: ctx.body.note ?? null };
@@ -1737,6 +1761,97 @@ route('PUT', '/v1/stores/:id/notifications', {}, (req, res, ctx) => {
   if (typeof ctx.body.newOrderEmail !== 'boolean') return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos');
   storeNotifications.set(s.id, ctx.body.newOrderEmail);
   json(res, 200, { newOrderEmail: ctx.body.newOrderEmail });
+});
+
+// ---------------------------------------------------------------- v1.2 (ADR-021, contrato 0.6/0.7): modo sem pagamento, localização, versão, bloqueio, convidados, comissão, banners
+Object.assign(PERMS, {
+  'reports:finance': ['super_admin', 'finance'],
+  'banners:read': ['super_admin', 'operations', 'finance', 'support'],
+  'banners:write': ['super_admin', 'operations'],
+});
+route('GET', '/v1/config/flags', { public: true }, (req, res) => json(res, 200, { flags: Object.fromEntries(flags.map((f) => [f.key, f.enabled])) }));
+route('GET', '/v1/admin/payment-mode', { perm: 'flags:read' }, (req, res) => json(res, 200, { inApp: false, flagEnabled: true, confirmationRequired: false, provider: 'none', providerConfigured: false, storesWithoutPaymentAccount: 1, openDirectOrders: 0 }));
+route('PUT', '/v1/admin/stores/:id/location', { perm: 'stores:write' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const { lat, lng, reason } = ctx.body;
+  if (Math.abs(lat - -23.28) > 0.6 || Math.abs(lng - -46.74) > 0.6) return problem(res, 422, 'POINT_OUT_OF_REGION', 'Ponto fora da região atendida');
+  Object.assign(s.address, { lat, lng });
+  s.locationSource = 'admin';
+  record(req, ctx, { action: 'store.location_set', targetType: 'store', targetId: s.id, reason });
+  json(res, 200, { storeId: s.id, lat, lng });
+});
+const releases = new Map();
+route('GET', '/v1/admin/app-version', { perm: 'maintenance:read' }, (req, res) => json(res, 200, { data: ['android', 'ios'].map((platform) => releases.get(platform) ?? { platform, minVersion: null, latestVersion: null, downloadUrl: null, updatedAt: null }) }));
+route('PUT', '/v1/admin/app-version/:platform', { perm: 'maintenance:write', reauth: true }, (req, res, ctx) => {
+  const platform = ctx.params[0];
+  const release = { platform, minVersion: ctx.body.minVersion, latestVersion: ctx.body.latestVersion, downloadUrl: ctx.body.downloadUrl, updatedAt: now() };
+  releases.set(platform, release);
+  json(res, 200, release);
+});
+const guests = new Map();
+route('GET', '/v1/admin/test-guests', { perm: 'users:block' }, (req, res) => json(res, 200, { data: [...guests.values()].reverse(), nextCursor: null }));
+route('POST', '/v1/admin/test-guests', { perm: 'users:block' }, (req, res, ctx) => {
+  const { name = null, email = null, phone = null } = ctx.body;
+  if ([...guests.values()].some((g) => (email && g.email === email) || (phone && g.phone === phone))) return problem(res, 409, 'GUEST_ALREADY_INVITED', 'Já convidado');
+  const guest = { id: randomUUID(), name, email, phone, claimedByUserId: null, claimedAt: null, createdAt: now() };
+  guests.set(guest.id, guest);
+  json(res, 201, guest);
+});
+route('DELETE', '/v1/admin/test-guests/:id', { perm: 'users:block' }, (req, res, ctx) => (guests.delete(ctx.params[0]) ? empty(res) : problem(res, 404, 'NOT_FOUND', 'Não encontrado')));
+const unblocked = new Set();
+const standingOf = (userId) => {
+  const waived = unblocked.has(userId);
+  const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  return {
+    blocked: !waived,
+    blockedStores: waived ? [] : [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato' }],
+    limit: 2,
+    openOrders: 0,
+    occurrences: [1, 2].map((n) => ({ orderId: `00000000-0000-4000-8000-00000000000${n}`, number: `WB-TEST${n}`, storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', reason: 'nobody_home', at, waivedAt: waived ? now() : null, reviewRequestedAt: null, reviewNote: null })),
+  };
+};
+route('GET', '/v1/admin/users/:id/direct-orders', { perm: 'users:read' }, (req, res, ctx) => json(res, 200, standingOf(ctx.params[0])));
+route('POST', '/v1/admin/users/:id/direct-orders/unblock', { perm: 'users:block' }, (req, res, ctx) => {
+  unblocked.add(ctx.params[0]);
+  record(req, ctx, { action: 'user.direct_unblock', targetType: 'user', targetId: ctx.params[0], reason: ctx.body.reason });
+  json(res, 200, standingOf(ctx.params[0]));
+});
+route('GET', '/v1/admin/finance/commissions', { perm: 'reports:finance' }, (req, res, ctx) => {
+  const totals = (count, commission) => ({ orders: count, sales: money(commission * 10), commission: money(commission) });
+  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, data: [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', simulated: totals(3, 2697), real: totals(0, 0) }], totals: { simulated: totals(3, 2697), real: totals(0, 0) } });
+});
+route('GET', '/v1/stores/:id/finance/summary', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  if (!s) return;
+  const delivered = [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct' && o.status === 'delivered').length;
+  const zero = money(0);
+  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, sales: { period: {}, orders: delivered, gross: money(delivered * 9490), averageTicket: money(delivered ? 9490 : 0) }, commission: { charged: zero, returned: zero, net: zero }, providerFees: zero, refunds: zero, net: zero, receivable: {}, simulated: { orders: delivered, gross: money(delivered * 8990), deliveryFee: money(delivered * 500), commission: money(delivered * 899), result: money(delivered * 8591) } });
+});
+const banners = new Map();
+const presentBanner = (b) => ({ id: b.id, title: b.title, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${b.imageAssetId}.png` } }, destination: { type: b.destinationType, id: b.destinationId ?? null, code: b.destinationCode ?? null }, position: b.position, cityId: b.cityId ?? null, startsAt: b.startsAt, endsAt: b.endsAt, active: b.active, live: b.active && Date.parse(b.startsAt) <= Date.now() && Date.parse(b.endsAt) > Date.now(), impressions: 0, clicks: 0, ctrPct: null });
+const overLimit = (candidate) => candidate.active && [...banners.values()].filter((b) => b.id !== candidate.id && b.active && Date.parse(b.endsAt) > Date.now()).length >= 6;
+route('GET', '/v1/admin/banners', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...banners.values()].sort((a, b) => a.position - b.position).map(presentBanner), nextCursor: null }));
+route('POST', '/v1/admin/banners', { perm: 'banners:write' }, (req, res, ctx) => {
+  const b = { id: randomUUID(), position: 0, active: true, ...ctx.body };
+  if (overLimit(b)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
+  banners.set(b.id, b);
+  json(res, 201, presentBanner(b));
+});
+route('PATCH', '/v1/admin/banners/:id', { perm: 'banners:write' }, (req, res, ctx) => {
+  const current = banners.get(ctx.params[0]);
+  if (!current) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const next = { ...current, ...ctx.body };
+  if (overLimit(next)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
+  banners.set(next.id, next);
+  json(res, 200, presentBanner(next));
+});
+route('POST', '/__test/reset-v12', { public: true }, (req, res) => {
+  banners.clear();
+  guests.clear();
+  releases.clear();
+  unblocked.clear();
+  json(res, 200, { ok: true });
 });
 
 createServer(async (req, res) => {

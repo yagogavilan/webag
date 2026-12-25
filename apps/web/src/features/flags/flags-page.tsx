@@ -18,8 +18,10 @@ import { copyOf, leavesNoPayment } from './catalog';
 
 const T = (id: string) => tid('flags', id);
 const PROPAGATION_MS = 60_000;
-/** ADR-021: a única flag que exige motivo e, ao ligar, confirmação do que muda. */
+/** ADR-021 e SEC-234: as flags que exigem motivo. Ligar o pagamento ainda confirma o que muda. */
 const PAYMENT_FLAG = 'pagamento_no_app';
+const CLOSED_TEST_FLAG = 'teste_fechado';
+const needsReason = (key: string): boolean => key === PAYMENT_FLAG || key === CLOSED_TEST_FLAG;
 
 export function FlagsPage() {
   const { canView, canEdit } = useSession();
@@ -46,7 +48,7 @@ export function FlagsPage() {
     setRowError((prev) => ({ ...prev, [flag.key]: '' }));
     const payment = flag.key === PAYMENT_FLAG;
     try {
-      await set.mutateAsync({ key: flag.key, enabled, ...(payment ? { extra: { reason, ...(enabled && (paymentMode.data?.storesWithoutPaymentAccount ?? 0) > 0 ? { confirm: true } : {}) } } : {}) });
+      await set.mutateAsync({ key: flag.key, enabled, ...(needsReason(flag.key) ? { extra: { reason, ...(payment && enabled && (paymentMode.data?.storesWithoutPaymentAccount ?? 0) > 0 ? { confirm: true } : {}) } } : {}) });
     } catch (error) {
       setRowError((prev) => ({ ...prev, [flag.key]: `Não foi possível alterar. A flag continua ${flag.enabled ? 'ligada' : 'desligada'}.` }));
       if (payment) {
@@ -118,7 +120,7 @@ function FlagDialog({ flag, flags, paymentMode, onConfirm, onClose }: { flag: Fe
       title={`${turningOff ? 'Desligar' : 'Ligar'} ${copy.name.charAt(0).toLowerCase()}${copy.name.slice(1)}?`}
       description={turningOff ? `${copy.effect} Vale em até 1 minuto. Pedidos já criados seguem normalmente.` : 'Passa a valer no app em até 1 minuto.'}
       /* Só `pagamento_no_app` exige motivo (ADR-021); nas outras a auditoria guarda antes e depois. */
-      withReason={payment}
+      withReason={needsReason(flag.key)}
       minReason={5}
       maxReason={300}
       confirmLabel={noPayment ? 'Desligar mesmo assim' : `${turningOff ? 'Desligar' : 'Ligar'} ${copy.short}`}
@@ -132,7 +134,7 @@ function FlagDialog({ flag, flags, paymentMode, onConfirm, onClose }: { flag: Fe
           </Banner>
         ) : null
       }
-      {...(payment ? { testIds: { reason: T('payment-reason'), confirm: T('payment-confirm') } } : {})}
+      {...(needsReason(flag.key) ? { testIds: { reason: T('reason'), confirm: T('confirm') } } : {})}
       onConfirm={onConfirm}
       onClose={onClose}
     />

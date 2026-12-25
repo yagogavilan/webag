@@ -1,0 +1,174 @@
+import { deflateSync } from 'node:zlib';
+import { expect, test } from '@playwright/test';
+import { FAKE_API, login, loginLojista, seedMerchant, seedStoreInReview } from './helpers';
+
+/** v1.2 (ADR-021): teste fechado sem pagamento no app, no admin e no painel do lojista (API falsa, contrato 0.6/0.7). */
+async function post<T = { id: string }>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${FAKE_API}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  return (await response.json()) as T;
+}
+
+/** PNG cinza do tamanho pedido (o banner exige pelo menos 800 x 400). */
+function png(width: number, height: number): { name: string; mimeType: string; buffer: Buffer } {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (data: Buffer) => (data.reduce((c, byte) => (table[(c ^ byte) & 0xff]! ^ (c >>> 8)) >>> 0, 0xffffffff) ^ 0xffffffff) >>> 0;
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc(body));
+    return Buffer.concat([head, body, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const pixels = Buffer.alloc((width + 1) * height, 180);
+  for (let row = 0; row < height; row += 1) pixels[row * (width + 1)] = 0;
+  return { name: 'banner.png', mimeType: 'image/png', buffer: Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]) };
+}
+
+test.describe('Admin no teste fechado', () => {
+  test.beforeEach(async () => {
+    await post('/__test/reset-v12', {});
+  });
+
+  test('modo de teste à vista, flag de pagamento só leitura, convidado adicionado, versão do app e comissão simulada', async ({ page }) => {
+    await login(page, 'admin@webag.local');
+    await expect(page.getByTestId('admin.modo-pagamento.card')).toContainText('Modo de teste: sem pagamento no app');
+
+    await page.goto('/admin/flags');
+    await expect(page.getByTestId('admin.flags.flag-pagamento_no_app-switch')).toBeDisabled();
+
+    await page.goto('/admin/convidados');
+    await expect(page.getByTestId('admin.convidados.empty')).toBeVisible();
+    await page.getByTestId('admin.convidados.name').fill('Amigo Um');
+    await page.getByTestId('admin.convidados.email').fill('amigo@exemplo.com');
+    await page.getByTestId('admin.convidados.add').click();
+    await expect(page.getByText('Ainda não usou')).toBeVisible();
+
+    await page.goto('/admin/versao-app');
+    await page.getByTestId('admin.versao-app.edit-android').click();
+    await page.getByTestId('admin.versao-app.min').fill('1.0.0');
+    await page.getByTestId('admin.versao-app.url').fill('https://play.google.com/store/apps/details?id=br.com.webag');
+    await page.getByTestId('admin.versao-app.reason').fill('Primeira versão do teste');
+    await page.getByTestId('admin.versao-app.confirm').click();
+    await expect(page.getByTestId('admin.versao-app.card-android')).toContainText('1.0.0');
+
+    await page.goto('/admin/financeiro');
+    await expect(page.getByTestId('admin.financeiro-admin.kpi-simulated')).toContainText('26,97');
+    await expect(page.getByTestId('admin.financeiro-admin.kpi-real')).toContainText('0,00');
+    const download = page.waitForEvent('download');
+    await page.getByTestId('admin.financeiro-admin.export').click();
+    expect((await download).suggestedFilename()).toMatch(/^comissao-.*\.csv$/);
+  });
+
+  test('loja sem localização não é aprovada; informar latitude e longitude libera (DEC-157)', async ({ page }) => {
+    const store = await post<{ id: string; name: string; documents: string[] }>('/__test/seed-store', { name: `Sem Ponto ${Date.now() % 10_000}`, noLocation: true });
+    await login(page, 'operacao@webag.local');
+    await page.goto(`/admin/lojas/${store.id}`);
+    for (const id of store.documents) {
+      await page.getByTestId(`admin.caso.doc-thumb-${id}`).click();
+      await expect(page.getByTestId('admin.caso.doc-image')).toBeVisible();
+    }
+    await page.getByTestId('admin.caso.check-all').click();
+    await expect(page.getByTestId('admin.caso.approve')).toBeDisabled();
+    await expect(page.getByTestId('admin.caso.approve-help')).toContainText('localização');
+
+    await page.getByTestId('admin.local-loja.lat').fill('-23.2817');
+    await page.getByTestId('admin.local-loja.lng').fill('-46.7442');
+    await page.getByTestId('admin.local-loja.reason').fill('Conferido no mapa');
+    await page.getByTestId('admin.local-loja.save').click();
+    await expect(page.getByTestId('admin.local-loja.state')).toHaveText('Definida');
+    await expect(page.getByTestId('admin.caso.approve')).toBeEnabled();
+  });
+
+  test('"Usar minha localização" preenche os campos (a permissão do navegador é liberada só nos painéis)', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: -23.2817, longitude: -46.7442 });
+    const store = await seedStoreInReview(`Loja GPS ${Date.now() % 10_000}`);
+    await login(page, 'operacao@webag.local');
+    await page.goto(`/admin/lojas/${store.id}`);
+    await page.getByTestId('admin.local-loja.locate').click();
+    await expect(page.getByTestId('admin.local-loja.lat')).toHaveValue('-23.281700');
+  });
+
+  test('banner: recorta, publica, aparece no ar na prévia do celular', async ({ page }) => {
+    await login(page, 'operacao@webag.local');
+    await page.goto('/admin/banners');
+    await page.getByTestId('admin.banners.new-banner').click();
+    await page.getByTestId('admin.banners.image-upload').setInputFiles(png(600, 300));
+    await expect(page.getByText(/A imagem tem 600 x 300/)).toBeVisible();
+    await page.getByTestId('admin.banners.image-upload').setInputFiles(png(1200, 600));
+    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await page.getByTestId('admin.banners.title-input').fill('Semana do bairro');
+    await page.getByTestId('admin.banners.dest-none').check({ force: true });
+    await page.getByTestId('admin.banners.end-input').fill('2099-12-31T23:00');
+    await page.getByTestId('admin.banners.submit').click();
+    await page.getByTestId('admin.banners.publish-confirm').click();
+    await expect(page.getByTestId('admin.banners.live-count')).toContainText('1 de 6 no ar');
+    await page.getByTestId('admin.banners.phone-preview').click();
+    await expect(page.getByTestId('admin.banners.phone-dialog').getByRole('img', { name: 'Semana do bairro' })).toBeVisible();
+  });
+
+  test('cliente bloqueado: operação desbloqueia com motivo', async ({ page }) => {
+    await login(page, 'operacao@webag.local');
+    await page.goto('/admin/usuarios/c0000000-0000-4000-8000-000000000003');
+    await expect(page.getByTestId('admin.bloqueio-teste.state')).toHaveText('Bloqueado para pedir');
+    await page.getByTestId('admin.bloqueio-teste.unblock').click();
+    await page.getByTestId('admin.bloqueio-teste.reason').fill('Falha da loja');
+    await page.getByTestId('admin.bloqueio-teste.confirm').click();
+    await expect(page.getByTestId('admin.bloqueio-teste.state')).toHaveText('Pode pedir');
+  });
+});
+
+test.describe('Lojista no teste fechado', () => {
+  test('pedido sem pagamento: sai para entrega, conclui com o código do cliente e vê o resultado simulado', async ({ page }) => {
+    const merchant = await post<{ email: string; password: string; storeId: string }>('/__test/seed-merchant', { name: 'Moda Morato', direct: true });
+    const order = await post('/__test/seed-order', { storeId: merchant.storeId, direct: true });
+    await loginLojista(page, merchant.email, merchant.password);
+    await page.goto('/lojista/pedidos');
+    await page.getByTestId('lojista.alert.accept').click();
+    await expect(page.getByTestId('lojista.alert.modal')).toBeHidden();
+
+    const card = page.getByTestId(`lojista.orders.card-${order.id}-test`);
+    await expect(card).toHaveText('Pedido de teste: não cobrar');
+    await expect(page.getByText('Pago no app')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /A entregar/ })).toBeVisible();
+
+    const next = page.getByTestId(`lojista.orders.card-${order.id}-next`);
+    await expect(next).toHaveText('Iniciar separação');
+    await next.click();
+    await expect(next).toHaveText('Saiu para entrega');
+    await next.click();
+    await expect(next).toHaveText('Confirmar entrega');
+    await expect(page.getByTestId(`lojista.orders.card-${order.id}-absent`)).toBeVisible();
+    await next.click();
+    const code = page.getByTestId('lojista.order.complete-dialog');
+    await code.getByLabel('Dígito 1 de 4').pressSequentially('1111');
+    await expect(code).toContainText('Código errado. Peça o código que aparece no app do cliente.');
+    await code.getByLabel('Dígito 1 de 4').pressSequentially('4321');
+    await expect(code).toBeHidden();
+
+    await page.goto('/lojista/financeiro');
+    await expect(page.getByTestId('lojista.financeiro.kpi-result')).toContainText('85,91');
+    await expect(page.getByText('Simulada, não cobrada').first()).toBeVisible();
+    await expect(page.getByText(/Mercado Pago/)).toHaveCount(0);
+  });
+
+  test('celular 390 px: o painel da loja no teste não pede Mercado Pago', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const merchant = await seedMerchant('Casa Bela');
+    const direct = await post<{ email: string; password: string }>('/__test/seed-merchant', { name: 'Loja Direta', direct: true });
+    expect(merchant.storeId).toBeTruthy();
+    await loginLojista(page, direct.email, direct.password);
+    await expect(page.getByTestId('lojista.inicio.status-card')).toBeVisible();
+    await expect(page.getByText(/Mercado Pago/)).toHaveCount(0);
+  });
+});

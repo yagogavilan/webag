@@ -12,6 +12,7 @@ interface FlagCopy {
 /** Textos da onda-1b §AD4. Chave desconhecida cai no texto da API (nova flag nunca some da tela). */
 export const FLAG_COPY: Record<string, FlagCopy> = {
   pagamento_no_app: { name: 'Pagamento no app (PIX e cartão)', short: 'pagamento no app', effect: 'Desligado: o cliente paga na entrega ou retirada, direto à loja; nada é cobrado no teste e a comissão é simulada.' },
+  teste_fechado: { name: 'Teste fechado', short: 'teste fechado', effect: 'Ligado: só quem está em Convidados do teste cria conta e faz pedido. Desligado: qualquer pessoa.' },
   cartao: { name: 'Pagamento com cartão', short: 'cartão', effect: 'O cartão some do pagamento na próxima abertura do app.' },
   pix: { name: 'Pagamento com PIX', short: 'PIX', effect: 'O PIX some do pagamento na próxima abertura do app.' },
   retirada: { name: 'Retirada na loja', short: 'retirada', effect: 'A opção Retirada some do app e do cadastro das lojas.' },

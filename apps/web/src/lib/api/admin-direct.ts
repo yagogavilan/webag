@@ -1,4 +1,4 @@
-import type { AdminCommissionReport, AppRelease, AppReleaseList, AppReleasePlatform, DirectOrderStanding, PaymentModeView, SetAppReleaseRequest, StoreLocation } from '@webag/shared';
+import type { AddTestGuestRequest, AdminCommissionReport, AppRelease, AppReleaseList, AppReleasePlatform, DirectOrderStanding, PaymentModeView, SetAppReleaseRequest, StoreLocation, TestGuest, TestGuestPage } from '@webag/shared';
 import { apiRequest } from './client';
 
 /**
@@ -24,3 +24,12 @@ export const adminDirectKeys = {
   directStanding: (userId: string) => ['admin', 'users', userId, 'direct-orders'] as const,
   commissions: (from: string, to: string) => ['admin', 'commissions-report', from, to] as const,
 };
+
+/** SEC-234: lista de convidados do teste fechado (contrato 0.7.0). Permissão `users:block` (Super admin e Operação). */
+export type { AddTestGuestRequest, TestGuest, TestGuestPage };
+export const testGuestsApi = {
+  list: (cursor?: string) => apiRequest<TestGuestPage>(A, 'admin/test-guests', { query: { cursor, limit: 50 } }),
+  add: (body: AddTestGuestRequest) => apiRequest<TestGuest>(A, 'admin/test-guests', { method: 'POST', body }),
+  remove: (guestId: string) => apiRequest<void>(A, `admin/test-guests/${guestId}`, { method: 'DELETE' }),
+};
+export const testGuestKeys = { all: ['admin', 'test-guests'] as const };
