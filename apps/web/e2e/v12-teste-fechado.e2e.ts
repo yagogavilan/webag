@@ -115,6 +115,32 @@ test.describe('Admin no teste fechado', () => {
     await expect(page.getByTestId('admin.banners.live-count')).toContainText('1 de 6 no ar');
     await page.getByTestId('admin.banners.phone-preview').click();
     await expect(page.getByTestId('admin.banners.phone-dialog').getByRole('img', { name: 'Semana do bairro' })).toBeVisible();
+    await page.getByTestId('admin.banners.phone-dialog').getByRole('button', { name: 'Fechar' }).click();
+    await page.getByRole('button', { name: 'Duplicar Semana do bairro' }).click();
+    await expect(page.getByText('Semana do bairro (cópia)')).toBeVisible();
+    await expect(page.getByTestId('admin.banners.live-count')).toContainText('1 de 6 no ar');
+  });
+
+  test('página de promoção: publica e cria o banner que leva a ela', async ({ page }) => {
+    await login(page, 'operacao@webag.local');
+    await page.goto('/admin/banners');
+    await page.getByTestId('admin.banners.tab-promo').click();
+    await expect(page.getByTestId('admin.promocoes.empty')).toBeVisible();
+    await post('/__test/seed-merchant', { name: 'Loja da Campanha', direct: true });
+    await page.getByTestId('admin.banners.new-promo').click();
+    await page.getByTestId('admin.promocoes.image-upload').setInputFiles(png(1200, 600));
+    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await page.getByTestId('admin.promocoes.title-input').fill('Volta às aulas');
+    await page.getByTestId('admin.promocoes.search').fill('Campanha');
+    await page.getByRole('button', { name: /^Escolher Loja da Campanha/ }).first().click();
+    await page.getByTestId('admin.promocoes.submit').click();
+    await page.getByTestId('admin.banners.promo-published-banner').click();
+    await expect(page.getByTestId('admin.banners.dest-promo')).toBeChecked();
+    await page.getByTestId('admin.banners.image-upload').setInputFiles(png(1200, 600));
+    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await page.getByTestId('admin.banners.submit').click();
+    await page.getByTestId('admin.banners.publish-confirm').click();
+    await expect(page.getByTestId('admin.banners.live-count')).toContainText('1 de 6 no ar');
   });
 
   test('cliente bloqueado: operação desbloqueia com motivo', async ({ page }) => {

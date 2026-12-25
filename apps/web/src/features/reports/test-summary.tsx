@@ -40,8 +40,8 @@ export function TestSummary({ from, to }: { from: string; to: string }) {
     setExporting(true);
     setExportError(null);
     try {
-      const { blob, fileName } = await testSummaryApi.export(from, to);
-      saveBlob(blob, fileName);
+      const { blob } = await testSummaryApi.export(from, to);
+      saveBlob(blob, `teste-webag-${from}-a-${to}.csv`);
       toast.show('Arquivo pronto.');
     } catch (error) {
       setExportError(error instanceof ApiError && error.isNetwork ? 'Conecte-se para exportar.' : 'Não foi possível exportar agora. Tente de novo.');

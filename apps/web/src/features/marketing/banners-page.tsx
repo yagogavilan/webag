@@ -96,6 +96,8 @@ export function BannersPage() {
   const editable = canEdit('banners');
   const bannerFor = (page: { id: string; title: string }) => {
     setPublished(null);
+    // Ao fechar, o banner novo está à vista na lista.
+    setTab('banners');
     setFromPage(page);
     setEditing('new');
   };

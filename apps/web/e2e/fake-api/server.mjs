@@ -1768,6 +1768,11 @@ Object.assign(PERMS, {
   'reports:finance': ['super_admin', 'finance'],
   'banners:read': ['super_admin', 'operations', 'finance', 'support'],
   'banners:write': ['super_admin', 'operations'],
+  'store-notices:read': ['super_admin', 'operations'],
+  'store-notices:write': ['super_admin'],
+  'reports:operations': ['super_admin', 'operations', 'finance'],
+  'moderation:write': ['super_admin', 'operations'],
+  'products:read': ['super_admin', 'operations', 'finance', 'support'],
 });
 route('GET', '/v1/config/flags', { public: true }, (req, res) => json(res, 200, { flags: Object.fromEntries(flags.map((f) => [f.key, f.enabled])) }));
 route('GET', '/v1/admin/payment-mode', { perm: 'flags:read' }, (req, res) => json(res, 200, { inApp: false, flagEnabled: true, confirmationRequired: false, provider: 'none', providerConfigured: false, storesWithoutPaymentAccount: 1, openDirectOrders: 0 }));
@@ -1829,8 +1834,10 @@ route('GET', '/v1/stores/:id/finance/summary', {}, (req, res, ctx) => {
   json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, sales: { period: {}, orders: delivered, gross: money(delivered * 9490), averageTicket: money(delivered ? 9490 : 0) }, commission: { charged: zero, returned: zero, net: zero }, providerFees: zero, refunds: zero, net: zero, receivable: {}, simulated: { orders: delivered, gross: money(delivered * 8990), deliveryFee: money(delivered * 500), commission: money(delivered * 899), result: money(delivered * 8591) } });
 });
 const banners = new Map();
-const presentBanner = (b) => ({ id: b.id, title: b.title, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${b.imageAssetId}.png` } }, destination: { type: b.destinationType, id: b.destinationId ?? null, code: b.destinationCode ?? null }, position: b.position, cityId: b.cityId ?? null, startsAt: b.startsAt, endsAt: b.endsAt, active: b.active, live: b.active && Date.parse(b.startsAt) <= Date.now() && Date.parse(b.endsAt) > Date.now(), impressions: 0, clicks: 0, ctrPct: null });
-const overLimit = (candidate) => candidate.active && [...banners.values()].filter((b) => b.id !== candidate.id && b.active && Date.parse(b.endsAt) > Date.now()).length >= 6;
+// Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.
+const OPEN_END = '9999-12-31T23:59:59.000Z';
+const presentBanner = (b) => ({ id: b.id, title: b.title, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${b.imageAssetId}.png` } }, destination: { type: b.destinationType, id: b.destinationId ?? null, code: b.destinationCode ?? null }, position: b.position, cityId: b.cityId ?? null, startsAt: b.startsAt, endsAt: b.endsAt ?? OPEN_END, openEnded: !b.endsAt, imageAssetId: b.imageAssetId, active: b.active, live: b.active && Date.parse(b.startsAt) <= Date.now() && Date.parse(b.endsAt ?? OPEN_END) > Date.now(), impressions: 0, clicks: 0, ctrPct: null });
+const overLimit = (candidate) => candidate.active && [...banners.values()].filter((b) => b.id !== candidate.id && b.active && Date.parse(b.endsAt ?? OPEN_END) > Date.now()).length >= 6;
 route('GET', '/v1/admin/banners', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...banners.values()].sort((a, b) => a.position - b.position).map(presentBanner), nextCursor: null }));
 route('POST', '/v1/admin/banners', { perm: 'banners:write' }, (req, res, ctx) => {
   const b = { id: randomUUID(), position: 0, active: true, ...ctx.body };
@@ -1846,7 +1853,120 @@ route('PATCH', '/v1/admin/banners/:id', { perm: 'banners:write' }, (req, res, ct
   banners.set(next.id, next);
   json(res, 200, presentBanner(next));
 });
+route('POST', '/v1/admin/banners/:id/duplicate', { perm: 'banners:write' }, (req, res, ctx) => {
+  const current = banners.get(ctx.params[0]);
+  if (!current) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const copy = { ...current, id: randomUUID(), title: `${current.title} (cópia)`, active: false };
+  banners.set(copy.id, copy);
+  json(res, 201, presentBanner(copy));
+});
+
+// ---------------------------------------------------------------- v1.2, leva B (contrato 0.7/0.8): páginas de promoção, novidades das lojas, bloqueados e números do teste
+route('GET', '/v1/admin/products', { perm: 'products:read' }, (req, res) => json(res, 200, { data: [], nextCursor: null }));
+const promoPages = new Map();
+const presentPromo = (p) => ({ ...p, text: p.text ?? '', cityId: p.cityId ?? null, endsAt: p.endsAt ?? null, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${p.imageAssetId}.png` } }, live: p.active, items: p.items.map((i) => ({ ...i, name: (i.type === 'store' ? stores.get(i.id)?.name : products.get(i.id)?.name) ?? 'Item', available: true })) });
+route('GET', '/v1/admin/promo-pages', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...promoPages.values()].reverse().map(presentPromo), nextCursor: null }));
+route('POST', '/v1/admin/promo-pages', { perm: 'banners:write' }, (req, res, ctx) => {
+  const created = { id: randomUUID(), active: true, ...ctx.body };
+  promoPages.set(created.id, created);
+  json(res, 201, presentPromo(created));
+});
+
+const noticeLimits = new Map();
+const noticeDefaults = { perDay: 1, perWeek: 2, perMonth: 8 };
+const notices = [];
+const limitsFor = (storeId) => noticeLimits.get(storeId) ?? { enabled: false, ...noticeDefaults, changes: [], accepted: false };
+const counted = (storeId) => notices.filter((n) => n.storeId === storeId && (n.status === 'sent' || n.status === 'scheduled')).length;
+const noticeState = (storeId) => {
+  const l = limitsFor(storeId);
+  if (!l.enabled) return 'disabled';
+  if (!l.perDay || !l.perWeek || !l.perMonth) return 'zero_limit';
+  return counted(storeId) >= Math.min(l.perDay, l.perWeek, l.perMonth) ? 'limit_reached' : 'available';
+};
+const FOLLOWERS = [{ firstName: 'Mariana', neighborhood: 'Jardim Alegria' }, { firstName: 'Diego', neighborhood: null }];
+const noticeItem = (s) => {
+  const l = limitsFor(s.id);
+  const used = counted(s.id);
+  return { storeId: s.id, storeName: s.name, storeStatus: 'approved', enabled: l.enabled, perDay: l.perDay, perWeek: l.perWeek, perMonth: l.perMonth, usage: { day: used, week: used, month: used }, state: noticeState(s.id), followers: FOLLOWERS.length, updatedAt: now() };
+};
+const noticeDetail = (s) => ({ ...noticeItem(s), clientCaps: { perDay: 3, perWeek: 10 }, changes: limitsFor(s.id).changes, sends: notices.filter((n) => n.storeId === s.id).map((n) => ({ id: n.id, createdAt: n.createdAt, authorName: 'Marcos', text: n.text, status: n.status, recipients: n.recipients, removedAt: n.removedAt, removedBy: n.removedBy })) });
+route('GET', '/v1/admin/store-notices/defaults', { perm: 'store-notices:read' }, (req, res) => json(res, 200, { ...noticeDefaults, enabled: false, clientCaps: { perDay: 3, perWeek: 10 }, changes: [] }));
+route('GET', '/v1/admin/store-notices/stores', { perm: 'store-notices:read' }, (req, res) => {
+  const rows = [...stores.values()].filter((s) => s.status === 'approved').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  json(res, 200, { data: rows.map(noticeItem), nextCursor: null, totalStores: rows.length, enabledStores: rows.filter((s) => limitsFor(s.id).enabled).length });
+});
+route('GET', '/v1/admin/store-notices/stores/:id', { perm: 'store-notices:read' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  return s ? json(res, 200, noticeDetail(s)) : problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+});
+route('PATCH', '/v1/admin/store-notices/stores/:id', { perm: 'store-notices:write' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const before = limitsFor(s.id);
+  const keys = Object.keys(ctx.body);
+  const change = { at: now(), actorName: ctx.user.name, action: 'store_notice_limits.update', before: Object.fromEntries(keys.map((k) => [k, before[k]])), after: ctx.body, reason: null };
+  noticeLimits.set(s.id, { ...before, ...ctx.body, changes: [change, ...before.changes] });
+  record(req, ctx, { action: 'store_notice_limits.update', targetType: 'store', targetId: s.id });
+  json(res, 200, noticeDetail(s));
+});
+
+const ownStore = (res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s || s.ownerId !== ctx.user.id) {
+    problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+    return null;
+  }
+  return s;
+};
+const spDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const presentNotice = (n) => ({ id: n.id, text: n.text, image: null, status: n.status, createdAt: n.createdAt, scheduledFor: null, publishedAt: n.createdAt, expiresAt: null, recipients: n.recipients, removedAt: n.removedAt, removedBy: n.removedBy, removalReason: null, authorName: 'Marcos' });
+route('GET', '/v1/stores/:id/notice-quota', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (!s) return;
+  const l = limitsFor(s.id);
+  const window = (limit) => ({ used: counted(s.id), limit, releasesAt: new Date(Date.now() + 86_400_000).toISOString() });
+  json(res, 200, { state: noticeState(s.id), followers: FOLLOWERS.length, offerTermsAccepted: l.accepted, sendWindow: { from: '09:00', to: '20:00', open: true, nextSendAt: now() }, referenceDay: spDay(), day: window(l.perDay), week: window(l.perWeek), month: window(l.perMonth) });
+});
+route('GET', '/v1/stores/:id/followers', {}, (req, res, ctx) => {
+  if (ownStore(res, ctx)) json(res, 200, { total: FOLLOWERS.length, data: FOLLOWERS, nextCursor: null });
+});
+route('GET', '/v1/stores/:id/notices', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (s) json(res, 200, { data: notices.filter((n) => n.storeId === s.id).map(presentNotice), nextCursor: null });
+});
+route('POST', '/v1/stores/:id/notices', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (!s) return;
+  if (!req.headers['idempotency-key']) return problem(res, 400, 'VALIDATION_FAILED', 'Chave obrigatória');
+  const l = limitsFor(s.id);
+  if (!l.accepted && !ctx.body.acceptOfferTerms) return problem(res, 422, 'OFFER_TERMS_REQUIRED', 'Aceite o compromisso de oferta');
+  const push = ctx.body.channel === 'push';
+  if (push && noticeState(s.id) !== 'available') return problem(res, 409, noticeState(s.id) === 'limit_reached' ? 'NOTICE_LIMIT_REACHED' : 'NOTICE_PUSH_DISABLED', 'Não enviado');
+  noticeLimits.set(s.id, { ...l, accepted: true });
+  const notice = { id: randomUUID(), storeId: s.id, text: ctx.body.text, status: push ? 'sent' : 'page_only', recipients: push ? FOLLOWERS.length : 0, createdAt: now(), removedAt: null, removedBy: null };
+  notices.unshift(notice);
+  json(res, 201, presentNotice(notice));
+});
+route('POST', '/v1/admin/content-reports/store_notice/:id/remove', { perm: 'moderation:write' }, (req, res, ctx) => {
+  const notice = notices.find((n) => n.id === ctx.params[0]);
+  if (!notice) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  Object.assign(notice, { removedAt: now(), removedBy: 'admin' });
+  json(res, 200, { status: 'removed', reports: 0 });
+});
+
+route('GET', '/v1/admin/direct-orders/blocked', { perm: 'users:read' }, (req, res) => {
+  const userId = 'c0000000-0000-4000-8000-000000000003';
+  const data = unblocked.has(userId) ? [] : [{ userId, name: 'Diego M.', emailMasked: 'd***@exemplo.com', blockedStores: [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', occurrences: 2 }], lastOccurrenceAt: new Date(Date.now() - 86_400_000).toISOString(), reviewRequested: false }];
+  json(res, 200, { limit: 2, nextCursor: null, data });
+});
+const testRow = (extra) => ({ orders: 5, accepted: 4, delivered: 3, refused: 1, cancelledByCustomer: 0, cancelledByStore: 0, cancelledBySystem: 0, cancelledByAdmin: 0, noShows: 0, simulatedCommission: money(2697), followers: 2, noticesSent: 1, repeatCustomers: 1, ...extra });
+route('GET', '/v1/admin/reports/test-summary', { perm: 'reports:operations' }, (req, res, ctx) => json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, data: [testRow({ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato' })], totals: testRow() }));
+route('GET', '/v1/admin/reports/test-summary.csv', { perm: 'reports:operations' }, (req, res) => res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="teste-webag.csv"' }).end('loja;pedidos\r\nModa Morato;5\r\n'));
+
 route('POST', '/__test/reset-v12', { public: true }, (req, res) => {
+  promoPages.clear();
+  noticeLimits.clear();
+  notices.length = 0;
   banners.clear();
   guests.clear();
   releases.clear();
