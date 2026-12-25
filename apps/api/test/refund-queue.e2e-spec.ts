@@ -58,7 +58,8 @@ describe('Estorno recusado pelo provedor (SEC-130)', () => {
     // antes da hora a conciliação não toca o provedor de novo
     refuse.mockClear();
     await payments.reconcile(new Date());
-    expect(refuse).not.toHaveBeenCalled();
+    // Só o estorno DESTE pedido: o banco é dividido entre os arquivos e sobra de outro, já vencida, também passa por aqui (falhava com a suíte longa).
+    expect(refuse.mock.calls.filter(([providerPaymentId]) => providerPaymentId === attempt.providerPaymentId)).toEqual([]);
 
     // provedor volta; a conciliação depois do backoff conclui com a mesma chave
     vi.restoreAllMocks();
