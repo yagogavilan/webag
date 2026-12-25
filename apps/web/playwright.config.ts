@@ -12,6 +12,7 @@ const API_PORT = Number(process.env.E2E_API_PORT ?? 3999);
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
+  globalTeardown: './e2e/contract-teardown.ts',
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,

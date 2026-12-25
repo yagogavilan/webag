@@ -1,10 +1,11 @@
 // API falsa para os testes E2E do painel: reproduz o comportamento observável de apps/api (módulos identity e admin)
-// sem Postgres/Redis. Contrato = o dos controllers reais (ver docs/arquitetura/divida-tecnica.md, DT-014).
+// sem Postgres/Redis. Contrato = o openapi.yaml: respostas 2xx são validadas em ./contract.mjs (DT-121).
 // Uso: node e2e/fake-api/server.mjs  (PORT, FAKE_ACCESS_TTL_S)
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { deflateSync } from 'node:zlib';
+import { checkResponse, violations } from './contract.mjs';
 
 const PORT = Number(process.env.PORT ?? 3999);
 const ACCESS_TTL = Number(process.env.FAKE_ACCESS_TTL_S ?? 900);
@@ -49,15 +50,15 @@ users.set('lojista', { id: randomUUID(), email: 'lojista@webag.local', name: 'Ma
 users.set('customer', { id: randomUUID(), email: 'cliente@webag.local', name: 'Cliente', password: 'Cliente-Dev-2026', profile: null, active: true });
 
 const cities = [
-  { id: randomUUID(), name: 'Francisco Morato', state: 'SP', slug: 'francisco-morato-sp', active: true, neighborhoods: [] },
-  { id: randomUUID(), name: 'Caieiras', state: 'SP', slug: 'caieiras-sp', active: true, neighborhoods: [] },
+  { id: randomUUID(), name: 'Francisco Morato', state: 'SP', slug: 'francisco-morato-sp', active: true, createdAt: now(), updatedAt: now(), neighborhoods: [] },
+  { id: randomUUID(), name: 'Caieiras', state: 'SP', slug: 'caieiras-sp', active: true, createdAt: now(), updatedAt: now(), neighborhoods: [] },
 ];
 for (const city of cities) {
   for (const name of city.name === 'Caieiras' ? ['Centro', 'Laranjeiras'] : ['Centro', 'Vila Rosa', 'Jardim Alegria']) {
-    city.neighborhoods.push({ id: randomUUID(), cityId: city.id, name, active: true });
+    city.neighborhoods.push({ id: randomUUID(), cityId: city.id, name, active: true, createdAt: now(), updatedAt: now() });
   }
 }
-const cat = (name, icon, position, parentId = null) => ({ id: randomUUID(), name, icon, position, parentId, active: true });
+const cat = (name, icon, position, parentId = null) => ({ id: randomUUID(), name, icon, position, parentId, active: true, createdAt: now(), updatedAt: now() });
 const calcados = cat('Calçados', 'sneaker', 0);
 const categories = [calcados, cat('Tênis', 'sneaker', 0, calcados.id), cat('Mercado', 'basket', 1), cat('Farmácia', 'pill', 2)];
 const ICONS = ['basket', 'shopping-bag', 'storefront', 'pizza', 'hamburger', 'bread', 'cake', 'coffee', 'sneaker', 'pill', 'tag', 'gift', 'house', 'paw-print', 't-shirt'];
@@ -114,11 +115,20 @@ const legal = {
 };
 
 // ---------------------------------------------------------------- utilitários
+const omit = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 const problem = (res, status, code, title, detail, extra = {}) => {
   res.writeHead(status, { 'content-type': 'application/problem+json', ...(extra.headers ?? {}) });
   res.end(JSON.stringify({ type: `https://api.webag.com.br/errors/${code.toLowerCase()}`, title, status, code, ...(detail ? { detail } : {}), ...(extra.errors ? { errors: extra.errors } : {}), ...(extra.extra ?? {}) }));
 };
+// DT-121: toda resposta 2xx de `/v1` é conferida com o schema do contrato antes de sair (ver contract.mjs).
 const json = (res, status, body) => {
+  if (status < 300 && res.route) {
+    const issues = checkResponse(res.route, body);
+    if (issues.length) {
+      console.error(`[fake-api] fora do contrato: ${res.route}\n  ${issues.slice(0, 12).join('\n  ')}`);
+      return problem(res, 500, 'FAKE_CONTRACT_MISMATCH', 'API falsa fora do contrato', issues.slice(0, 3).join('; '));
+    }
+  }
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 };
@@ -194,7 +204,7 @@ const publicUser = (u) => ({ id: u.id, email: u.email, emailVerified: u.emailVer
 
 // ---------------------------------------------------------------- rotas
 const routes = [];
-const route = (method, pattern, opts, handler) => routes.push({ method, regex: new RegExp(`^${pattern.replace(/:[a-zA-Z]+/g, '([^/]+)')}$`), opts, handler });
+const route = (method, pattern, opts, handler) => routes.push({ method, pattern, regex: new RegExp(`^${pattern.replace(/:[a-zA-Z]+/g, '([^/]+)')}$`), opts, handler });
 
 const mfaTokens = new Map();
 const resetTickets = new Map();
@@ -339,15 +349,17 @@ route('POST', '/v1/admin/totp/confirm', { mfaOptional: true }, (req, res, ctx) =
 });
 
 // regiões
+// Só a lista traz os bairros; criar e editar devolvem a cidade sem eles.
+const presentCity = (city) => omit(city, ['neighborhoods']);
 route('GET', '/v1/admin/regions/cities', { perm: 'regions:read' }, (req, res) => json(res, 200, { data: cities, nextCursor: null }));
 route('POST', '/v1/admin/regions/cities', { perm: 'regions:write' }, (req, res, ctx) => {
   const { name, state = 'SP', active = false } = ctx.body;
   if (!name || String(name).trim().length < 2) return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos', undefined, { errors: [{ field: 'name', message: 'Informe o nome.' }] });
   if (cities.some((c) => c.name.toLowerCase() === String(name).trim().toLowerCase() && c.state === state)) return problem(res, 409, 'CITY_EXISTS', 'Cidade já cadastrada');
-  const city = { id: randomUUID(), name: String(name).trim(), state, slug: `${String(name).toLowerCase().replace(/\s+/g, '-')}-${state.toLowerCase()}`, active, neighborhoods: [] };
+  const city = { id: randomUUID(), name: String(name).trim(), state, slug: `${String(name).toLowerCase().replace(/\s+/g, '-')}-${state.toLowerCase()}`, active, createdAt: now(), updatedAt: now(), neighborhoods: [] };
   cities.push(city);
   record(req, ctx, { action: 'city.create', targetType: 'city', targetId: city.id, after: { name: city.name, active } });
-  json(res, 201, city);
+  json(res, 201, presentCity(city));
 });
 route('PATCH', '/v1/admin/regions/cities/:id', { perm: 'regions:write' }, (req, res, ctx) => {
   const city = cities.find((c) => c.id === ctx.params[0]);
@@ -355,13 +367,13 @@ route('PATCH', '/v1/admin/regions/cities/:id', { perm: 'regions:write' }, (req, 
   const before = { name: city.name, active: city.active };
   Object.assign(city, ctx.body);
   record(req, ctx, { action: 'city.update', targetType: 'city', targetId: city.id, before, after: { name: city.name, active: city.active } });
-  json(res, 200, city);
+  json(res, 200, presentCity(city));
 });
 route('POST', '/v1/admin/regions/cities/:id/neighborhoods', { perm: 'regions:write' }, (req, res, ctx) => {
   const city = cities.find((c) => c.id === ctx.params[0]);
   if (!city) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   if (city.neighborhoods.some((n) => n.name.toLowerCase() === String(ctx.body.name).trim().toLowerCase())) return problem(res, 409, 'NEIGHBORHOOD_EXISTS', 'Bairro já cadastrado nesta cidade');
-  const hood = { id: randomUUID(), cityId: city.id, name: String(ctx.body.name).trim(), active: ctx.body.active ?? true };
+  const hood = { id: randomUUID(), cityId: city.id, name: String(ctx.body.name).trim(), active: ctx.body.active ?? true, createdAt: now(), updatedAt: now() };
   city.neighborhoods.push(hood);
   record(req, ctx, { action: 'neighborhood.create', targetType: 'neighborhood', targetId: hood.id, after: hood });
   json(res, 201, hood);
@@ -627,7 +639,7 @@ const addHistory = (s, from, to, actor, reason) => s.history.push({ from, to, at
 route('GET', '/v1/categories', {}, (req, res) => json(res, 200, { data: tree().map((c) => ({ ...c, createdAt: now(), updatedAt: now() })), nextCursor: null }));
 route('GET', '/v1/regions', {}, (req, res) => json(res, 200, { data: cities.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name, state: c.state, slug: c.slug, neighborhoods: c.neighborhoods.filter((n) => n.active).map((n) => ({ id: n.id, name: n.name })) })), nextCursor: null }));
 route('GET', '/v1/cep/:cep', {}, (req, res, ctx) => {
-  if (ctx.params[0].replace('-', '') === '07900000') return json(res, 200, { street: 'Rua das Flores', neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 });
+  if (ctx.params[0].replace('-', '') === '07900000') return json(res, 200, { cep: '07900-000', street: 'Rua das Flores', neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 });
   problem(res, 404, 'NOT_FOUND', 'Não encontrado', 'CEP não encontrado.');
 });
 
@@ -640,7 +652,7 @@ route('POST', '/v1/auth/register', { public: true }, (req, res, ctx) => {
   const user = { id: randomUUID(), email, name: b.name, password: b.password, profile: null, active: true, roles: ['customer'], emailVerified: false };
   users.set(user.id, user);
   const { tokens } = newSession(user, { mfaVerified: false });
-  json(res, 201, { user: publicUser(user), tokens });
+  json(res, 201, { user: publicUser(user), tokens, mfaSetupRequired: false });
 });
 route('POST', '/v1/auth/email/verify', {}, (req, res, ctx) => {
   if (ctx.body.code !== '123456') return problem(res, 401, 'CODE_INVALID', 'Código inválido', 'Código incorreto ou vencido.');
@@ -755,7 +767,7 @@ route('POST', '/v1/uploads/:id/complete', {}, (req, res, ctx) => {
   if (!upload) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   upload.status = 'ready';
   const urls = upload.purpose === 'product_image' ? { 160: `http://localhost:${PORT}/__storage/img-${upload.id}.png`, 400: `http://localhost:${PORT}/__storage/img-${upload.id}.png` } : null;
-  json(res, 200, { id: upload.id, status: 'ready', urls, rejectionReason: null });
+  json(res, 200, { id: upload.id, purpose: upload.purpose, status: 'ready', urls, rejectionReason: null, createdAt: now() });
 });
 
 // admin: fila, caso e decisões
@@ -842,7 +854,7 @@ const storeProducts = (storeId) => [...products.values()].filter((p) => p.storeI
 const imageUrls = (assetId) => ({ 160: `http://localhost:${PORT}/__storage/img-${assetId}.png`, 400: `http://localhost:${PORT}/__storage/img-${assetId}.png` });
 const presentVariant = (v) => ({ id: v.id, attributes: v.attributes, sku: v.sku, priceCents: v.priceCents, effectivePriceCents: v.priceCents, originalPriceCents: null, discountPercent: null, stock: v.stock, reserved: 0, available: v.stock, soldOut: v.stock <= 0, low: v.stock > 0 && v.stock <= 3 });
 const presentProduct = (p) => ({
-  id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, sectionId: p.sectionId, status: p.status, moderationStatus: p.moderationStatus, moderationReason: null,
+  id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, sectionId: p.sectionId, status: p.status, moderationStatus: p.moderationStatus, moderationReason: null, sizeChart: p.sizeChart ?? null, noVoluntaryExchange: p.noVoluntaryExchange ?? false,
   basePriceCents: p.basePriceCents, promotion: { priceCents: p.promoPriceCents, startsAt: p.promoStartsAt, endsAt: p.promoEndsAt, active: false },
   variantAttributes: p.variantAttributes, variants: p.variants.map(presentVariant), images: p.images.map((assetId, position) => ({ id: assetId, position, urls: imageUrls(assetId) })),
   soldOut: p.variants.length > 0 && p.variants.every((v) => v.stock <= 0), publishedAt: p.publishedAt, createdAt: p.createdAt, updatedAt: p.updatedAt,
@@ -1185,7 +1197,9 @@ const storeActionsFor = (o) => {
   return a;
 };
 const orderSummary = (o) => ({ id: o.id, number: o.number, status: o.status, mode: o.mode, createdAt: o.createdAt, paidAt: o.createdAt, acceptDeadlineAt: o.status === 'received' ? new Date(Date.parse(o.createdAt) + 10 * 60_000).toISOString() : null, customerFirstName: 'Carla', itemCount: 2, firstItemName: 'Camiseta Básica', total: money(o.settlement === 'direct' ? 9490 : 8990), allowedActions: storeActionsFor(o), settlement: o.settlement ?? 'in_app', deliveryBy: o.settlement === 'direct' ? 'store' : 'webag' });
-const orderDetail = (o) => ({ ...orderSummary(o), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: {}, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined, ...(o.settlement === 'direct' ? { values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(899), netBeforeProviderFee: money(8591), commissionSimulated: true, storeResult: money(8591) } } : {}) });
+/** O detalhe (`StoreOrder`) não tem os campos de cartão da lista. */
+const orderBase = (summary) => omit(summary, ['customerFirstName', 'itemCount', 'firstItemName', 'total']);
+const orderDetail = (o) => ({ ...orderBase(orderSummary(o)), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: { urls: {} }, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined, ...(o.settlement === 'direct' ? { values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(899), netBeforeProviderFee: money(8591), commissionSimulated: true, storeResult: money(8591) } } : {}) });
 const mineStore = (ctx) => [...stores.values()].find((s) => s.ownerId === ctx.user?.id);
 const deliveryView = (d) => {
   const wait = Math.max(0, Math.floor((Date.now() - Date.parse(d.readyAt)) / 60_000));
@@ -1288,7 +1302,7 @@ route('GET', '/v1/stores/:id/reviews', {}, (req, res, ctx) => {
   if (!s) return;
   const replied = ctx.query.get('replied');
   const list = [...reviews.values()].filter((r) => r.storeId === s.id && (replied === null || (replied === 'true') === Boolean(r.storeReply)));
-  json(res, 200, { data: list, nextCursor: null });
+  json(res, 200, { data: list.map((review) => omit(review, ['storeId'])), nextCursor: null });
 });
 route('PUT', '/v1/stores/:id/reviews/:rid/reply', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
@@ -1513,6 +1527,7 @@ route('POST', '/v1/card-intents/:token/pay', { public: true }, (req, res, ctx) =
   json(res, 200, { orderId: '11111111-1111-4111-8111-111111111111', status: 'awaiting_payment', payment: {}, threeDsUrl: null });
 });
 
+route('GET', '/__test/contract-violations', { public: true }, (req, res) => json(res, 200, { data: violations }));
 route('GET', '/__test/state', { public: true }, (req, res) => json(res, 200, { superSecret: SUPER_SECRET, audit: audit.length }));
 
 // ---------------------------------------------------------------- servidor
@@ -1676,7 +1691,7 @@ const opsOrderDetail = (o, profile) => {
     customer: o.customer, delivery: o.mode === 'delivery' ? { neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', logistics: null } : null,
     items: [{ name: 'Arroz 5 kg', attributes: {}, quantity: 2, unitPrice: money(2500), lineTotal: money(5000) }],
     values: { subtotal: money(5000), delivery: money(600), serviceFee: money(390), storeDiscount: money(0), platformDiscount: money(0), total: money(o.totalCents), commission: showSplit ? money(750) : null, applicationFee: showSplit ? money(1140) : null, merchantNetBeforeProviderFee: showSplit ? money(4250) : null },
-    payment: o.paidAt ? { method: o.paymentMethod, status: 'approved', installments: 1, declineReason: null, attempts: [{ id: 'p1', status: 'approved', method: o.paymentMethod, amount: money(o.totalCents), createdAt: o.paidAt }] } : null,
+    payment: o.paidAt ? { method: o.paymentMethod, status: 'approved', installments: 1, declineReason: null, attempts: [{ id: '00000000-0000-4000-8000-0000000000f1', status: 'approved', method: o.paymentMethod, amount: money(o.totalCents), createdAt: o.paidAt }] } : null,
     refunds: { paid: money(paid), refunded: money(o.refundedCents), remaining: money(remaining), items: o.refundItems ?? [] },
     timeline: o.timeline, exchanges: [], review: null,
     allowedActions: [...(canAct && !OPS_TERMINAL.includes(o.status) ? ['cancel'] : []), ...(canAct && paid > 0 && !o.disputedAt && remaining > 0 ? ['refund'] : [])],
@@ -1771,7 +1786,7 @@ route('PUT', '/v1/stores/:id/notifications', {}, (req, res, ctx) => {
   if (!s) return;
   if (typeof ctx.body.newOrderEmail !== 'boolean') return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos');
   storeNotifications.set(s.id, ctx.body.newOrderEmail);
-  json(res, 200, { newOrderEmail: ctx.body.newOrderEmail });
+  empty(res);
 });
 
 // ---------------------------------------------------------------- v1.2 (ADR-021, contrato 0.6/0.7): modo sem pagamento, localização, versão, bloqueio, convidados, comissão, banners
@@ -1877,13 +1892,17 @@ const banners = new Map();
 // Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.
 const OPEN_END = '9999-12-31T23:59:59.000Z';
 const presentBanner = (b) => ({ id: b.id, title: b.title, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${b.imageAssetId}.png` } }, destination: { type: b.destinationType, id: b.destinationId ?? null, code: b.destinationCode ?? null }, position: b.position, cityId: b.cityId ?? null, startsAt: b.startsAt, endsAt: b.endsAt ?? OPEN_END, openEnded: !b.endsAt, imageAssetId: b.imageAssetId, active: b.active, live: b.active && Date.parse(b.startsAt) <= Date.now() && Date.parse(b.endsAt ?? OPEN_END) > Date.now(), impressions: 0, clicks: 0, ctrPct: null });
+const publicBanner = (b) => {
+  const { id, title, image, destination, position } = presentBanner(b);
+  return { id, title, image, destination, position };
+};
 const overLimit = (candidate) => candidate.active && [...banners.values()].filter((b) => b.id !== candidate.id && b.active && Date.parse(b.endsAt ?? OPEN_END) > Date.now()).length >= 6;
 route('GET', '/v1/admin/banners', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...banners.values()].sort((a, b) => a.position - b.position).map(presentBanner), nextCursor: null }));
 route('POST', '/v1/admin/banners', { perm: 'banners:write' }, (req, res, ctx) => {
   const b = { id: randomUUID(), position: 0, active: true, ...ctx.body };
   if (overLimit(b)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
   banners.set(b.id, b);
-  json(res, 201, presentBanner(b));
+  json(res, 201, publicBanner(b));
 });
 route('PATCH', '/v1/admin/banners/:id', { perm: 'banners:write' }, (req, res, ctx) => {
   const current = banners.get(ctx.params[0]);
@@ -1891,14 +1910,14 @@ route('PATCH', '/v1/admin/banners/:id', { perm: 'banners:write' }, (req, res, ct
   const next = { ...current, ...ctx.body };
   if (overLimit(next)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
   banners.set(next.id, next);
-  json(res, 200, presentBanner(next));
+  json(res, 200, publicBanner(next));
 });
 route('POST', '/v1/admin/banners/:id/duplicate', { perm: 'banners:write' }, (req, res, ctx) => {
   const current = banners.get(ctx.params[0]);
   if (!current) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   const copy = { ...current, id: randomUUID(), title: `${current.title} (cópia)`, active: false };
   banners.set(copy.id, copy);
-  json(res, 201, presentBanner(copy));
+  json(res, 201, publicBanner(copy));
 });
 
 // ---------------------------------------------------------------- v1.2, leva B (contrato 0.7/0.8): páginas de promoção, novidades das lojas, bloqueados e números do teste
@@ -2046,6 +2065,7 @@ createServer(async (req, res) => {
     if (match.opts.reauth && Date.now() - session.reauthAt > REAUTH_MS) return problem(res, 403, 'REAUTH_REQUIRED', 'Sem permissão', 'Confirme sua identidade para continuar.');
     session.lastUsed = Date.now();
   }
+  res.route = `${match.method} ${match.pattern}`;
   try {
     await match.handler(req, res, ctx);
   } catch (error) {

@@ -21,8 +21,8 @@ async function publishAll(page: Page, storeId: string): Promise<void> {
       fetch(`/api/proxy/lojista/stores/${id}/products/${pid}${path}`, { method, headers: { 'content-type': 'application/json', 'x-webag-client': 'web' }, body: JSON.stringify(body) });
     const list = (await (await fetch(`/api/proxy/lojista/stores/${id}/products?limit=50`)).json()) as { data: { id: string }[] };
     for (const { id: pid } of list.data) {
-      await call(pid, 'PATCH', '', { categoryId: 'cat-1' });
-      await call(pid, 'PUT', '/images', { imageIds: ['asset-x'] });
+      await call(pid, 'PATCH', '', { categoryId: '00000000-0000-4000-8000-0000000000c1' });
+      await call(pid, 'PUT', '/images', { imageIds: ['00000000-0000-4000-8000-0000000000a1'] });
       await call(pid, 'POST', '/publish', {});
     }
   }, storeId);

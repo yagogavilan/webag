@@ -1,4 +1,4 @@
-import type { AdminBanner, AdminBannerList, CreateBannerRequest, Highlight, HighlightCreate, HighlightList, HighlightPatch, PlatformCoupon, PlatformCouponCreate, PlatformCouponDetail, PlatformCouponPage, PlatformCouponPatch, PushCampaign, PushCampaignCreate, PushCampaignPage, PushEstimate, PushSegment, UpdateBannerRequest } from '@webag/shared';
+import type { AdminBanner, AdminBannerList, Banner, CreateBannerRequest, Highlight, HighlightCreate, HighlightList, HighlightPatch, PlatformCoupon, PlatformCouponCreate, PlatformCouponDetail, PlatformCouponPage, PlatformCouponPatch, PushCampaign, PushCampaignCreate, PushCampaignPage, PushEstimate, PushSegment, UpdateBannerRequest } from '@webag/shared';
 import { apiRequest } from './client';
 import { postToStorage } from '@/lib/image/upload';
 
@@ -11,10 +11,10 @@ export const isOpenEnded = (banner: { endsAt: string; openEnded?: boolean }): bo
 
 export const marketingApi = {
   banners: () => apiRequest<AdminBannerList>(A, 'admin/banners'),
-  createBanner: (body: CreateBannerRequest) => apiRequest<AdminBanner>(A, 'admin/banners', { method: 'POST', body }),
-  updateBanner: (id: string, body: UpdateBannerRequest) => apiRequest<AdminBanner>(A, `admin/banners/${id}`, { method: 'PATCH', body }),
+  createBanner: (body: CreateBannerRequest) => apiRequest<Banner>(A, 'admin/banners', { method: 'POST', body }),
+  updateBanner: (id: string, body: UpdateBannerRequest) => apiRequest<Banner>(A, `admin/banners/${id}`, { method: 'PATCH', body }),
   /** Cópia com a mesma imagem, sem reenviar; nasce pausada, com "(cópia)" no título. */
-  duplicateBanner: (id: string) => apiRequest<AdminBanner>(A, `admin/banners/${id}/duplicate`, { method: 'POST' }),
+  duplicateBanner: (id: string) => apiRequest<Banner>(A, `admin/banners/${id}/duplicate`, { method: 'POST' }),
   deleteBanner: (id: string) => apiRequest<void>(A, `admin/banners/${id}`, { method: 'DELETE' }),
   highlights: () => apiRequest<HighlightList>(A, 'admin/highlights'),
   createHighlight: (body: HighlightCreate) => apiRequest<Highlight>(A, 'admin/highlights', { method: 'POST', body }),

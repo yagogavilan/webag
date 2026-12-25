@@ -126,8 +126,8 @@ export type PendingCounts = GetAdminPendingCounts200;
 export const adminApi = {
   pending: () => apiRequest<PendingCounts>(A, 'admin/overview/pending'),
   cities: () => apiRequest<Page<City>>(A, 'admin/regions/cities'),
-  createCity: (body: { name: string; state: string; active: boolean }) => apiRequest<City>(A, 'admin/regions/cities', { method: 'POST', body }),
-  updateCity: (id: string, body: { name?: string; active?: boolean }) => apiRequest<City>(A, `admin/regions/cities/${id}`, { method: 'PATCH', body }),
+  createCity: (body: { name: string; state: string; active: boolean }) => apiRequest<Omit<City, 'neighborhoods'>>(A, 'admin/regions/cities', { method: 'POST', body }),
+  updateCity: (id: string, body: { name?: string; active?: boolean }) => apiRequest<Omit<City, 'neighborhoods'>>(A, `admin/regions/cities/${id}`, { method: 'PATCH', body }),
   createNeighborhood: (cityId: string, body: { name: string; active: boolean }) => apiRequest<Neighborhood>(A, `admin/regions/cities/${cityId}/neighborhoods`, { method: 'POST', body }),
   updateNeighborhood: (id: string, body: { name?: string; active?: boolean }) => apiRequest<Neighborhood>(A, `admin/regions/neighborhoods/${id}`, { method: 'PATCH', body }),
 
