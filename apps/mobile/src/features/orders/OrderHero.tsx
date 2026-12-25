@@ -9,7 +9,7 @@ import { theme } from '../../theme';
 import { deliveryEta } from '../catalog/eta';
 import { useNow } from '../../lib/useNow';
 import { isLate, passedMinutes } from './delivery-state';
-import { presentStatus, spacedCode } from './model';
+import { DIRECT_STEPS, directStepName, directStepOf, directTitle, isDirectOrder, presentStatus, spacedCode } from './model';
 
 const STEPS = ['received', 'accepted', 'in_preparation', 'out_for_delivery', 'delivered'] as const;
 
@@ -47,17 +47,20 @@ export function OrderHero({ order, hint, refund = null }: { order: Order; hint: 
   // aceito", sem faixa de horário, sem etapa e sem barra. Pendente e recusado seguem com a entrega em andamento (o aviso abaixo explica).
   const delayAccepted = order.delay?.cancelRequest?.status === 'approved';
   const accepted = order.status !== 'cancelled' && order.status !== 'delivered' && (delayAccepted || order.cancelRequest?.status === 'approved');
-  const step = accepted ? 0 : stepOf(order.status);
+  const direct = isDirectOrder(order);
+  const total = direct ? DIRECT_STEPS : STEPS.length;
+  const step = accepted ? 0 : direct ? directStepOf(order.status) : stepOf(order.status);
   const active = step > 0 && order.status !== 'delivered';
   const window = order.delivery && active ? deliveryEta({ etaMinMinutes: order.delivery.etaMinMinutes, etaMaxMinutes: order.delivery.etaMaxMinutes, eta: order.delivery.eta ?? null, available: true }, new Date(order.createdAt)) : null;
-  const Art = order.status === 'out_for_delivery' ? EtapaACaminho : step >= 5 || order.status === 'ready_for_pickup' ? EtapaEntregue : EtapaSeparando;
+  const Art = order.status === 'out_for_delivery' ? EtapaACaminho : order.status === 'delivered' || order.status === 'ready_for_pickup' ? EtapaEntregue : EtapaSeparando;
   const code = !accepted && order.tracking?.deliveryCode && order.status === 'out_for_delivery' ? order.tracking.deliveryCode : null;
   const late = !accepted && isLate(order) && window !== null;
   const passed = late && order.delivery?.eta ? passedMinutes(order.delivery.eta.toAt, now) : 0;
-  const stepLabel = step > 0 ? t('order.stepOf', { n: step, total: STEPS.length, name: STEP_NAMES[step - 1] ?? st.label }) : st.label;
+  const stepName = direct ? directStepName(order.status, order.mode) : (STEP_NAMES[step - 1] ?? st.label);
+  const stepLabel = step > 0 ? t('order.stepOf', { n: step, total, name: stepName }) : st.label;
   // O texto de apoio (motoboy devolvendo, estorno) vem do aviso abaixo no cancelamento por atraso; na loja, o texto curto do estorno
-  const heroTitle = accepted ? t('cancelRequest.approvedTitle') : late ? t('late.title') : st.label;
-  const heroHint = accepted ? (delayAccepted ? null : t('cancelRequest.approvedBody')) : hint;
+  const heroTitle = accepted ? t('cancelRequest.approvedTitle') : late ? t('late.title') : direct ? directTitle(order.status, order.mode) : st.label;
+  const heroHint = accepted ? (delayAccepted ? null : direct ? t('direct.hintCancelled') : t('cancelRequest.approvedBody')) : hint;
 
   return (
     <View accessibilityLiveRegion="polite" style={styles.hero} testID="order.status">
@@ -78,7 +81,7 @@ export function OrderHero({ order, hint, refund = null }: { order: Order; hint: 
           </Text>
         </View>
       ) : null}
-      <Text style={styles.title} variant={longWord(heroTitle) ? 'title1' : 'display'}>
+      <Text style={styles.title} variant={longWord(heroTitle) || heroTitle.length > 24 ? 'title1' : 'display'}>
         {heroTitle}
       </Text>
       {refund ? (
@@ -113,9 +116,21 @@ export function OrderHero({ order, hint, refund = null }: { order: Order; hint: 
         </Text>
       ) : null}
       {order.pickup?.code && order.status === 'ready_for_pickup' ? (
-        <Text accessibilityLabel={t('confirmed.pickupCodeA11y', { code: spacedCode(order.pickup.code) })} style={styles.title} testID="order.pickup-code" variant="priceXl">
-          {spacedCode(order.pickup.code)}
-        </Text>
+        <>
+          {direct ? (
+            <Text style={styles.hint} variant="captionStrong">
+              {t('direct.pickupCodeTitle')}
+            </Text>
+          ) : null}
+          <Text accessibilityLabel={t('confirmed.pickupCodeA11y', { code: spacedCode(order.pickup.code) })} style={styles.title} testID="order.pickup-code" variant="priceXl">
+            {spacedCode(order.pickup.code)}
+          </Text>
+          {direct ? (
+            <Text style={styles.hint} variant="caption">
+              {t('direct.pickupCodeHint')}
+            </Text>
+          ) : null}
+        </>
       ) : null}
       {code ? (
         <View accessible accessibilityLabel={`${t('order.deliveryCode')}: ${spacedCode(code)}`} style={styles.codeBox} testID="order.delivery-code">
@@ -132,13 +147,13 @@ export function OrderHero({ order, hint, refund = null }: { order: Order; hint: 
             ))}
           </View>
           <Text style={styles.hint} variant="caption">
-            {t('order.deliveryCodeHint')}
+            {direct ? t('direct.deliveryCodeHint') : t('order.deliveryCodeHint')}
           </Text>
         </View>
       ) : null}
       {step > 0 ? (
         <View style={styles.progress}>
-          <BarsProgress step={step} total={STEPS.length} />
+          <BarsProgress step={step} total={total} />
         </View>
       ) : null}
     </View>

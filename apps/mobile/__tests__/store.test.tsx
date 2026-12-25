@@ -120,7 +120,7 @@ describe('Loja (D8)', () => {
     await renderScreen(<StoreScreen />);
     await fireEvent.press(await screen.findByTestId('store.about'));
     expect(await screen.findByText('12.345.678/****-**')).toBeOnTheScreen();
-    expect(screen.getByText('Quem vende é a loja. O Webag cuida do pagamento e da entrega combinada.')).toBeOnTheScreen();
+    expect(screen.getByText('Quem vende é a loja. O Webag conecta você a ela.')).toBeOnTheScreen();
   });
 
   it('loja sem produtos mostra o próximo passo', async () => {

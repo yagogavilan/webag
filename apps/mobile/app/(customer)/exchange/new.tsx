@@ -15,6 +15,7 @@ import { EmptyState, ErrorState } from '../../../src/components/StateViews';
 import { Text } from '../../../src/components/Text';
 import { useToast } from '../../../src/components/Toast';
 import { useOrder } from '../../../src/features/checkout/hooks';
+import { isDirectOrder } from '../../../src/features/orders/model';
 import { useExchangeOptions } from '../../../src/features/exchanges/hooks';
 import {
   REASON_ORDER,
@@ -133,6 +134,8 @@ export default function NewExchangeScreen() {
 
   const variants = (item.variants ?? []).filter((v) => !v.current);
   const swapAvailable = variants.some((v) => v.available);
+  // Pedido sem pagamento no app: sem coleta paga, sem estorno; só "Levar à loja" (WB-403 C3)
+  const direct = order.data ? isDirectOrder(order.data) : false;
   const needsSwap = reason === 'size' || reason === 'color';
   const state = reason ? states[reason] : null;
   const feeCents = state?.pickupFeeCents ?? 0;
@@ -210,7 +213,7 @@ export default function NewExchangeScreen() {
   const footer = (
     <View accessibilityLiveRegion="polite" style={styles.footer} testID="exchange.summary">
       {reason ? <Text variant="bodyStrong">{summary}</Text> : null}
-      <Text color="secondary" testID="exchange.pay-today" variant="caption">{t('exchange.payToday')}</Text>
+      <Text color="secondary" testID="exchange.pay-today" variant="caption">{t(direct ? 'direct.exchangePayToday' : 'exchange.payToday')}</Text>
       {sectionError ? <Text color="danger" testID="exchange.section-error" variant="captionStrong">{sectionError}</Text> : null}
       {sendError ? <Banner text={sendError} tone="danger" /> : null}
       <Button label={sending ? t('exchange.submitting') : refundOnly && reason ? t('exchange.submitRefund') : t('exchange.submit')} loading={sending} onPress={() => void onSubmit()} size="lg" testID="exchange.submit" />
@@ -261,7 +264,7 @@ export default function NewExchangeScreen() {
                   if (r === 'regret') setMethod('drop_at_store');
                 }}
                 selected={reason === r}
-                subtitle={s.eligible ? t(k.hint, { date }) : (s.blocked ?? '')}
+                subtitle={s.eligible ? t(direct && r === 'regret' ? 'direct.exchangeRegretHint' : k.hint, { date }) : (s.blocked ?? '')}
                 testID={`exchange.reason-${r === 'regret' ? 'regret' : r}`}
                 title={t(k.title)}
               />
@@ -299,7 +302,7 @@ export default function NewExchangeScreen() {
             <Banner testID="exchange.swap-none-refund" text={t('exchange.swapNone')} tone="warning" />
           )}
           {swapAvailable ? <Text color="secondary" variant="caption">{t('exchange.swapReserve')}</Text> : null}
-          <View style={styles.diff} testID="exchange.price-diff"><Info color={theme.color.text.secondary} size={theme.size.iconSm} /><Text color="secondary" style={styles.flex} variant="caption">{t('exchange.priceDiffNote')}</Text></View>
+          <View style={styles.diff} testID="exchange.price-diff"><Info color={theme.color.text.secondary} size={theme.size.iconSm} /><Text color="secondary" style={styles.flex} variant="caption">{t(direct ? 'direct.exchangeDiffNote' : 'exchange.priceDiffNote')}</Text></View>
         </View>
       ) : null}
 
@@ -312,12 +315,14 @@ export default function NewExchangeScreen() {
           <NoteField onChange={setNote} value={note} />
         </View>
       ) : null}
-      {reason === 'regret' ? <Text color="secondary">{t('exchange.regretText')}</Text> : null}
+      {reason === 'regret' ? <Text color="secondary">{t(direct ? 'direct.exchangeRegretText' : 'exchange.regretText')}</Text> : null}
+      {direct && reason === 'defect' && prefer === 'refund' ? <Text color="secondary">{t('direct.exchangeRefund')}</Text> : null}
 
       {reason ? (
         <View style={styles.group}>
           <Text accessibilityRole="header" variant="title2">{t('exchange.returnTitle')}</Text>
           <RadioListItem onPress={() => setMethod('drop_at_store')} selected={method === 'drop_at_store'} subtitle={`${t('exchange.returnStoreFree')} · ${order.data?.pickup?.address ?? order.data?.store.name ?? ''}`} testID="exchange.return-store" title={t('exchange.returnStore')} />
+          {direct ? null : (
           <View style={!options.data.pickupAvailable && styles.inert}>
             <RadioListItem
               onPress={() => (options.data.pickupAvailable ? setMethod('pickup_at_home') : setExplain(t('exchange.returnPickupOff')))}
@@ -327,6 +332,7 @@ export default function NewExchangeScreen() {
               title={t('exchange.returnPickup')}
             />
           </View>
+          )}
           {method === 'pickup_at_home' && feeCents > 0 && (reason === 'size' || reason === 'color') ? <Banner testID="exchange.fee-notice" text={t('exchange.feeNotice', { fee: formatMoney(feeCents) })} tone="info" /> : null}
           {method === 'pickup_at_home' ? <Text color="secondary" variant="caption">{t('exchange.returnPickupHint')}</Text> : null}
         </View>

@@ -8,6 +8,7 @@ import { formatMoney } from '../../lib/format';
 import { theme } from '../../theme';
 import { SUPPORT_WHATSAPP } from '../checkout/config';
 import type { DeliveryNotice } from './delivery-state';
+import { isDirectOrder } from './model';
 
 export interface OrderNoticeProps {
   order: Order;
@@ -35,6 +36,8 @@ interface ShellProps {
  */
 export function OrderNotice({ order, notice, waiting, busy, onWait, onCancelLate, onRequestCancelLate, onContact }: OrderNoticeProps) {
   const total = formatMoney(order.summary.total.amount);
+  // No modo direto nada foi cobrado e quem entrega é a loja: sem estorno e sem motoboy em nenhum texto
+  const direct = isDirectOrder(order);
   const contact = SUPPORT_WHATSAPP ? <Button label={t('late.contact')} onPress={onContact} testID="tracking.late-contact" variant="secondary" /> : null;
 
   switch (notice.kind) {
@@ -50,7 +53,7 @@ export function OrderNotice({ order, notice, waiting, busy, onWait, onCancelLate
           <Button disabled={busy} label={t('late.cancel')} onPress={onCancelLate} testID="tracking.late-cancel" variant="text" />
         </Shell>
       ) : (
-        <Shell body={t('late.decideBody', { total })} testID="tracking.late-decide" title={t('late.decideTitle')}>
+        <Shell body={direct ? t('direct.lateDecideBody') : t('late.decideBody', { total })} testID="tracking.late-decide" title={t('late.decideTitle')}>
           <Button disabled={busy} label={t('late.wait')} onPress={onWait} size="lg" testID="tracking.late-wait" variant="secondary" />
           <Button disabled={busy} label={t('late.cancel')} onPress={onCancelLate} size="lg" testID="tracking.late-cancel" variant="secondary" />
           {contact}
@@ -62,20 +65,20 @@ export function OrderNotice({ order, notice, waiting, busy, onWait, onCancelLate
           <Button disabled={busy} label={t('late.outRequest')} onPress={onRequestCancelLate} testID="tracking.late-request-cancel" variant="text" />
         </Shell>
       ) : (
-        <Shell body={notice.respondWithinMin ? t('late.outBodyMin', { n: notice.respondWithinMin }) : t('late.outBody')} testID="tracking.late-out" title={t('late.decideTitle')}>
+        <Shell body={notice.respondWithinMin ? t(direct ? 'direct.lateOutBodyMin' : 'late.outBodyMin', { n: notice.respondWithinMin }) : t(direct ? 'direct.lateOutBody' : 'late.outBody')} testID="tracking.late-out" title={t('late.decideTitle')}>
           <Button disabled={busy} label={t('late.wait')} onPress={onWait} size="lg" testID="tracking.late-wait" variant="secondary" />
           <Button disabled={busy} label={t('late.outRequest')} onPress={onRequestCancelLate} size="lg" testID="tracking.late-request-cancel" variant="secondary" />
           {contact}
         </Shell>
       );
     case 'late-request-pending':
-      return <Shell body={t('late.sentBody', { hora: notice.respondBy })} testID="tracking.late-request-sent" title={t('late.sentTitle')} />;
+      return <Shell body={t(direct ? 'direct.lateSentBody' : 'late.sentBody', { hora: notice.respondBy })} testID="tracking.late-request-sent" title={t('late.sentTitle')} />;
     case 'late-request-approved':
-      return <Shell body={t('late.approvedBody', { total })} testID="tracking.late-request-approved" title={t('late.approvedTitle')} />;
+      return <Shell body={direct ? t('direct.lateApprovedBody') : t('late.approvedBody', { total })} testID="tracking.late-request-approved" title={t('late.approvedTitle')} />;
     case 'late-request-refused':
       return <Shell body={[t('late.refusedBody'), notice.note ? t('cancelRequest.note', { text: notice.note }) : null].filter(Boolean).join(' ')} testID="tracking.late-request-refused" title={t('late.refusedTitle')} />;
     case 'cancelled-late':
-      return <Shell body={t('late.cancelledBody', { total })} testID="tracking.late-cancelled" title={t('late.cancelledTitle')} />;
+      return <Shell body={direct ? t('direct.lateCancelledBody') : t('late.cancelledBody', { total })} testID="tracking.late-cancelled" title={t('late.cancelledTitle')} />;
     case 'cancel-pending':
       return notice.overdue ? (
         <Shell body={t('cancelRequest.overdueBody')} testID="order.cancel-request-pending" title={t('cancelRequest.overdueTitle')} />
@@ -83,7 +86,7 @@ export function OrderNotice({ order, notice, waiting, busy, onWait, onCancelLate
         <Shell body={t('cancelRequest.pendingBody', { hora: notice.respondBy })} testID="order.cancel-request-pending" title={t('cancelRequest.pendingTitle')} />
       );
     case 'cancel-approved':
-      return <Shell body={t('cancelRequest.approvedBody')} testID="order.cancel-request-approved" title={t('cancelRequest.approvedTitle')} />;
+      return <Shell body={direct ? t('direct.hintCancelled') : t('cancelRequest.approvedBody')} testID="order.cancel-request-approved" title={t('cancelRequest.approvedTitle')} />;
     case 'cancel-refused':
       return <Shell body={[t('cancelRequest.refusedBody'), notice.note ? t('cancelRequest.note', { text: notice.note }) : null].filter(Boolean).join(' ')} testID="order.cancel-request-refused" title={t('cancelRequest.refusedTitle')} />;
   }

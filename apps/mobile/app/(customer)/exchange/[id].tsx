@@ -17,6 +17,7 @@ import { EmptyState, ErrorState } from '../../../src/components/StateViews';
 import { Text } from '../../../src/components/Text';
 import { useToast } from '../../../src/components/Toast';
 import { useOrder } from '../../../src/features/checkout/hooks';
+import { isDirectOrder } from '../../../src/features/orders/model';
 import { exchangeKey, useCancelExchange, useContestRefusal, useExchange, useExchangePayment, useSwitchToStore } from '../../../src/features/exchanges/hooks';
 import { exchangeSteps, formatDay, formatDayMonth, isExchangeFailed, isExchangeOpen, nextStepText } from '../../../src/features/exchanges/model';
 import { openWhatsapp } from '../../../src/features/orders/links';
@@ -43,6 +44,7 @@ export default function ExchangeScreen() {
   const query = useExchange(exchangeId, { connected });
   const x = query.data;
   const order = useOrder(x?.orderId ?? '', { poll: false });
+  const direct = order.data ? isDirectOrder(order.data) : false;
   const cancel = useCancelExchange(exchangeId);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -169,7 +171,7 @@ export default function ExchangeScreen() {
           {failed ? t(`exchange.status.${x.status}` as 'exchange.status.rejected') : t('exchange.next')}
         </Text>
         <Text style={failed ? undefined : styles.onBrand} variant="title2">
-          {nextStepText(x, formatMoney)}
+          {nextStepText(x, formatMoney, direct)}
         </Text>
       </View>
 
@@ -234,7 +236,8 @@ export default function ExchangeScreen() {
         <Text>{`${x.item?.name ?? ''}`}</Text>
         <Text color="secondary" variant="caption">{`${t('exchange.status.' + x.status as 'exchange.status.requested')} · ${formatDateTime(x.createdAt)}`}</Text>
         <Text color="secondary" variant="caption">{x.resolution === 'refund' ? t('exchange.resolutionRefund') : t('exchange.resolutionReplace')}</Text>
-        {x.refund.amount > 0 ? <Text variant="bodyStrong">{t('exchange.refundAmount', { value: formatMoney(x.refund.amount) })}</Text> : null}
+        {!direct && x.refund.amount > 0 ? <Text variant="bodyStrong">{t('exchange.refundAmount', { value: formatMoney(x.refund.amount) })}</Text> : null}
+        {direct && x.resolution === 'refund' ? <Text testID="exchange.direct-refund" variant="bodyStrong">{t('direct.exchangeRefund')}</Text> : null}
         {x.difference.amount !== 0 ? <Text color="secondary" variant="caption">{`${t('exchange.priceDifference')}: ${formatMoney(x.difference.amount)}`}</Text> : null}
         {isExchangeOpen(x.status) && x.itemDueAt ? <Text testID="exchange.item-due" variant="captionStrong">{t('exchange.untilDate', { date: formatDayMonth(x.itemDueAt) })}</Text> : null}
         {isExchangeOpen(x.status) && !x.itemDueAt ? <Text color="secondary" variant="caption">{`${t('exchange.dueDate', { date: formatDay(x.windowEndsAt) })}`}</Text> : null}

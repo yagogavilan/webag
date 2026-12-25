@@ -21,8 +21,10 @@ export interface CartCta {
 
 const has = (view: CartView, code: CartView['blockers'][number]): boolean => view.blockers.includes(code);
 
+export const testLimitText = (maxCents: number | null): string => (maxCents === null ? t('checkout.testLimitNoValue') : t('checkout.testLimit', { value: formatMoney(maxCents) }));
+
 export function deriveCta(view: CartView): CartCta {
-  const toPay = t('cart.toPayment');
+  const toPay = view.direct ? t('cart.reviewOrder') : t('cart.toPayment');
   if (has(view, 'STORE_CLOSED') || has(view, 'STORE_UNAVAILABLE')) {
     const when = formatOpensAt(view.opensAt);
     return {
@@ -51,6 +53,9 @@ export function deriveCta(view: CartView): CartCta {
       inert: false,
     };
   }
+  if (has(view, 'DELIVERY_UNAVAILABLE')) {
+    return { kind: 'logistics-closed', label: t('ops.cartChoose'), banner: { tone: 'info', text: t('checkout.storeNoDelivery'), testID: 'cart.logistics-banner' }, inert: false };
+  }
   if (has(view, 'NEEDS_ADDRESS')) {
     return { kind: 'change-address', label: t('cart.changeAddress'), banner: { tone: 'warning', text: t('cart.needsAddress'), testID: 'cart.address-banner' }, inert: false };
   }
@@ -62,6 +67,9 @@ export function deriveCta(view: CartView): CartCta {
   }
   if (has(view, 'ABOVE_MAX_ORDER')) {
     return { kind: 'remove-items', label: toPay, banner: { tone: 'danger', text: t('cart.aboveMax'), testID: 'cart.max-banner' }, inert: false };
+  }
+  if (has(view, 'ABOVE_TEST_LIMIT')) {
+    return { kind: 'remove-items', label: toPay, banner: { tone: 'danger', text: testLimitText(view.testMaxCents), testID: 'cart.max-banner' }, inert: false };
   }
   if (has(view, 'ITEM_UNAVAILABLE') || view.lines.some((l) => !l.available)) {
     // botão ativo: ao tocar, rola até o item e explica (nunca desabilitado sem motivo)

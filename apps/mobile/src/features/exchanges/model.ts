@@ -132,7 +132,7 @@ export function exchangeSteps(status: ExchangeStatus): ExchangeStep[] {
 }
 
 /** Próximo passo em uma frase (X2b). Os valores vêm do servidor (`totalDue`, `refund`): o app não soma. */
-export function nextStepText(x: Pick<Exchange, 'status' | 'method' | 'answerDeadlineAt' | 'feeDueAt' | 'itemDueAt' | 'totalDue' | 'refund'>, money: (cents: number) => string): string {
+export function nextStepText(x: Pick<Exchange, 'status' | 'method' | 'answerDeadlineAt' | 'feeDueAt' | 'itemDueAt' | 'totalDue' | 'refund'>, money: (cents: number) => string, direct = false): string {
   switch (x.status) {
     case 'requested':
       return t('exchange.nextRequested', { when: formatDateTime(x.answerDeadlineAt) });
@@ -143,6 +143,8 @@ export function nextStepText(x: Pick<Exchange, 'status' | 'method' | 'answerDead
     case 'item_received':
       return t('exchange.nextReceived');
     case 'completed':
+      // Pedido sem pagamento no app: não há reembolso pelo Webag, a loja acerta direto
+      if (direct) return t('direct.exchangeCompleted');
       return x.refund.amount > 0 ? t('exchange.nextRefund', { value: money(x.refund.amount) }) : t('exchange.nextCompleted');
     case 'rejected':
       return t('exchange.nextRejected');

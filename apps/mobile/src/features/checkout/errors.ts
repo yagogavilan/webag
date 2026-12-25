@@ -22,6 +22,14 @@ export type CheckoutFailure =
   | { kind: 'key-reused' }
   | { kind: 'email-unverified' }
   | { kind: 'too-many' }
+  /** Modo direto (WB-404): máximo de pedidos abertos por conta, endereço ou aparelho. `orderId` é do próprio cliente, quando há. */
+  | { kind: 'open-orders'; orderId: string | null }
+  /** Modo direto: total acima do teto do teste; `message` traz o valor. */
+  | { kind: 'test-limit'; message: string }
+  /** Modo direto: bloqueado por não comparecimento. */
+  | { kind: 'orders-blocked' }
+  /** O admin mudou o modo de pagamento com o checkout aberto: reler a sacola. */
+  | { kind: 'mode-changed' }
   | { kind: 'blocked'; message: string }
   | { kind: 'unknown' };
 
@@ -34,7 +42,10 @@ const BLOCKED: Record<string, MessageKey> = {
   PICKUP_UNAVAILABLE: 'cart.pickupUnavailable',
   ABOVE_MAX_ORDER: 'cart.aboveMax',
   LOGISTICS_CLOSED: 'ops.closedNow',
+  DELIVERY_UNAVAILABLE: 'checkout.storeNoDelivery',
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function toCheckoutFailure(error: unknown): CheckoutFailure {
   if (!(error instanceof ApiError)) return { kind: 'unknown' };
@@ -65,6 +76,14 @@ export function toCheckoutFailure(error: unknown): CheckoutFailure {
       return { kind: 'key-reused' };
     case 'EMAIL_UNVERIFIED':
       return { kind: 'email-unverified' };
+    case 'OPEN_ORDER_LIMIT':
+      return { kind: 'open-orders', orderId: typeof error.body.orderId === 'string' && UUID.test(error.body.orderId) ? error.body.orderId : null };
+    case 'DIRECT_ORDER_LIMIT':
+      return { kind: 'test-limit', message: error.detail ?? t('checkout.testLimitNoValue') };
+    case 'ORDERS_BLOCKED':
+      return { kind: 'orders-blocked' };
+    case 'PAYMENT_UNAVAILABLE':
+      return { kind: 'mode-changed' };
     default: {
       const key = BLOCKED[error.code];
       if (key) return { kind: 'blocked', message: error.code === 'BELOW_MINIMUM' && error.detail ? error.detail : t(key) };

@@ -155,8 +155,8 @@ export default function CartScreen() {
       case 'closed':
         return;
       case 'logistics-closed':
-        // quem escolhe é o cliente: leva à troca de endereço/modo (Início tem Entrega x Retirada), sem trocar nada sozinho
-        return router.push('/');
+        // quem escolhe é o cliente: leva à folha de endereços (lá está Entrega x Retirada), sem trocar nada sozinho
+        return router.push('/addresses');
       case 'add-more':
         return router.push(`/store/${view.storeId}`);
       case 'change-address':
@@ -170,7 +170,7 @@ export default function CartScreen() {
       }
       case 'remove-items':
         void haptic('error');
-        toast.show(t('cart.aboveMax'));
+        toast.show(cta.banner?.text ?? t('cart.aboveMax'));
         return;
       case 'pay':
         if (changes) {
@@ -201,6 +201,11 @@ export default function CartScreen() {
     <View style={styles.footer}>
       <MaintenanceBanner testID="cart.maintenance-banner" />
       {cta.banner ? <Banner testID={cta.banner.testID} text={cta.banner.text} tone={cta.banner.tone} /> : null}
+      {view.direct ? (
+        <Text testID="cart.test-notice" variant="captionStrong">
+          {t('cart.testNotice')}
+        </Text>
+      ) : null}
       <View accessible accessibilityLabel={t('cart.totalA11y', { value: total })} style={styles.footerTotal}>
         <Text variant="bodyStrong">{summary ? t('cart.total') : t('cart.visitorTotal')}</Text>
         <Text testID="cart.total" variant="priceStrong">
@@ -234,7 +239,7 @@ export default function CartScreen() {
               </Text>
             </Pressable>
             <PairWith excludeProductIds={view.lines.map((l) => l.productId)} onOpen={(id) => router.push(`/product/${id}`)} storeId={view.storeId} />
-            <CouponSection coupon={view.coupon} discountCents={summary?.discountCents ?? 0} guest={!cart.authed} onApply={onApplyCoupon} onGuest={goLogin} online={online} onRemove={onRemoveCoupon} />
+            {view.direct ? null : <CouponSection coupon={view.coupon} discountCents={summary?.discountCents ?? 0} guest={!cart.authed} onApply={onApplyCoupon} onGuest={goLogin} online={online} onRemove={onRemoveCoupon} />}
             {summary ? <PriceSummary couponCode={view.coupon?.applied ? view.coupon.code : undefined} pickup={mode === 'pickup'} summary={summary} /> : <VisitorSummary subtotalCents={view.subtotalCents} />}
           </View>
         }

@@ -4,6 +4,7 @@ import { formatMoney } from '../../lib/format';
 import { formatDeliveryBack, formatOpensAt } from '../catalog/format';
 import type { Address } from '../address/types';
 import type { CartView } from '../cart/model';
+import { testLimitText } from '../cart/state';
 
 /**
  * Decisões do checkout sem React (testáveis). O servidor manda: `blockers` e `summary` vêm da API; o app só escolhe o que
@@ -11,6 +12,8 @@ import type { CartView } from '../cart/model';
  */
 export type ReceiveMode = 'delivery' | 'pickup';
 export type PayMethod = 'pix' | 'card';
+/** `on_delivery`: modo do teste (ADR-021), nada é cobrado no app. */
+export type OrderMethod = PayMethod | 'on_delivery';
 
 export type GateKind = 'ready' | 'closed' | 'address' | 'range' | 'back';
 
@@ -53,12 +56,18 @@ export function deriveGate(view: CartView, mode: ReceiveMode, address: Address |
   if (has('PICKUP_UNAVAILABLE')) {
     return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'warning', text: t('cart.pickupUnavailable'), testID: 'checkout.pickup-banner' }, inert: false };
   }
+  if (has('DELIVERY_UNAVAILABLE')) {
+    return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'warning', text: t('checkout.storeNoDelivery'), testID: 'checkout.logistics-banner' }, inert: false };
+  }
   if (has('BELOW_MINIMUM')) {
     const missing = view.summary?.missingForMinimumCents;
     return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'warning', text: missing ? t('cart.minimumBanner', { value: formatMoney(missing) }) : t('checkout.blockedMinimum'), testID: 'checkout.minimum-banner' }, inert: false };
   }
   if (has('ABOVE_MAX_ORDER')) {
     return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'danger', text: t('cart.aboveMax'), testID: 'checkout.max-banner' }, inert: false };
+  }
+  if (has('ABOVE_TEST_LIMIT')) {
+    return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'danger', text: testLimitText(view.testMaxCents), testID: 'checkout.max-banner' }, inert: false };
   }
   if (has('EMPTY') || has('ITEM_UNAVAILABLE') || view.lines.some((l) => !l.available)) {
     return { kind: 'back', label: t('checkout.backToCart'), banner: { tone: 'warning', text: t('cart.soldOutBlock'), testID: 'checkout.items-banner' }, inert: false };
@@ -75,7 +84,7 @@ export function payLabel(method: PayMethod, totalCents: number, installments = 1
 export interface OrderDraft {
   mode: ReceiveMode;
   addressId: string | null;
-  method: PayMethod;
+  method: OrderMethod;
   card?: { token: string; installments: number; paymentMethodId?: string | undefined; issuerId?: string | undefined } | null;
   /** 11 dígitos, só quando o provedor pediu (`PAYER_DOCUMENT_REQUIRED`). */
   payerDocument?: string | null;

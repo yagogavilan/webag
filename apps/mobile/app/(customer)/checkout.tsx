@@ -18,6 +18,7 @@ import { PriceSummary } from '../../src/features/cart/PriceSummary';
 import { formatOpensAt } from '../../src/features/catalog/format';
 import { modeStore } from '../../src/features/catalog/queries';
 import { ChangedSheet } from '../../src/features/checkout/ChangedSheet';
+import { DirectCheckout } from '../../src/features/checkout/DirectCheckout';
 import { EtaChangedSheet } from '../../src/features/checkout/EtaChangedSheet';
 import type { EtaLike } from '../../src/features/catalog/eta';
 import { isCheckoutEnabled, isSecureCardUrl } from '../../src/features/checkout/config';
@@ -41,7 +42,8 @@ import { theme } from '../../src/theme';
 
 /**
  * S3. Checkout em 1 tela (WB-023, 026): como receber, como pagar, resumo sem surpresa e um botão. O total é o do servidor
- * (`summary`); o pedido só sai com `cartRevision` e `Idempotency-Key`. DEC-033: só roda fora de produção.
+ * (`summary`); o pedido só sai com `cartRevision` e `Idempotency-Key`. Quando a sacola diz `on_delivery` (teste fechado,
+ * ADR-021), a tela é a "Revisar pedido" sem pagamento (`DirectCheckout`).
  */
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -124,6 +126,22 @@ export default function CheckoutScreen() {
     );
   }
 
+  if (view.direct) {
+    return (
+      <DirectCheckout
+        address={address}
+        cart={{ ...cart, cart: cart.cart }}
+        mode={mode}
+        onModeChange={(next) => {
+          setMode(next);
+          acceptedEta.current = null;
+          setFailure(null);
+        }}
+        view={view}
+      />
+    );
+  }
+
   const gate = deriveGate(view, mode, address);
   const summary = view.summary;
   const total = cart.cart.summary.total.amount;
@@ -153,6 +171,10 @@ export default function CheckoutScreen() {
         return;
       case 'eta-changed':
         setEtaChange({ before: view?.eta ?? null, after: f.eta });
+        return;
+      case 'mode-changed':
+        toast.show(t('checkout.modeChanged'));
+        cart.refetch();
         return;
       case 'payer-document':
         setNeedsCpf(true);
@@ -299,7 +321,7 @@ export default function CheckoutScreen() {
         ready={addressIsReady(address)}
       />
       <PaymentBlock
-        cardAvailable
+        cardAvailable={cart.cart.paymentOptions?.includes('card') ?? true}
         cardForm={
           <View accessible style={styles.secureNote} testID="checkout.card-secure-note">
             <Lock color={theme.color.action.primary} duo={theme.color.brand[300]} size={24} weight="duotone" />
@@ -391,6 +413,8 @@ function FailureBanner({ failure, onBackToCart, onVerify, onChangeCard, onPix }:
       return <Banner testID="checkout.error-banner" text={t('checkout.keyReused')} tone="warning" />;
     case 'too-many':
       return <Banner testID="checkout.error-banner" text={t('checkout.tooMany')} tone="warning" />;
+    case 'test-limit':
+      return <Banner testID="checkout.error-banner" text={failure.message} tone="warning" />;
     default:
       return <Banner testID="checkout.error-banner" text={t('checkout.unknown')} tone="danger" />;
   }

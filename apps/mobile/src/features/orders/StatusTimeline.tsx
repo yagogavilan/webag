@@ -13,7 +13,7 @@ const STATE_KEY = { done: 'order.stepDone', current: 'order.stepCurrent', upcomi
  * "Passo 2 de 6, Pedido aceito, concluído às 14:32" (a11y); estado nunca só por cor (check, anel e texto). Pedido encerrado sem
  * entrega termina num nó vermelho com X, quem e por quê.
  */
-export function StatusTimeline({ order }: { order: Pick<Order, 'status' | 'mode' | 'timeline' | 'cancellation'> }) {
+export function StatusTimeline({ order }: { order: Pick<Order, 'status' | 'mode' | 'timeline' | 'cancellation'> & { payment?: Order['payment'] } }) {
   const steps = timelineSteps(order);
   const failure = failureNode(order);
   return (

@@ -16,10 +16,12 @@ export interface ReceiveBlockProps {
   etaMin: number | null;
   etaMax: number | null;
   onChangeAddress: () => void;
+  /** Texto do código de retirada (o padrão fala em "depois de pagar", que não vale no modo do teste). */
+  pickupNote?: string;
 }
 
 /** Bloco "Como você quer receber?" (spec S3, 1): Entrega | Retirada, endereço com "Trocar", previsão sem prometer horário. */
-export function ReceiveBlock({ mode, onModeChange, address, ready, etaMin, etaMax, onChangeAddress }: ReceiveBlockProps) {
+export function ReceiveBlock({ mode, onModeChange, address, ready, etaMin, etaMax, onChangeAddress, pickupNote }: ReceiveBlockProps) {
   const eta = etaMin !== null && etaMax !== null ? formatEta(etaMin, etaMax) : null;
   return (
     <View style={styles.block} testID="checkout.receive">
@@ -64,7 +66,7 @@ export function ReceiveBlock({ mode, onModeChange, address, ready, etaMin, etaMa
             <View style={styles.texts}>
               <Text variant="bodyStrong">{t('checkout.pickup')}</Text>
               <Text color="secondary" variant="caption">
-                {t('checkout.pickupCode')}
+                {pickupNote ?? t('checkout.pickupCode')}
               </Text>
             </View>
           </View>
