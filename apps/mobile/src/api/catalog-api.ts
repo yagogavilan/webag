@@ -5,6 +5,7 @@ import {
   getBrowseProduct,
   getBrowseStore,
   getHome,
+  getPromoPage,
   getSearchSuggestions,
   listBanners,
   listBrowseProductReviews,
@@ -35,6 +36,10 @@ export const fetchCategories = () => request((init) => listCategories(init), PUB
 
 export const fetchBanners = (cityId?: string) =>
   request((init) => listBanners(cityId ? { cityId } : undefined, init), PUBLIC);
+
+/** 410 = promoção encerrada (ou sem item disponível). */
+export const fetchPromoPage = (pageId: string, signal?: AbortSignal) =>
+  request((init) => getPromoPage(pageId, init), { ...PUBLIC, ...(signal ? { signal } : {}) });
 
 export const fetchSearchProducts = (params: SearchProductsParams, signal?: AbortSignal) =>
   request((init) => searchProducts(params, init), { ...PUBLIC, ...(signal ? { signal } : {}) });

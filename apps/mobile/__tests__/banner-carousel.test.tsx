@@ -53,11 +53,20 @@ describe('BannerCarousel: desenho', () => {
     expect(current()).toBe('Banner 1 de 1');
   });
 
-  it('destino que o app ainda não conhece (página de promoção) não é tocável', async () => {
+  it('destino que o app ainda não conhece não é tocável', async () => {
     const onOpen = jest.fn();
-    await renderScreen(<BannerCarousel banners={[banner('b1', { destination: { type: 'promo_page', id: 'x', code: null } })]} onOpen={onOpen} />);
+    await renderScreen(<BannerCarousel banners={[banner('b1', { destination: { type: 'campaign', id: null, code: 'top_discounts' } })]} onOpen={onOpen} />);
     await fireEvent.press(screen.getByTestId('home.banner-b1'));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('banner de página de promoção (`promo`) é tocável; sem id não é', async () => {
+    const onOpen = jest.fn();
+    await renderScreen(<BannerCarousel banners={[banner('b1', { destination: { type: 'promo', id: 'pp1', code: null } }), banner('b2', { destination: { type: 'promo', id: null, code: null } })]} onOpen={onOpen} />);
+    await fireEvent.press(screen.getByTestId('home.banner-b2'));
+    expect(onOpen).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('home.banner-b1'));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1' }));
   });
 
   it('banner sem arte: desenho do kit com título e botão, nunca caixa vazia', async () => {

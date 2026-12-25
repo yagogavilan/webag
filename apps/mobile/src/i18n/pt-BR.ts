@@ -341,6 +341,7 @@ export const ptBR = {
     shortcutFavorites: 'Favoritas',
     shortcutStores: 'Ver lojas',
     bannerCtaCoupon: 'Usar cupom',
+    bannerCtaPromo: 'Ver ofertas',
     bannerCtaCategory: 'Ver categoria',
     bannerCtaStore: 'Ver loja',
     bannerCtaProduct: 'Ver produto',
@@ -1641,6 +1642,15 @@ export const ptBR = {
     prefsSection: 'Novidades das lojas',
     prefsSectionText: 'Cada loja que você liga aparece em "Lojas que eu sigo".',
     keptOn: 'Removida. Os avisos continuam ligados.',
+  },
+  promo: {
+    header: 'Promoção',
+    until: 'Até {date}',
+    note: 'Preço e estoque são da loja e podem mudar.',
+    seeStore: 'Ver loja',
+    noItems: 'Sem itens disponíveis agora.',
+    ended: 'Esta promoção terminou.',
+    seeOffers: 'Ver ofertas',
   },
   testPrivacy: {
     title: 'Pedidos, bloqueio e revisão',

@@ -20,9 +20,9 @@ const BANNER_MAX_HEIGHT = 280;
 const SIDE = theme.space[5];
 const SPACING = theme.space[2];
 
-/** Destinos que o app sabe abrir. Um tipo novo do servidor (ex.: página de promoção) vira banner sem toque até o app aprender. */
-const OPENABLE: readonly string[] = ['store', 'product', 'category', 'coupon'];
-export const canOpenBanner = (banner: Banner): boolean => OPENABLE.includes(banner.destination.type);
+/** Destinos que o app sabe abrir. Um tipo novo do servidor vira banner sem toque até o app aprender. */
+const OPENABLE: readonly string[] = ['store', 'product', 'category', 'coupon', 'promo'];
+export const canOpenBanner = (banner: Banner): boolean => OPENABLE.includes(banner.destination.type) && (banner.destination.type === 'coupon' || banner.destination.id !== null);
 
 /**
  * Banners 2:1 do admin (DEC-024 a, DEC-151): arrasta um por vez, mostra parte do próximo, pontos tocáveis e troca automática com

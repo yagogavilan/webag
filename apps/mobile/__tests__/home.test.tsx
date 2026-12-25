@@ -99,6 +99,18 @@ describe('Início (D5)', () => {
     expect(screen.getByTestId('home.store-s2').props.accessibilityLabel).toMatch(/Fechada · abre/);
   });
 
+  it('carrossel volta a trocar quando a rolagem termina no topo, mesmo sem o último onScroll (DEC-161)', async () => {
+    mockBanners.mockResolvedValue({ data: [banner(), banner({ id: 'b2' })], nextCursor: null });
+    await renderScreen(<CustomerHome />);
+    await screen.findByTestId('home.banner-b1');
+    const list = screen.getByTestId('home.list');
+    const at = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 360, height: 2000 }, layoutMeasurement: { width: 360, height: 640 } } });
+    await fireEvent(list, 'scroll', at(600));
+    expect(screen.getByTestId('home.compact')).toBeOnTheScreen();
+    await fireEvent(list, 'momentumScrollEnd', at(0));
+    expect(screen.queryByTestId('home.compact')).toBeNull();
+  });
+
   it('toque em loja, produto e banner abre as telas certas (link só abre tela)', async () => {
     mockBanners.mockResolvedValue({ data: [banner(), banner({ id: 'b2', destination: { type: 'coupon', id: null, code: 'BEMVINDO10' } })], nextCursor: null });
     await renderScreen(<CustomerHome />);

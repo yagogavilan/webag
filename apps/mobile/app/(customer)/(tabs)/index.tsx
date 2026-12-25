@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Button } from '../../../src/components/Button';
 import { MagnifyingGlass, MapPin, Storefront } from '../../../src/components/icons';
 import { Money } from '../../../src/components/Money';
@@ -161,6 +161,9 @@ export default function CustomerHome() {
     return out;
   }, [banners.data, banners.isError, categories.data, categories.isError, data, home.isError, pickup]);
 
+  // Também no fim do gesto: com o limite de eventos, a última posição pode não chegar por `onScroll` e o carrossel ficaria parado no topo
+  const syncCollapsed = (e: NativeSyntheticEvent<NativeScrollEvent>) => setCollapsed(e.nativeEvent.contentOffset.y > COLLAPSE_AT);
+
   const openShortcut = (shortcut: Shortcut) => {
     if (shortcut === 'favorites') router.push('/favorites' as never);
     else if (shortcut === 'filters') router.push({ pathname: '/results', params: { sheet: 'filters', title: t('results.allProducts') } });
@@ -174,6 +177,7 @@ export default function CustomerHome() {
     // Link só abre tela: nunca executa ação (SEC-126). Cupom abre a sacola com o código para o cliente aplicar.
     if (type === 'store' && id) router.push(`/store/${id}`);
     else if (type === 'product' && id) router.push(`/product/${id}`);
+    else if (type === 'promo' && id) router.push(`/promo/${id}` as never);
     else if (type === 'category' && id) router.push({ pathname: '/results', params: { categoryId: id, title: names.get(id) ?? banner.title } });
     else if (type === 'coupon') router.push({ pathname: '/cart', params: code ? { coupon: code } : {} });
   };
@@ -412,7 +416,9 @@ export default function CustomerHome() {
         getItemType={(row) => row.type}
         keyExtractor={rowKey}
         onRefresh={() => void refresh()}
-        onScroll={(e) => setCollapsed(e.nativeEvent.contentOffset.y > COLLAPSE_AT)}
+        onMomentumScrollEnd={syncCollapsed}
+        onScroll={syncCollapsed}
+        onScrollEndDrag={syncCollapsed}
         ref={list}
         refreshing={refreshing}
         renderItem={renderRow}
