@@ -93,7 +93,7 @@ export default function AddressesScreen() {
   return (
     <Screen
       footer={items.length > 0 ? <Button label={t('address.add')} onPress={add} size="lg" testID="addresses.add" /> : undefined}
-      header={<Header title={needsChoice ? t('address.chooseTitle') : t('address.pickTitle')} />}
+      header={<Header title={needsChoice ? t('address.chooseTitle') : mode === 'pickup' ? t('home.pickupAt') : t('address.pickTitle')} />}
     >
       {/* Entrega ou Retirada (WB-036) mora aqui desde a v1.2: a Início abre espaço para categorias e atalhos */}
       <Segmented

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useOnline } from '../../lib/useOnline';
 
@@ -16,6 +16,8 @@ export const resetBannerPause = (): void => {
 function useScreenReader(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
+    // o react-native-web não sabe detectar leitor de tela e responde sempre "ligado": lá vale a pausa e o "reduzir movimento"
+    if (Platform.OS === 'web') return;
     let alive = true;
     void AccessibilityInfo.isScreenReaderEnabled?.()
       ?.then((v) => alive && setOn(Boolean(v)))

@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Button } from '../../src/components/Button';
 import { BottomSheet } from '../../src/components/BottomSheet';
 import { ArrowsDownUp, CaretLeft, Sliders, Storefront, X } from '../../src/components/icons';
@@ -105,7 +105,8 @@ export default function ResultsScreen() {
           value={tab}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.chipRow} horizontal showsHorizontalScrollIndicator={false}>
+      {/* quebra em linhas: filtros ativos e a ordenação ficam sempre visíveis (WB-408 C4) */}
+      <View style={styles.chipRow}>
         <ChipButton
           accessibilityLabel={t('results.filtersA11y', { n: filterCount })}
           icon={Sliders}
@@ -127,7 +128,7 @@ export default function ResultsScreen() {
             trailing
           />
         ))}
-      </ScrollView>
+      </View>
     </View>
   );
 
@@ -320,7 +321,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: theme.space[1], paddingRight: theme.layout.screenPaddingX, paddingLeft: theme.space[1], minHeight: theme.size.headerHeight },
   padX: { paddingHorizontal: theme.layout.screenPaddingX },
   controls: { gap: theme.space[2], paddingBottom: theme.space[2] },
-  chipRow: { gap: theme.space[2], paddingHorizontal: theme.layout.screenPaddingX, alignItems: 'center' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[2], paddingHorizontal: theme.layout.screenPaddingX, alignItems: 'center' },
   chip: { minHeight: theme.size.controlSm, flexDirection: 'row', alignItems: 'center', gap: theme.space[1], paddingHorizontal: theme.space[4], borderRadius: theme.radius.full, backgroundColor: theme.color.surface.sunken, borderWidth: theme.borderWidth.strong, borderColor: 'transparent' },
   chipSelected: { backgroundColor: theme.color.surface.brandSubtle, borderColor: theme.color.border.focus },
   chipTrailing: { paddingRight: theme.space[3] },
