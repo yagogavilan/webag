@@ -384,6 +384,57 @@ html.static *,html.static *::before,html.static *::after{animation:none!importan
 html.static .bnav{position:absolute}
 @media print{body>*{display:none!important}#print{display:block!important}}
 #print{display:none}
+/* ---------- v1.2: banners, páginas de promoção e novidades (v1-2-admin-banners-promocoes.md) ---------- */
+.dlg.wide.xl{width:min(940px,calc(100vw - 32px))}
+.edg{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start;margin-top:12px}
+.edg>.prv{position:sticky;top:0}
+@media (max-width:860px){.edg{grid-template-columns:minmax(0,1fr)}.edg>.prv{position:static}}
+.crop{position:relative;aspect-ratio:2/1;border-radius:16px;overflow:hidden;background:var(--n1)}
+.crop img{display:block;width:100%;height:100%;object-fit:cover}
+.crop .art{position:absolute;right:4%;top:2%;width:46%;height:96%}
+.crop .safe{position:absolute;inset:8%;border:2px dashed #fff;border-radius:8px;box-shadow:0 0 0 1px rgba(28,23,33,.5);pointer-events:none}
+.upz{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;aspect-ratio:2/1;padding:16px;text-align:center;border-radius:16px;box-shadow:inset 0 0 0 2px var(--n3);background:var(--papel)}
+.upz.over{box-shadow:inset 0 0 0 3px var(--acao)}
+.fbtn{position:relative;cursor:pointer}
+.fbtn input{position:absolute;width:1px;height:1px;opacity:0}
+.fbtn:focus-within{outline:3px solid var(--acao);outline-offset:2px}
+.rng{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px;min-height:44px;font:700 14px/20px var(--fu)}
+.rng input{width:100%;accent-color:var(--noite);min-height:32px}
+.phone{width:100%;max-width:280px;margin:0 auto;border-radius:30px;border:8px solid var(--noite);overflow:hidden;background:#fff}
+.phone .top{background:var(--roxo);padding:14px 12px 30px}
+.phone .top i{display:block;height:28px;border-radius:9px;background:var(--noite);margin-top:6px}
+.phone .car{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 16px;margin-top:-20px;scrollbar-width:none}
+.phone .car>div{position:relative;flex:none;width:calc(100% - 4px);aspect-ratio:2/1;border-radius:12px;overflow:hidden;scroll-snap-align:center;background:var(--noite);color:#fff}
+.phone .car img{width:100%;height:100%;object-fit:cover;display:block}
+.phone .car b{position:absolute;left:10px;top:10px;max-width:62%;font:800 17px/1 var(--fd);letter-spacing:-.03em}
+.phone .car .art{position:absolute;right:0;top:4%;width:46%;height:92%}
+.phone .dots{display:flex;justify-content:center;gap:5px;padding:8px}
+.phone .dots i{width:6px;height:6px;border-radius:3px;background:var(--n4)}
+.phone .dots i:first-child{width:16px;background:var(--acao)}
+.phone .blk{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:4px 14px 18px}
+.phone .blk i{display:block;aspect-ratio:1/1;border-radius:10px;background:var(--n1)}
+.phone .pt{padding:10px 14px 2px;font:800 18px/1.1 var(--fd);letter-spacing:-.03em}
+.phone .px{padding:0 14px 6px;font:13px/18px var(--fu);color:var(--n6)}
+.phone .pr{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid var(--n2);font:600 13px/18px var(--fu)}
+.blist{display:flex;flex-direction:column;gap:10px}
+.bitem{display:grid;grid-template-columns:auto 128px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px;border-radius:20px;box-shadow:inset 0 0 0 1px var(--n2);background:#fff}
+.bitem.over{box-shadow:inset 0 0 0 3px var(--acao)}
+.bitem .ord-b{display:flex;flex-direction:column;align-items:center;gap:2px}
+.bitem .ord-b button{width:44px;height:36px;border-radius:10px;background:var(--n1);display:grid;place-items:center}
+.bitem .ord-b button[disabled]{opacity:.35}
+.bitem .ord-b button .i{transform:rotate(90deg)}
+.bitem .ord-b b{font:800 18px/22px var(--fd);cursor:grab}
+.bitem .crop{border-radius:12px}
+.bitem .crop b{position:absolute;left:8px;top:6px;max-width:60%;font:800 11px/1.05 var(--fd);color:#fff}
+.bitem .acts{display:flex;align-items:center;gap:8px}
+@media (max-width:760px){.bitem{grid-template-columns:auto minmax(0,1fr)}.bitem>.crop{grid-column:2}.bitem>.inf{grid-column:1/-1}.bitem>.acts{grid-column:1/-1;justify-content:flex-end}}
+.pick{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--n2);font:600 14px/19px var(--fu)}
+.pick .bx{flex:none;width:24px;height:24px;border-radius:7px;box-shadow:inset 0 0 0 2px var(--noite);display:grid;place-items:center}
+.pick[aria-checked=true] .bx{background:var(--noite);color:var(--acento)}
+.pick span span{display:block;font-weight:400;color:var(--n6)}
+.plist{max-height:260px;overflow:auto}
+.push{display:flex;gap:10px;padding:12px;border-radius:18px;background:var(--n1);font:14px/19px var(--fu)}
+.push b{display:block}
 </style>
 </head>
 <body>
@@ -519,10 +570,10 @@ const PERF_A={S:'Super admin',O:'Operação',F:'Financeiro',U:'Suporte'};
 /* Navegação: espelha apps/web/src/lib/lojista-access.ts e admin-access.ts (onda-7-navegacao-paineis.md) */
 const NAV={
  lojista:[{g:'Dia a dia',i:[['painel','Início','home'],['pedidos','Pedidos','orders','nPed'],['catalogo','Produtos','box'],['trocas','Trocas','refresh','nTr'],['avaliacoes','Avaliações','star','nAv']]},
-  {g:'Minha loja',i:[['financeiro','Financeiro','wallet'],['loja','Minha loja','shop'],['equipe','Equipe','users']]}],
+  {g:'Minha loja',i:[['novidades','Novidades','bell'],['financeiro','Financeiro','wallet'],['loja','Minha loja','shop'],['equipe','Equipe','users']]}],
  admin:[{g:'Operação',i:[['painel','Início','chart'],['logistica','Logística','delivery','nLog'],['aprovacao','Lojas','shield','nAp'],['disputas','Disputas de troca','refresh','nDisp'],['estornos','Estornos','wallet'],['moderacao','Moderação','eye'],['denuncias','Denúncias','danger'],['ajuda','Ajuda','info']]},
   {g:'Dinheiro e dados',i:[['comissoes','Comissões','sale'],['frete','Frete por região','tag'],['relatorios','Relatórios','chart'],['trocasrel','Relatório de trocas','refresh']]},
-  {g:'Marketing',i:[['banners','Banners e destaques','ticket'],['cupons','Cupons da plataforma','ticket'],['push','Push segmentado','bell']]},
+  {g:'Marketing',i:[['banners','Banners e promoções','ticket'],['cupons','Cupons da plataforma','ticket'],['push','Push segmentado','bell']]},
   {g:'Área e catálogo',i:[['regioes','Regiões','map'],['categorias','Categorias','layers']]},
   {g:'Sistema',i:[['parametros','Parâmetros de entrega','settings'],['flags','Feature flags','flag'],['termos','Termos e privacidade','doc'],['titulares','Pedidos de titulares','user'],['auditoria','Auditoria','doc'],['usuarios','Admins e perfis','users']]}]};
 const SHORT={disputas:'Disputas',aprovacao:'Lojas',painel:'Início'};
@@ -891,7 +942,7 @@ S.ad={
  frete:[{reg:'Francisco Morato',faixa:'Até 2 km da loja',cobra:'6,90',custo:'5,00'},{reg:'Francisco Morato',faixa:'2 a 5 km',cobra:'9,90',custo:'7,50'},{reg:'Franco da Rocha',faixa:'Até 5 km',cobra:'9,90',custo:'8,00'},{reg:'Caieiras',faixa:'Até 5 km',cobra:'11,90',custo:'9,50'},{reg:'Cajamar',faixa:'5 a 10 km',cobra:'14,90',custo:'12,00'}],
  taxa:{on:true,pct:'2,5',teto:'6,00'},minimo:'30,00',gratisAcima:'200,00',
  com:{padrao:'15',cat:[['Moda e calçados','15'],['Casa e utilidades','12'],['Eletrônicos','10'],['Papelaria','15'],['Pet','14']],lojas:[{n:'Casa Bela Utilidades',cat:'Casa e utilidades',v:'',motivo:''},{n:'Moda Morato',cat:'Moda e calçados',v:'',motivo:''},{n:'Tênis & Cia',cat:'Moda e calçados',v:'13',motivo:'Lojista fundador, acordo até 31 jan'},{n:'Pet Cantinho',cat:'Pet',v:'',motivo:''}]},
- ban:[{id:1,t:'Troca fácil na loja',reg:'Todas as regiões',ate:'30 nov',on:true,cl:1240,k:'tee',c:'#F2EFE9'},{id:2,t:'Lojas perto de você',reg:'Francisco Morato',ate:'15 dez',on:true,cl:860,k:'sneaker',c:'#F4F2EE'},{id:3,t:'Novidades da semana',reg:'Todas as regiões',ate:'Sem fim',on:false,cl:310,k:'purse',c:'#A8693A'}],
+ ban:[],pro:[],
  cup:[{c:'BEMVINDO10',tipo:'R$',v:10,min:50,usos:312,max:1000,ate:'31 dez',on:true},{c:'NOVEMBRO15',tipo:'%',v:15,min:80,usos:88,max:300,ate:'30 nov',on:true},{c:'TROCAFACIL',tipo:'R$',v:7,min:0,usos:41,max:500,ate:'20 nov',on:false}],
  usr:[{n:'Operação Webag',e:'operacao@webag.example',p:'Super admin',f:true,u:'agora',on:true},{n:'Marina Costa',e:'marina@webag.example',p:'Operação',f:true,u:'hoje, 08:40',on:true},{n:'Beatriz Nunes',e:'beatriz@webag.example',p:'Financeiro',f:false,u:'ontem, 17:02',on:true},{n:'Gustavo Reis',e:'gustavo@webag.example',p:'Suporte',f:true,u:'há 6 dias',on:false}],
  flags:[{k:'troca_retira_troca',d:'Retira Troca: coleta de trocas pela Webag',on:true,env:'Produção',t:'18 nov'},{k:'cartao_credito',d:'Pagar com cartão (via Mercado Pago)',on:false,env:'Produção',t:'12 nov'},{k:'entrega_lote',d:'Lote de corridas por área',on:true,env:'Produção',t:'19 nov'},{k:'app_entregador',d:'App do motoboy (fase 2)',on:false,env:'Staging',t:'05 nov'}],
@@ -1067,15 +1118,10 @@ V.admin.regioes=function(){const R=S.ad.reg,esp=R.reduce((s,r)=>s+r.espera,0);re
 A.regSw=i=>{const r=S.ad.reg[+i];if(!r.on&&r.lojas===0){modal(`<h2 class="t">Ativar ${r.n}?</h2><p class="mut">Ainda não há loja ativa em ${r.n}. Os clientes veriam uma lista vazia.${r.espera?' As '+r.espera+' pessoas na lista de espera serão avisadas.':''}</p><div class="acts">${btn('Cancelar','closeModal',{k:'ghost'})}${btn('Ativar região','regOk',{d:i})}</div>`,{label:'Ativar região'});return}r.on=!r.on;toast(r.n+(r.on?' ativada.':' desativada. Pedidos novos não são aceitos lá.'));render()};
 A.regOk=i=>{const r=S.ad.reg[+i];r.on=true;closeModal();toast(r.n+' ativada. '+r.espera+' pessoas serão avisadas.',{icon:'bell'});r.espera=0;render()};
 
-/* ===== ADMIN: BANNERS E CUPONS ===== */
-A.bnTab=d=>{S.ad.tabBn=d;render()};
-function bannersView(tab){const t=tab||S.ad.tabBn;let b='';
- if(t==='banners')b=`${lead('Aparecem no topo da Início do app, nesta ordem. Imagem 2:1.',btn('Novo banner','toast1',{d:'Abre: título até 6 palavras, região, validade e imagem.',i:'plus'}))}<div class="g3">${S.ad.ban.map(x=>`<article class="card p0"><div style="position:relative;aspect-ratio:2/1;background:var(--roxo);overflow:hidden;clip-path:polygon(0 0,100% 0,100% 80%,0 100%)"><p style="position:absolute;left:16px;top:14px;max-width:60%;font:800 24px/1 var(--fd);letter-spacing:-.04em;color:#fff">${esc(x.t)}</p><div style="position:absolute;right:-6px;top:10px;width:46%;height:110%;transform:rotate(-8deg)">${art(x.k,x.c)}</div></div><div style="padding:14px 16px" class="row sb nw"><div><p class="b">${esc(x.t)}</p><p class="cap mut">${x.reg} · até ${x.ate} · ${x.cl} toques</p></div>${sw(x.on,'bnSw',x.id,'Banner '+x.t+' no ar')}</div></article>`).join('')}</div>`;
- else b=`${lead('O desconto do cupom da plataforma é pago pela Webag e nunca passa do valor da comissão do pedido.',btn('Novo cupom','toast1',{d:'Abre: código, tipo, valor, mínimo, limite e validade.',i:'plus'}))}<div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Código</th><th>Desconto</th><th class="r">Pedido mínimo</th><th class="r">Usos</th><th>Validade</th><th class="r">Ativo</th></tr></thead><tbody>${S.ad.cup.map((c,i)=>`<tr><td class="first b" style="font:800 18px/1 var(--fd);letter-spacing:.02em">${c.c}</td><td data-l="Desconto">${c.tipo==='R$'?brl(c.v):c.v+'%'}</td><td data-l="Pedido mínimo" class="r">${c.min?brl(c.min):'Sem mínimo'}</td><td data-l="Usos" class="r">${c.usos} de ${c.max}</td><td data-l="Validade">até ${c.ate}</td><td data-l="Ativo" class="r">${sw(c.on,'cpSw',i,'Cupom '+c.c+' ativo')}</td></tr>`).join('')}</tbody></table></div>`;
+/* ===== ADMIN: CUPONS (banners e promoções ficam no bloco v1.2, abaixo) ===== */
+function cuponsView(){const b=`${lead('O desconto do cupom da plataforma é pago pela Webag e nunca passa do valor da comissão do pedido.',btn('Novo cupom','toast1',{d:'Abre: código, tipo, valor, mínimo, limite e validade.',i:'plus'}))}<div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Código</th><th>Desconto</th><th class="r">Pedido mínimo</th><th class="r">Usos</th><th>Validade</th><th class="r">Ativo</th></tr></thead><tbody>${S.ad.cup.map((c,i)=>`<tr><td class="first b" style="font:800 18px/1 var(--fd);letter-spacing:.02em">${c.c}</td><td data-l="Desconto">${c.tipo==='R$'?brl(c.v):c.v+'%'}</td><td data-l="Pedido mínimo" class="r">${c.min?brl(c.min):'Sem mínimo'}</td><td data-l="Usos" class="r">${c.usos} de ${c.max}</td><td data-l="Validade">até ${c.ate}</td><td data-l="Ativo" class="r">${sw(c.on,'cpSw',i,'Cupom '+c.c+' ativo')}</td></tr>`).join('')}</tbody></table></div>`;
  return b}
-V.admin.banners=function(){return {k:'Marketing',t:'Banners e destaques',h:bannersView('banners')}};
-V.admin.cupons=function(){return {k:'Marketing',t:'Cupons da plataforma',h:bannersView('cupons')}};
-A.bnSw=id=>{const x=S.ad.ban.find(b=>b.id==id);x.on=!x.on;toast('Banner "'+esc(x.t)+'"'+(x.on?' no ar.':' pausado.'));render()};
+V.admin.cupons=function(){return {k:'Marketing',t:'Cupons da plataforma',h:cuponsView()}};
 A.cpSw=i=>{const c=S.ad.cup[+i];c.on=!c.on;toast('Cupom '+c.c+(c.on?' ativo.':' desligado.'));render()};
 
 /* ===== ADMIN: ADMINS E PERFIS, FLAGS, AUDITORIA ===== */
@@ -1090,6 +1136,156 @@ A.usSw=i=>{const u=S.ad.usr[+i];u.on=!u.on;audit('Operação Webag',u.on?'Desblo
 A.flagSw=i=>{const f=S.ad.flags[+i];if(f.env==='Produção'){modal(`<h2 class="t">${f.on?'Desligar':'Ligar'} "${f.k}" em Produção?</h2><p class="mut">${f.d}. A mudança vale na hora para todos os clientes.</p><div class="acts">${btn('Cancelar','closeModal',{k:'ghost'})}${btn(f.on?'Desligar flag':'Ligar flag','flagOk',{d:i,k:f.on?'badf':''})}</div>`,{label:'Confirmar flag'});return}A.flagOk(i)};
 A.flagOk=i=>{const f=S.ad.flags[+i];f.on=!f.on;f.t='hoje';audit('Operação Webag',f.on?'Ligou feature flag':'Desligou feature flag',f.k);closeModal();toast(f.k+(f.on?' ligada.':' desligada.'));render()};
 V.admin.auditoria=function(){return {k:'Sistema',t:'Auditoria',h:lead('Tudo o que muda dinheiro, acesso ou dado de loja fica registrado. Ninguém edita este registro.',btn('Exportar CSV','toast1',{d:'auditoria.csv exportado e registrado.',k:'ghost',i:'download'}))+`<div class="card p0 tscroll"><table class="tbl rt"><thead><tr><th>Quando</th><th>Quem</th><th>O que fez</th><th>Alvo</th></tr></thead><tbody>${S.audit.map(x=>`<tr><td class="first nowrap">${fdt(x.t)}</td><td data-l="Quem">${esc(x.a)}</td><td data-l="O que fez" class="b">${esc(x.ac)}</td><td data-l="Alvo">${esc(x.al)}</td></tr>`).join('')}</tbody></table></div>`}};
+</script>
+
+<script>
+/* ===== v1.2: BANNERS, PÁGINAS DE PROMOÇÃO E NOVIDADES (docs/design/telas/v1-2-admin-banners-promocoes.md) ===== */
+const DAY=n=>{const d=new Date(Date.now()+n*24*HOUR);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+const dBR=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'';
+const periodo=x=>(x.ini&&x.ini>DAY(0)?'Começa em '+dBR(x.ini)+', ':'')+(x.fim?'até '+dBR(x.fim):'sem fim');
+const stOf=x=>!x.on?['Pausado','','']:x.fim&&x.fim<DAY(0)?['Encerrado','','close']:x.ini&&x.ini>DAY(0)?['Agendado','info','calendar']:['No ar','ok','check'];
+const noAr=()=>S.ad.ban.filter(x=>stOf(x)[0]==='No ar').length;
+S.ad.ban=[
+ {id:1,t:'Semana de ofertas',dt:'promo',dv:'1',ini:DAY(-2),fim:DAY(6),on:true,cl:214,k:'sneaker',c:'#F4F2EE',bg:'#1C1721'},
+ {id:2,t:'Novidades na Moda Morato',dt:'loja',dv:'Moda Morato',ini:DAY(-5),fim:'',on:true,cl:96,k:'dress',c:'#C9B79B',bg:'#2F4A6B'},
+ {id:3,t:'Maiores descontos',dt:'camp',dv:'Maiores descontos',ini:DAY(3),fim:DAY(20),on:true,cl:0,k:'jeans',c:'#4E6E91',bg:'#8618A3'},
+ {id:4,t:'Para a casa',dt:'cat',dv:'Casa e utilidades',ini:DAY(-9),fim:'',on:false,cl:41,k:'purse',c:'#A8693A',bg:'#9A4B2E'}];
+S.ad.pro=[{id:1,t:'Semana de ofertas',txt:'Descontos que as próprias lojas colocaram.',itens:['L:Moda Morato','p2','p4','c1'],ini:DAY(-2),fim:DAY(6),on:true,k:'sneaker',c:'#F4F2EE',bg:'#1C1721'}];
+const PI=[['p1','Camiseta básica algodão','Moda Morato'],['p2','Vestido midi floral','Moda Morato'],['p3','Calça jeans slim','Moda Morato'],['p4','Tênis casual branco','Moda Morato'],['p8','Cinto de couro','Moda Morato',1],['c1','Vaso de cerâmica fosco','Casa Bela Utilidades'],['c2','Cesta de palha com alça','Casa Bela Utilidades'],['t1','Fone sem fio','Eletro Polvilho'],['e1','Caderno espiral 96 folhas','Papelaria Estrela'],['t2','Coleira ajustável','Pet Cantinho']];
+const LOJAS=['Moda Morato','Casa Bela Utilidades','Eletro Polvilho','Papelaria Estrela','Pet Cantinho'];
+const DT={promo:'Página de promoção',loja:'Loja',cat:'Categoria',camp:'Campanha (lista automática)',prod:'Produto'};
+const destOpts=t=>t==='promo'?S.ad.pro.map(p=>[String(p.id),p.t]):t==='loja'?LOJAS:t==='cat'?['Moda e calçados','Casa e utilidades','Eletrônicos','Papelaria','Pet']:t==='camp'?['Maiores descontos','Entrega grátis','Melhor avaliadas']:PI.map(p=>p[1]);
+const destLbl=x=>x.dt==='promo'?'Página: '+((S.ad.pro.find(p=>String(p.id)===String(x.dv))||{}).t||'removida'):DT[x.dt].replace(' (lista automática)','')+': '+x.dv;
+
+/* Imagem 2:1 com recorte (zoom e posição por controle deslizante, que funciona no teclado) */
+const cropImg=o=>`<img src="${o.img}" alt="" style="object-position:${o.x}% ${o.y}%;transform:scale(${o.zoom/100});transform-origin:${o.x}% ${o.y}%">`;
+const bArt=(o,label)=>o.img?cropImg(o):o.k?`${art(o.k,o.c)}${label?`<b>${esc(o.t)}</b>`:''}`:'';
+function imgField(pre){const o=S[pre];const has=o.img||o.k;
+ return `<p class="lbl">Imagem</p>${has?`<div class="crop" id="${pre}_crop" style="background:${o.bg||'var(--n1)'}">${bArt(o)}<i class="safe" aria-hidden="true"></i></div>
+ ${o.img?[['zoom','Zoom',100,250],['x','Horizontal',0,100],['y','Vertical',0,100]].map(r=>`<label class="rng">${r[1]}<input type="range" min="${r[2]}" max="${r[3]}" value="${o[r[0]]}" data-bind="${pre}.${r[0]}"></label>`).join(''):''}
+ <label class="btn ghost sm fbtn" style="margin-top:6px">${ic('upload',18)}Trocar imagem<input type="file" accept="image/jpeg,image/png,image/webp" onchange="pickImg(this,'${pre}')"></label>`
+ :`<div class="upz" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="event.preventDefault();this.classList.remove('over');loadImg(event.dataTransfer.files[0],'${pre}')"><p class="b">Arraste a imagem aqui</p><label class="btn ink fbtn">${ic('upload',20)}Escolher imagem<input type="file" accept="image/jpeg,image/png,image/webp" onchange="pickImg(this,'${pre}')" data-testid="${pre}.image-input"></label><button type="button" class="lnk" data-a="imgDemo" data-d="${pre}">Usar exemplo (só no protótipo)</button></div>`}
+ <p class="help">1200 x 600 px (2:1). JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas (dentro da linha tracejada).</p><p class="err" id="${pre}_imgerr" role="alert" hidden></p>`}
+function imgErr(pre,m){const e=$('#'+pre+'_imgerr');if(e){e.innerHTML=ic('danger',16)+'<span>'+m+'</span>';e.hidden=false}}
+function loadImg(f,pre){if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type))return imgErr(pre,'Use JPG, PNG ou WebP.');
+ if(f.size>5*1048576)return imgErr(pre,'A imagem tem '+(f.size/1048576).toFixed(1).replace('.',',')+' MB. O máximo é 5 MB.');
+ const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{if(i.width<800||i.height<400)return imgErr(pre,'A imagem tem '+i.width+' x '+i.height+'. Use pelo menos 800 x 400 para não ficar borrada.');Object.assign(S[pre],{img:r.result,zoom:100,x:50,y:50,k:null});edPaint(pre)};i.onerror=()=>imgErr(pre,'Não conseguimos abrir essa imagem. Escolha outra.');i.src=r.result};r.readAsDataURL(f)}
+function pickImg(el,pre){loadImg(el.files[0],pre)}
+A.imgDemo=pre=>{Object.assign(S[pre],{k:'sneaker',c:'#F4F2EE',bg:'#1C1721',img:null});edPaint(pre)};
+/* a tela de novidades repinta inteira (o botão "Tirar imagem" depende da imagem); os editores repintam só o campo */
+function edPaint(pre){if(pre==='nov'){render();return}const b=$('#'+pre+'_img');if(b)b.innerHTML=imgField(pre);S[pre].dirty=true;prvPaint(pre)}
+
+/* Prévia no celular */
+const phoneHome=list=>`<div class="phone"><div class="top"><i></i><i></i></div><div class="car">${list.length?list.map(x=>`<div style="background:${x.bg||'var(--noite)'}">${bArt(x,true)}</div>`).join(''):'<div style="display:grid;place-items:center;font:700 13px var(--fu)">A imagem aparece aqui</div>'}</div><div class="dots">${list.map(()=>'<i></i>').join('')}</div><div class="blk">${'<i></i>'.repeat(10)}</div></div>`;
+const phonePage=o=>`<div class="phone"><div class="crop" style="border-radius:0;background:${o.bg||'var(--n1)'}">${bArt(o)}</div><p class="pt">${esc(o.t||'Título da página')}</p><p class="px">${esc(o.txt||'Texto da página')}</p>${o.itens.length?o.itens.map(i=>{const p=PI.find(x=>x[0]===i);return `<div class="pr"><span>${p?p[1]:'Loja: '+i.slice(2)}</span></div>`}).join(''):'<p class="px">Os produtos ou lojas escolhidos aparecem aqui.</p>'}<div style="height:14px"></div></div>`;
+function prvPaint(pre){const p=$('#prv');if(p)p.innerHTML=pre==='bn'?phoneHome([S.bn]):pre==='pg'?phonePage(S.pg):novPrev();const c=$('#'+pre+'_crop img');if(c){const o=S[pre];c.style.objectPosition=o.x+'% '+o.y+'%';c.style.transformOrigin=o.x+'% '+o.y+'%';c.style.transform='scale('+o.zoom/100+')'}}
+
+/* Lista */
+A.bnTab=d=>{S.ad.tabBn=d;render()};
+function bnItem(x,i){const s=stOf(x);return `<li class="bitem" draggable="true" data-drag="${i}" data-testid="banner-${x.id}"><div class="ord-b"><button type="button" data-a="bnMove" data-d="${i},-1" aria-label="Subir ${esc(x.t)}"${i?'':' disabled'}>${ic('left',18)}</button><b title="Arraste para ordenar">${i+1}</b><button type="button" data-a="bnMove" data-d="${i},1" aria-label="Descer ${esc(x.t)}"${i<S.ad.ban.length-1?'':' disabled'}>${ic('right',18)}</button></div>
+ <div class="crop" style="background:${x.bg||'var(--n1)'}">${bArt(x,true)}</div>
+ <div class="inf"><p class="b">${esc(x.t)}</p><p class="cap mut">${esc(destLbl(x))}</p><p class="cap mut">${periodo(x)} · ${x.cl} toques</p><div style="margin-top:6px">${tag(s[1],s[2],s[0])}</div></div>
+ <div class="acts">${sw(x.on,'bnSw',x.id,'Banner '+x.t+' ativo')}${btn('Editar','bnEdit',{d:x.id,k:'ghost',sz:'sm',label:'Editar '+x.t})}${btn('Duplicar','bnDup',{d:x.id,k:'ghost',sz:'sm',label:'Duplicar '+x.t})}<button type="button" class="btn ghost sm" data-a="bnDel" data-d="${x.id}" aria-label="Excluir ${esc(x.t)}">${ic('trash',18)}</button></div></li>`}
+V.admin.banners=function(){const t=S.ad.tabBn==='promos'?'promos':'banners';let b;
+ if(t==='banners')b=lead('O app mostra os banners nesta ordem. Arraste ou use as setas. '+noAr()+' de 8 no ar.',btn('Ver no celular','bnPrev',{k:'ghost',i:'eye'})+btn('Novo banner','bnEdit',{d:'novo',i:'plus',t:'banner-new'}))+
+  (S.ad.ban.length?`<ol class="blist">${S.ad.ban.map(bnItem).join('')}</ol>`:empty('Nenhum banner','O app não mostra o espaço: a Início começa nas categorias.',btn('Novo banner','bnEdit',{d:'novo'})));
+ else b=lead('Uma página com os produtos ou lojas que você escolher. Ligue um banner a ela.',btn('Nova página','pgEdit',{d:'novo',i:'plus',t:'promo-new'}))+
+  (S.ad.pro.length?`<div class="g3">${S.ad.pro.map(x=>{const s=stOf(x);return `<article class="card p0"><div class="crop" style="border-radius:0;background:${x.bg||'var(--n1)'}">${bArt(x)}</div><div style="padding:14px 16px"><div class="row sb nw"><p class="b">${esc(x.t)}</p>${sw(x.on,'pgSw',x.id,'Página '+x.t+' ativa')}</div><p class="cap mut">${x.itens.filter(i=>i.startsWith('L:')).length} lojas, ${x.itens.filter(i=>!i.startsWith('L:')).length} produtos · ${periodo(x)}</p><div style="margin:6px 0 10px">${tag(s[1],s[2],s[0])}</div><div class="row">${btn('Editar','pgEdit',{d:x.id,k:'ghost',sz:'sm'})}${btn('Criar banner','bnFor',{d:x.id,k:'sec',sz:'sm'})}</div></div></article>`}).join('')}</div>`:empty('Nenhuma página ainda','Monte uma página com produtos ou lojas e ligue um banner a ela.',btn('Nova página','pgEdit',{d:'novo'})));
+ return {k:'Marketing',t:'Banners e promoções',h:tabs([['banners','Banners',S.ad.ban.length],['promos','Páginas de promoção',S.ad.pro.length]],t,'bnTab')+b}};
+function bnSwap(i,j){if(j<0||j>=S.ad.ban.length||i===j)return;const x=S.ad.ban.splice(i,1)[0];S.ad.ban.splice(j,0,x);render();toast('Ordem salva. "'+esc(x.t)+'" na posição '+(j+1)+'.')}
+A.bnMove=d=>{const a=d.split(',').map(Number);bnSwap(a[0],a[0]+a[1])};
+let DRAG=null;
+document.addEventListener('dragstart',e=>{const el=e.target.closest&&e.target.closest('[data-drag]');if(!el)return;DRAG=+el.dataset.drag;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',DRAG)});
+document.addEventListener('dragover',e=>{const el=e.target.closest&&e.target.closest('[data-drag]');if(!el||DRAG==null)return;e.preventDefault();$$('.bitem').forEach(b=>b.classList.toggle('over',b===el))});
+document.addEventListener('drop',e=>{const el=e.target.closest&&e.target.closest('[data-drag]');if(!el||DRAG==null)return;e.preventDefault();const from=DRAG;DRAG=null;bnSwap(from,+el.dataset.drag)});
+document.addEventListener('dragend',()=>{DRAG=null;$$('.bitem').forEach(b=>b.classList.remove('over'))});
+A.bnDup=id=>{const i=S.ad.ban.findIndex(b=>b.id==id);S.ad.ban.splice(i+1,0,Object.assign({},S.ad.ban[i],{id:Date.now(),t:(S.ad.ban[i].t+' (cópia)').slice(0,40),on:false,cl:0}));render();toast('Cópia criada, pausada.')};
+A.bnSw=id=>{const x=S.ad.ban.find(b=>b.id==id);if(!x.on&&noAr()>=8&&(!x.ini||x.ini<=DAY(0))){toast('Já há 8 banners no ar. Pause um para publicar outro.',{icon:'danger'});return}x.on=!x.on;toast(x.on?'Banner ativado.':'Banner pausado.');render()};
+A.bnDel=id=>{const x=S.ad.ban.find(b=>b.id==id);modal(`<h2 class="t">Excluir este banner?</h2><p class="mut">"${esc(x.t)}" sai do app agora.</p><div class="acts">${btn('Manter','closeModal',{k:'ghost'})}${btn('Excluir banner','bnDelOk',{d:id,k:'badf'})}</div>`,{label:'Excluir banner'})};
+A.bnDelOk=id=>{S.ad.ban=S.ad.ban.filter(b=>b.id!=id);closeModal();render();toast('Banner excluído.')};
+A.bnPrev=()=>{const l=S.ad.ban.filter(x=>stOf(x)[0]==='No ar');modal(`<h2 class="t">Como está no app</h2><p class="mut" style="margin-bottom:12px">${l.length?'Arraste a imagem para o lado para ver os '+l.length+' banners no ar.':'Nenhum banner no ar: a Início começa nas categorias.'}</p>${phoneHome(l)}<div class="acts">${btn('Fechar','closeModal',{k:'ghost'})}</div>`,{label:'Prévia no celular'})};
+
+/* Editor de banner */
+function destFields(){const o=S.bn;const opts=destOpts(o.dt);return `${field('bn.dt','Ao tocar, abrir',{sel:Object.entries(DT)})}<div style="height:12px"></div>${field('bn.dv',DT[o.dt].replace(' (lista automática)',''),{sel:[['','Escolha']].concat(opts)})}`}
+function bnOpen(o){S.bn=Object.assign({id:null,t:'',dt:'promo',dv:'',ini:'',fim:'',on:true,cl:0,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50,reg:'Todas as regiões',dirty:false},o);S.err={};
+ modal(`<h2 class="t">${S.bn.id?'Editar banner':'Novo banner'}</h2><div class="edg"><div class="stack"><div id="bn_img">${imgField('bn')}</div>
+ ${field('bn.t','Título do banner',{ph:'Ex.: Semana de ofertas',help:'Até 40 letras. É o que o leitor de tela fala e o que aparece se a imagem falhar.',t:'banner-title'})}
+ <div id="bnDest">${destFields()}</div>
+ <div class="g2">${field('bn.ini','Começa em',{type:'date',help:'Vazio: agora'})}${field('bn.fim','Termina em',{type:'date',help:'Vazio: sem fim'})}</div>
+ ${field('bn.reg','Cidades',{sel:['Todas as regiões','Francisco Morato','Franco da Rocha','Caieiras','Cajamar']})}
+ <p class="help">Só anuncie desconto, prazo ou frete que o app cumpre.</p>
+ <p class="err" id="bnErr" role="alert" hidden></p></div><div class="prv"><p class="kick" style="margin-bottom:8px">No celular</p><div id="prv" aria-hidden="true">${phoneHome([S.bn])}</div></div></div>
+ <div class="acts">${btn('Cancelar','edClose',{k:'ghost'})}${btn('Salvar pausado','bnSave',{d:'0',k:'sec'})}${btn(S.bn.ini>DAY(0)?'Agendar banner':'Publicar banner','bnSave',{d:'1',id:'bnPub',t:'banner-publish'})}</div>`,{label:'Banner',wide:true});
+ $('#modal .dlg').classList.add('xl');$('#modal .scrim').dataset.a='edClose';S.ed='bn'}
+A.bnEdit=id=>bnOpen(id==='novo'?{}:Object.assign({},S.ad.ban.find(b=>b.id==id)));
+A.bnFor=id=>{const p=S.ad.pro.find(x=>x.id==id);if(!$('#modal').hidden)closeModal();bnOpen({t:p.t,dt:'promo',dv:String(p.id),img:p.img,k:p.k,c:p.c,bg:p.bg,zoom:p.zoom||100,x:p.x==null?50:p.x,y:p.y==null?50:p.y,ini:p.ini,fim:p.fim})};
+A.edClose=()=>{const o=S[S.ed];if(!o||!o.dirty){closeModal();return}if(!$('#discard'))$('#modal .dlg .acts').insertAdjacentHTML('beforebegin',`<div class="note al" id="discard" role="alert" style="margin-top:16px">${ic('danger',22)}<div class="grow"><p class="b">Descartar o que você preencheu?</p><div class="row" style="margin-top:8px">${btn('Descartar','edDrop',{k:'bad',sz:'sm'})}${btn('Continuar editando','edKeep',{k:'ghost',sz:'sm'})}</div></div></div>`);$('#discard').scrollIntoView({block:'nearest'})};
+A.edDrop=()=>closeModal();
+A.edKeep=()=>{const d=$('#discard');if(d)d.remove()};
+function edError(id,m){const e=$('#'+id);if(e){e.innerHTML=ic('danger',16)+'<span>'+m+'</span>';e.hidden=false;e.scrollIntoView({block:'nearest'})}}
+A.bnSave=on=>{const o=S.bn;const m=!o.img&&!o.k?'Escolha a imagem do banner.':!o.t.trim()?'Escreva o título do banner.':!o.dv?'Escolha para onde o banner leva.':o.fim&&o.fim<(o.ini||DAY(0))?'O fim precisa ser depois do começo.':on==='1'&&noAr()>=8&&!S.ad.ban.some(b=>b.id===o.id&&stOf(b)[0]==='No ar')?'Já há 8 banners no ar. Pause um ou salve pausado.':'';
+ if(m)return edError('bnErr',m);
+ const x=Object.assign({},o,{t:o.t.trim().slice(0,40),on:on==='1'});delete x.dirty;delete x.reg;
+ if(x.id){S.ad.ban[S.ad.ban.findIndex(b=>b.id===x.id)]=x}else{x.id=Date.now();S.ad.ban.unshift(x)}
+ S.ad.tabBn='banners';closeModal();render();toast(on!=='1'?'Banner salvo, pausado.':x.ini>DAY(0)?'Banner agendado para '+dBR(x.ini)+'.':'Banner publicado. Aparece no app em até 5 minutos.')};
+
+/* Editor de página de promoção */
+const pgOpts=()=>LOJAS.map(l=>['L:'+l,l,'Loja']).concat(PI.map(p=>[p[0],p[1],'Produto · '+p[2]+(p[3]?' · Sem estoque: não aparece no app':'')]));
+function pgList(){const o=S.pg,q=(o.q||'').toLowerCase(),all=pgOpts();
+ const sel=o.itens.map((id,i)=>{const p=all.find(x=>x[0]===id);return p?`<li class="row nw sb" style="min-height:48px;border-bottom:1px solid var(--n2)"><span class="grow b">${i+1}. ${p[1]}</span>${btn('Subir','pgUp',{d:i,k:'ghost',sz:'sm',dis:!i,label:'Subir '+p[1]})}${btn('Tirar','pgItem',{d:id,k:'ghost',sz:'sm',label:'Tirar '+p[1]})}</li>`:''}).join('');
+ return `${sel?`<p class="lbl">Escolhidos, na ordem da página</p><ol>${sel}</ol>`:''}<div class="plist" role="group" aria-label="Opções" style="margin-top:8px">${all.filter(p=>!q||(p[1]+p[2]).toLowerCase().includes(q)).map(p=>`<button type="button" class="pick" role="checkbox" aria-checked="${o.itens.includes(p[0])}" data-a="pgItem" data-d="${p[0]}"><span class="bx">${o.itens.includes(p[0])?ic('check',16):''}</span><span>${p[1]}<span>${p[2]}</span></span></button>`).join('')||'<p class="cap mut">Nada com esse nome.</p>'}</div>`}
+function pgPaint(){const l=$('#pgList');if(l)l.innerHTML=pgList();S.pg.dirty=true;prvPaint('pg')}
+A.pgItem=id=>{const i=S.pg.itens.indexOf(id),loja=id.startsWith('L:');if(i<0&&S.pg.itens.filter(x=>x.startsWith('L:')===loja).length>=(loja?20:50)){edError('pgErr','Cabem até 50 produtos e 20 lojas.');return}i<0?S.pg.itens.push(id):S.pg.itens.splice(i,1);pgPaint()};
+A.pgUp=i=>{i=+i;const a=S.pg.itens;a.splice(i-1,0,a.splice(i,1)[0]);pgPaint()};
+function pgOpen(o){S.pg=Object.assign({id:null,t:'',txt:'',itens:[],ini:'',fim:'',on:true,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50,q:'',dirty:false},o,{itens:(o.itens||[]).slice()});S.err={};
+ modal(`<h2 class="t">${S.pg.id?'Editar página':'Nova página de promoção'}</h2><div class="edg"><div class="stack"><div id="pg_img">${imgField('pg')}</div>
+ ${field('pg.t','Título',{ph:'Ex.: Semana de ofertas',help:'Até 60 letras.',t:'promo-title'})}
+ ${field('pg.txt','Texto',{ta:true,ph:'Diga o que a pessoa vai encontrar. Até 500 letras. Só anuncie o que o app cumpre.'})}
+ ${field('pg.q','Buscar lojas e produtos para escolher',{ph:'Nome do produto ou da loja'})}
+ <div id="pgList">${pgList()}</div>
+ <div class="g2">${field('pg.ini','Começa em',{type:'date',help:'Vazio: agora'})}${field('pg.fim','Termina em',{type:'date',help:'Vazio: sem fim'})}</div>
+ <p class="err" id="pgErr" role="alert" hidden></p></div><div class="prv"><p class="kick" style="margin-bottom:8px">No celular</p><div id="prv" aria-hidden="true">${phonePage(S.pg)}</div></div></div>
+ <div class="acts">${btn('Cancelar','edClose',{k:'ghost'})}${btn('Publicar página','pgSave',{t:'promo-publish'})}</div>`,{label:'Página de promoção',wide:true});
+ $('#modal .dlg').classList.add('xl');$('#modal .scrim').dataset.a='edClose';S.ed='pg'}
+A.pgEdit=id=>pgOpen(id==='novo'?{}:S.ad.pro.find(p=>p.id==id));
+A.pgSw=id=>{const x=S.ad.pro.find(p=>p.id==id);x.on=!x.on;toast(x.on?'Página ativada.':'Página pausada. O banner dela sai do app.');render()};
+A.pgSave=()=>{const o=S.pg;const m=!o.img&&!o.k?'Escolha a imagem da página.':!o.t.trim()?'Escreva o título da página.':!o.itens.length?'Escolha pelo menos 1 produto ou loja.':o.fim&&o.fim<(o.ini||DAY(0))?'O fim precisa ser depois do começo.':'';
+ if(m)return edError('pgErr',m);
+ const x=Object.assign({},o,{t:o.t.trim().slice(0,60),txt:o.txt.slice(0,500)});delete x.dirty;delete x.q;
+ if(x.id){S.ad.pro[S.ad.pro.findIndex(p=>p.id===x.id)]=x}else{x.id=Date.now();S.ad.pro.unshift(x)}
+ S.ad.tabBn='promos';closeModal();render();
+ modal(`<h2 class="t">Página publicada</h2><p class="mut">Para as pessoas chegarem até ela, crie um banner na Início.</p><div class="acts">${btn('Agora não','closeModal',{k:'ghost'})}${btn('Criar banner para ela','bnFor',{d:x.id})}</div>`,{label:'Página publicada'})};
+
+CALC.push(p=>{const m=/^(bn|pg)\.(\w+)$/.exec(p);if(!m||!S[m[1]])return;const pre=m[1],k=m[2];
+ if(k==='q'){$('#pgList').innerHTML=pgList();return}
+ S[pre].dirty=true;
+ if(pre==='bn'&&k==='dt'&&S.bn._dt!==S.bn.dt){S.bn._dt=S.bn.dt;S.bn.dv='';$('#bnDest').innerHTML=destFields()}
+ if(pre==='bn'&&k==='ini'){const b=$('#bnPub');if(b)b.textContent=S.bn.ini>DAY(0)?'Agendar banner':'Publicar banner'}
+ prvPaint(pre)});
+
+/* ===== LOJISTA: NOVIDADES ===== */
+S.nov={tit:'',txt:'',ok:false,img:null,k:null,c:null,bg:null,zoom:100,x:50,y:50,subs:38,used:0,hist:[{id:1,t:'Linho na loja',d:dBR(DAY(-6)),env:35,loja:true}]};
+const subsTxt=n=>n===0?'Ninguém ativou ainda':n<5?'Menos de 5 clientes pediram para saber':n+' clientes pediram para saber';
+const whenTxt=()=>{const h=new Date().getHours();return h<9?'Agendar para hoje às 9h':h>=20?'Agendar para amanhã às 9h':'Enviar novidade'};
+const novPrev=()=>{const o=S.nov,t=o.txt.trim()||'Seu texto aparece aqui.';return `<p class="kick" style="margin-bottom:8px">Aviso no celular</p><div class="push"><span class="mono">MM</span><div><b>${esc(S.loja.nome)}</b>${esc(o.tit.trim()?o.tit.trim()+': ':'')}${esc(t.length>90?t.slice(0,89)+'…':t)}</div></div><p class="kick" style="margin:16px 0 8px">Na página da loja, por 30 dias</p><div class="card p0">${o.img||o.k?`<div class="crop" style="border-radius:0;background:${o.bg||'var(--n1)'}">${bArt(o)}</div>`:''}<div style="padding:12px 14px"><p class="b">${esc(o.tit.trim()||'Título da novidade')}</p><p>${esc(t)}</p></div></div>`};
+V.lojista.novidades=function(){const o=S.nov,lim=o.used>=2,zero=o.subs===0;
+ return {k:'Minha loja',t:'Novidades',h:lead('Avise quem pediu para receber novidades da sua loja. Até 2 avisos em 7 dias, entre 9h e 20h.')+
+ `<div style="margin-bottom:16px">${note('ink','bell',`<p><b>${subsTxt(o.subs)}.</b> ${lim?'Você já enviou 2 em 7 dias. O próximo libera em '+dBR(DAY(3))+'.':'Você pode enviar mais '+(2-o.used)+' nos próximos 7 dias.'} Os nomes não aparecem.</p>${zero?'<p>O aviso fica na sua página mesmo assim.</p>':''}`)}</div>
+ <div class="g2"><div class="stack">${field('nov.tit','Título',{ph:'Ex.: Linho na loja',help:'Até 60 letras.',t:'news-title'})}${field('nov.txt','Texto da novidade',{ta:true,ph:'Ex.: Chegaram as peças de linho, do P ao GG.'})}<p class="cap mut" id="novCount" style="margin-top:-10px">${o.txt.length} de 300</p>
+ <p class="cap b">Imagem (opcional)</p><div id="nov_img">${imgField('nov')}</div>${o.img||o.k?btn('Tirar imagem','novNoImg',{k:'ghost',sz:'sm'}):''}
+ <label class="chk"><input type="checkbox" data-bind="nov.ok"${o.ok?' checked':''}><span>O que eu anuncio é oferta e vou cumprir.</span></label>
+ <p class="err" id="novErr" role="alert" hidden></p>${btn(zero?'Publicar na loja':whenTxt(),'novSend',{sz:'lg',block:true,dis:lim,t:'news-send'})}</div><div id="prv">${novPrev()}</div></div>
+ <div class="sect"><h2 class="h3">Enviadas</h2>${o.hist.length?`<ul>${o.hist.map(h=>`<li class="row sb" style="padding:14px 0;border-bottom:1px solid var(--n2)"><div class="grow"><p class="b">${esc(h.t)}</p><p class="cap mut">${h.d} · ${h.env?'enviada a '+h.env:'só na página da loja'}${h.loja?'':' · apagada da loja'}</p></div>${h.loja?btn('Apagar da loja','novDel',{d:h.id,k:'ghost',sz:'sm'}):''}</li>`).join('')}</ul>`:'<p class="cap mut" style="margin-top:8px">Você ainda não enviou novidades.</p>'}</div>
+ <div class="row" style="margin-top:28px;border-top:1px dashed var(--n3);padding-top:12px"><span class="cap mut">Só no protótipo:</span>${btn('38 inscritos','novSim',{d:'n',k:'ghost',sz:'sm'})}${btn('Nenhum inscrito','novSim',{d:'z',k:'ghost',sz:'sm'})}${btn('Limite da semana','novSim',{d:'l',k:'ghost',sz:'sm'})}</div>`}};
+A.novSim=d=>{S.nov.subs=d==='z'?0:38;S.nov.used=d==='l'?2:0;render()};
+A.novNoImg=()=>{Object.assign(S.nov,{img:null,k:null,bg:null});render()};
+A.novSend=()=>{const o=S.nov,t=o.txt.trim(),h=o.tit.trim();const m=!h?'Escreva o título.':h.length>60?'O título passou de 60 letras.':!t?'Escreva a novidade.':t.length>300?'O texto passou de 300 letras.':/https?:|www\.|\.com|\d{4,5}-?\d{4}/i.test(h+' '+t)?'Tire o link ou o telefone do texto.':!o.ok?'Marque que vai cumprir o que anunciar.':'';
+ if(m)return edError('novErr',m);
+ if(o.subs===0){A.novOk();return}
+ modal(`<h2 class="t">Enviar para ${o.subs<5?'quem pediu':o.subs+' clientes'}?</h2><p class="mut">Depois de enviado, o aviso não volta. Ele fica 30 dias na página da loja.</p><div class="acts">${btn('Voltar','closeModal',{k:'ghost'})}${btn('Enviar','novOk',{t:'news-confirm'})}</div>`,{label:'Confirmar envio'})};
+A.novOk=()=>{const o=S.nov;o.hist.unshift({id:Date.now(),t:o.tit.trim(),d:'hoje',env:o.subs,loja:true});o.used++;const z=!o.subs;Object.assign(o,{tit:'',txt:'',img:null,k:null,bg:null});if(!$('#modal').hidden)closeModal();render();toast(z?'Novidade publicada na página da loja.':whenTxt()==='Enviar novidade'?'Novidade enviada.':'Novidade agendada para as 9h.')};
+A.novDel=id=>{const h=S.nov.hist.find(x=>x.id==id);h.loja=false;render();toast('Apagada da página da loja.',{undo:()=>{h.loja=true;render()}})};
+CALC.push(p=>{if(p.indexOf('nov.')!==0)return;const c=$('#novCount');if(c)c.textContent=S.nov.txt.length+' de 300';prvPaint('nov')});
 </script>
 
 <script>

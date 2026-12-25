@@ -6,7 +6,8 @@
 <title>Webag v3: protótipo do app do cliente (6 telas-chave)</title>
 <!--
   Direção v3 (docs/design/direcao-v3.md). Kit de marca: docs/design/kit-marca-v3.md.
-  Navegação por hash: #inicio #loja #produto #sacola #confirmado #acompanha #pedidos #objetos (folha de revisão das ilustrações)
+  Navegação por hash: #inicio #resultados #promocao #loja #favoritas #produto #sacola #pagamento #confirmado #acompanha #pedidos #objetos
+  v1.2 (docs/design/telas/v1-2-app-cliente-teste.md): ?banner=0 | ?falha=offline|erro | ?fav=0 | ?visitante=1 | ?aviso=bloqueado | ?promo=fim
   Parâmetros de revisão: ?estatico=1 (sem animação, para captura), ?longo=1 (tela inteira, sem rolagem interna),
   ?carregando=1 (skeleton de cada tela; em #confirmado é "Confirmando seu pagamento"),
   ?endereco=1 (Início com a folha "Seu endereço está certo?"), ?acento=sol (descartado pelo CEO; mantido só para comparação).
@@ -641,6 +642,128 @@ html.long #dnav-btn{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 html.static *,html.static *::before,html.static *::after{animation:none!important;transition:none!important}
 
+/* ---------- v1.2: teste real (docs/design/telas/v1-2-app-cliente-teste.md) ---------- */
+#dnav{max-height:calc(100vh - 56px);overflow-y:auto}
+#dnav.open{max-height:none}
+/* Cabeçalho compacto: a primeira dobra passa a ser da campanha */
+.hh2{position:relative;flex:none;padding:46px 16px 0;color:#fff;isolation:isolate}
+.hh2::before{content:"";position:absolute;left:0;right:0;top:0;bottom:-34px;background:var(--roxo);clip-path:polygon(0 0,100% 0,100% calc(100% - 34px),0 100%);z-index:-1}
+.hh2-top{display:flex;align-items:center;gap:8px;height:52px}
+.hh2-top .addr{flex:1;min-width:0;margin:0}
+.hh2-top .addr span{flex:1;overflow:hidden;text-overflow:ellipsis}
+.hh2 .search{position:relative;left:auto;right:auto;bottom:auto;width:100%;height:52px;margin-top:6px;border-radius:16px}
+/* Carrossel 2:1 */
+.car{position:relative;margin-top:14px}
+.car-t{position:relative;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 20px;scrollbar-width:none;touch-action:pan-x pan-y;cursor:grab}
+.car-t::-webkit-scrollbar{display:none}
+.bn{position:relative;flex:none;width:calc(100% - 40px);aspect-ratio:2/1;border-radius:16px;overflow:hidden;scroll-snap-align:center;background:var(--bg);color:var(--fg,#fff);text-align:left;container-type:inline-size;user-select:none}
+.bn b{position:absolute;left:16px;top:16px;max-width:60%;font:800 26px/1 var(--fd);font-size:clamp(20px,7.6cqw,30px);letter-spacing:-.04em;z-index:2}
+.bn small{position:absolute;left:16px;bottom:14px;max-width:62%;font:700 13px/17px var(--fu);z-index:2}
+.bn .ca{position:absolute;pointer-events:none}
+.bn .art{--g:rgba(0,0,0,.28)}
+.car-c{display:flex;align-items:center;justify-content:center;gap:0;height:44px;padding:0 8px}
+.car-d{display:flex}
+.car-d button{width:30px;height:44px;display:grid;place-items:center}
+.car-d button::after{content:"";width:8px;height:8px;border-radius:4px;background:var(--n4);transition:width .25s var(--ease)}
+.car-d button.on::after{width:22px;background:var(--acao)}
+.car-p{width:44px;height:44px;display:grid;place-items:center;color:var(--n6)}
+/* Categorias: todas na tela, sem rolar */
+.cgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px 0;padding:0 8px}
+.cgrid button{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;min-height:72px;font:700 12px/16px var(--fu);text-align:center;letter-spacing:-.01em}
+.cgrid i{position:relative;display:block;width:52px;height:52px;border-radius:16px;background:var(--estudio);transition:transform .12s var(--ease)}
+.cgrid button:active i{transform:scale(.93)}
+.cgrid i .art{position:absolute;left:3px;top:3px;width:46px;height:46px}
+.cgrid .hi i{background:var(--noite)}
+/* Chips de filtro */
+.fchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:14px 12px 0}
+.fchips button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;min-height:64px;padding:8px 0 6px;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--n3);font:700 11px/13px var(--fu);text-align:center;letter-spacing:-.01em}
+.fchips .i{color:var(--acao)}
+.ftog .swi[aria-checked=true]::after{background:var(--acento)}
+.pm{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;font:700 16px/22px var(--fu)}
+.pm i{flex:none;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--noite)}
+.pm[aria-checked=true] i{box-shadow:inset 0 0 0 7px var(--noite)}
+.blk input{display:block;width:100%;height:48px;margin-top:6px;padding:0 12px;border:0;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--n3);font:600 16px var(--fu)}
+.s-ini .fchips+.sh,.s-ini .opsb+.sh{margin-top:24px}
+/* Coração no card de loja */
+.stw{position:relative;flex:none;width:236px;scroll-snap-align:start}
+.stw.big{width:300px}
+.stw .stc,.stw .stc.big{width:100%}
+.hfav{position:absolute;z-index:4;top:10px;right:10px}
+/* Loja: novidades */
+.follow{display:flex;align-items:center;gap:12px;margin:14px 20px 0;padding:12px 14px;border-radius:18px;background:var(--n1)}
+.follow .tx{flex:1;min-width:0}
+.follow b{display:block;font:700 15px/20px var(--fu)}
+.follow .tx>span{display:block;font:13px/18px var(--fu);color:var(--n6);margin-top:2px}
+.follow .warn{display:flex;gap:6px;color:var(--alerta);font-weight:700}
+.follow .lnk{min-height:36px}
+.follow .swi,.fsw .swi{background:var(--n5)}
+.follow .swi[aria-checked=true],.fsw .swi[aria-checked=true]{background:var(--noite)}
+.follow .swi[aria-checked=true]::after,.fsw .swi[aria-checked=true]::after{background:var(--acento)}
+.hit{flex:none;width:56px;height:44px;display:grid;place-items:center}
+.news{margin:12px 20px 0;border-radius:18px;box-shadow:inset 0 0 0 2px var(--noite);overflow:hidden}
+.news-img{position:relative;aspect-ratio:2/1;background:var(--sc)}
+.news-img .ca{position:absolute}
+.news>div:last-child{padding:12px 14px}
+.news small{font:800 12px/16px var(--fu);letter-spacing:.06em;text-transform:uppercase;color:var(--r7)}
+.news p{font:15px/22px var(--fu);margin-top:4px}
+/* Resultados, favoritos, promoção, revisar pedido */
+.pg-top{display:flex;align-items:center;gap:8px;padding:50px 16px 0}
+.pg-top .srch{flex:1;display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;background:var(--n1);font:600 15px/1 var(--fu);color:var(--n6);min-width:0;white-space:nowrap;overflow:hidden}
+.pg-h{font:800 40px/1 var(--fd);letter-spacing:-.05em;padding:18px 20px 0}
+.segx{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:14px 16px 0;padding:4px;border-radius:16px;background:var(--n1)}
+.segx button{min-height:44px;border-radius:12px;text-align:center;font:700 15px/1 var(--fu);color:var(--n6)}
+.segx button[aria-selected=true]{background:var(--noite);color:#fff}
+.rbar{display:flex;gap:8px;padding:12px 16px 0;flex-wrap:wrap}
+.rbar button,.fopt button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--n3);font:700 14px/1 var(--fu)}
+.rbar .act,.fopt button[aria-pressed=true]{background:var(--noite);color:#fff;box-shadow:none}
+.rrow{display:flex;gap:14px;width:100%;padding:12px 16px;border-bottom:1px solid var(--n2);text-align:left;cursor:pointer}
+.rrow .pl{position:relative;flex:none;width:88px;height:96px;border-radius:16px;background:var(--estudio);overflow:hidden}
+.rrow .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.rrow b{font:600 15px/20px var(--fu)}
+.rrow .meta{margin:0;font-size:13px;line-height:18px}
+.rrow .pp{font-size:21px;margin-top:auto;flex-wrap:wrap}
+.tagoff{font:800 12px/1 var(--fu);background:var(--acento);color:var(--noite);border-radius:6px;padding:5px 7px;align-self:center;letter-spacing:0}
+.srow{display:flex;align-items:center;gap:12px;padding:12px 8px 12px 16px}
+.srow>a{flex:1;min-width:0;display:flex;gap:12px;align-items:center;min-height:56px}
+.srow .mono-s{width:52px;height:52px;border-radius:15px;line-height:52px;font-size:18px}
+.srow b{display:block;font:700 16px/22px var(--fu)}
+.srow .meta{margin:0;font-size:13px}
+.srow .ib[aria-pressed=true]{color:var(--acao)}
+.sitem{border-bottom:1px solid var(--n2)}
+.fsw{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 6px 80px;font:600 13px/18px var(--fu);color:var(--n7)}
+.fsw>span{flex:1}
+.fsw .warn{color:var(--alerta)}
+.void{display:flex;flex-direction:column;align-items:center;text-align:center;padding:48px 28px 120px}
+.void h2{font:800 26px/1.05 var(--fd);letter-spacing:-.035em}
+.void p{font:15px/22px var(--fu);color:var(--n6);margin-top:8px}
+.void .btn{margin-top:18px;justify-content:center}
+.offb{display:flex;gap:10px;align-items:center;margin:14px 16px 0;padding:12px 14px;border-radius:14px;background:#FDEFD0;color:#3D2700;font:600 14px/20px var(--fu)}
+.sheet.fsheet{max-height:88%;overflow-y:auto;padding-bottom:0;gap:8px;scrollbar-width:none}
+.fsheet h3{font:800 17px/22px var(--fd);letter-spacing:-.02em;margin:8px 0}
+.fopt{display:flex;flex-wrap:wrap;gap:8px}
+.fopt2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.fopt2 label{font:700 13px/18px var(--fu)}
+.fopt2 input{display:block;width:100%;height:48px;margin-top:4px;padding:0 12px;border:0;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--n3);font:600 16px var(--fu)}
+.ftog{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;font:700 15px/20px var(--fu)}
+.ffoot{position:sticky;bottom:0;background:#fff;padding:12px 0 20px;display:flex;gap:10px;margin-top:8px;border-top:1px solid var(--n2)}
+.ffoot .btn{flex:1;justify-content:center}
+.sheet.fsheet>*{flex:none}
+.pimg{position:relative;margin:14px 16px 0;aspect-ratio:2/1;border-radius:16px;overflow:hidden;background:var(--bg);color:#fff}
+.pimg .ca{position:absolute}
+.pwarn{margin:16px 16px 0;padding:16px;border-radius:20px;background:var(--noite);color:#fff}
+.pwarn b{display:block;font:800 22px/1.1 var(--fd);letter-spacing:-.03em}
+.pwarn p{font:14px/20px var(--fu);color:var(--n3);margin-top:6px}
+.blk{margin:12px 16px 0;padding:14px 16px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--n2)}
+.blk h2{font:700 13px/18px var(--fu);color:var(--n6)}
+.blk b{display:block;font:700 16px/22px var(--fu);margin-top:4px}
+.blk p{font:14px/20px var(--fu);color:var(--n6)}
+.blk.sel{box-shadow:inset 0 0 0 2px var(--noite)}
+.payfoot{position:absolute;left:0;right:0;bottom:0;z-index:20;padding:10px 16px 16px;background:#fff;border-top:1px solid var(--n2)}
+.payfoot p{font:700 14px/20px var(--fu);text-align:center;margin-bottom:8px}
+.payfoot .err{color:#B3261E}
+.s-ok .ok-txt h1{font-size:42px}
+html.long .payfoot{position:sticky}
+
 /* Modo de revisão: tela inteira, sem rolagem interna */
 html.long body{display:block;padding:24px 0}
 html.long #device{height:auto;margin:0 auto}
@@ -660,7 +783,18 @@ html.long .s-ok{height:844px}
 <nav id="dnav" aria-label="Telas do protótipo">
   <button type="button" id="dnav-x">Fechar</button>
   <b>Webag v3</b>
-  <a href="#inicio">Início</a><a href="#loja">Loja</a><a href="#produto">Produto</a><a href="#sacola">Sacola</a><a href="#confirmado">Pedido confirmado</a><a href="#acompanha">Acompanhamento</a><a href="#pedidos">Pedidos</a><a href="#objetos">Objetos (revisão)</a>
+  <span>Dados fictícios</span>
+  <a href="#inicio">Início</a><a href="#resultados">Resultados e filtros</a><a href="#promocao">Página de promoção</a><a href="#loja">Loja</a><a href="#favoritas">Favoritos</a><a href="#produto">Produto</a><a href="#sacola">Sacola</a><a href="#pagamento">Revisar pedido</a><a href="#confirmado">Pedido enviado</a><a href="#acompanha">Acompanhamento</a><a href="#pedidos">Pedidos</a><a href="#objetos">Objetos (revisão)</a>
+  <b style="font-size:16px;margin:10px 0 2px">Estados (teste real)</b>
+  <button type="button" onclick="setQ({},'inicio')">Normal (limpar estados)</button>
+  <button type="button" onclick="setQ({banner:'0'},'inicio')">Início sem banner</button>
+  <button type="button" onclick="setQ({falha:'offline'},location.hash.slice(1))">Sem conexão (tela atual)</button>
+  <button type="button" onclick="setQ({falha:'erro'},location.hash.slice(1))">Erro (tela atual)</button>
+  <button type="button" onclick="setQ({fav:'0'},'favoritas')">Favoritos vazio</button>
+  <button type="button" onclick="setQ({visitante:'1'},'favoritas')">Favoritos sem login</button>
+  <button type="button" onclick="setQ({aviso:'bloqueado'},'loja')">Aviso bloqueado no celular</button>
+  <button type="button" onclick="setQ({promo:'fim'},'promocao')">Promoção encerrada</button>
+  <button type="button" onclick="setQ({falha:'limite'},'pagamento')">Já tem pedido em andamento</button>
   <button type="button" onclick="addrSheet(document.querySelector('#app .scr:not(.out)'))">Estado: endereço</button>
   <button type="button" onclick="const u=new URL(location.href);u.searchParams.has('carregando')?u.searchParams.delete('carregando'):u.searchParams.set('carregando','1');location.href=u.href">Estado: carregando</button>
   <b style="font-size:16px;margin:10px 0 2px">Faixa e atraso</b>
@@ -898,7 +1032,8 @@ const NEEDS_VAR={tee:1,jeans:1,dress:1,sneaker:1};
 const pct=p=>Math.round((p.old-p.p)/p.old*100);
 let CART=[{id:'p1',v:'Preto · M',q:1},{id:'p18',v:'Caramelo',q:1}];
 let RECV='entrega',STAGE=1,FLIP=null;
-const FEE=5,SVC=1.99;
+/* v1.2: pagamento no app desligado no teste real, então não há taxa de serviço (ver spec §6) */
+const FEE=5,SVC=0;
 const P1={colors:[['Preto','#26231F'],['Branco','#F2EFE9'],['Verde-oliva','#6B7A45']],sizes:['P','M','G','GG'],out:{Preto:['GG'],Branco:['P'],'Verde-oliva':[]},low:{'Preto|M':2,'Verde-oliva|M':3}};
 let PS={c:0,s:-1,q:1};
 const count=()=>CART.reduce((a,x)=>a+x.q,0);
@@ -916,6 +1051,173 @@ function priceIn(v){const s=r2(Math.max(0,v)).toFixed(2).split('.');return `<spa
 function price(v,cls='',id=''){return `<span class="price ${cls}" ${id?`id="${id}"`:''} data-v="${v}">${priceIn(v)}</span>`}
 function tween(el,to,dur=450,fmt){if(!el)return;const from=parseFloat(el.dataset.v)||0;el.dataset.v=to;const f=fmt||priceIn;if(RM||Math.abs(from-to)<.001){el.innerHTML=f(to);return}const t0=performance.now();(function step(t){const k=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-k,3);el.innerHTML=f(from+(to-from)*e);if(k<1)requestAnimationFrame(step);else el.innerHTML=f(to)})(t0)}
 
+/* ---------- v1.2: estado do teste real ---------- */
+I.sliders='<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></g>';
+I.pause='<path fill="currentColor" d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/>';
+I.play='<path fill="currentColor" d="M8 5l11 7-11 7z"/>';
+function setQ(o,h){const u=new URL(location.href);['banner','falha','fav','visitante','aviso','promo','carregando','estado','folha'].forEach(k=>u.searchParams.delete(k));for(const k in o)u.searchParams.set(k,o[k]);u.hash=h||'';location.href=u.href}
+const FALHA=Q.get('falha'),VISIT=Q.has('visitante');
+let FAVS=new Set(Q.get('fav')==='0'?[]:['casa','moda']),SUBS=new Set(Q.get('aviso')==='bloqueado'?['moda']:[]),PERM=Q.get('aviso')==='bloqueado'?'denied':'ask';
+Object.assign(ST.moda,{open:true});Object.assign(ST.casa,{open:true});Object.assign(ST.bella,{open:true});Object.assign(ST.pe,{open:true});
+Object.assign(ST.papel,{sub:'Papelaria',dist:'0,9',rate:'4,3',nrev:31,t:'30–55',fee:0,open:true});
+Object.assign(ST.tec,{sub:'Eletrônicos',dist:'3,0',rate:null,nrev:0,t:'40–65',fee:6,open:false});
+const CATOF={p1:'Moda',p1b:'Moda',p1c:'Moda',p2:'Moda',p3:'Moda',p18:'Acessórios',p20:'Acessórios',p4:'Calçados',p9:'Eletrônicos',p6:'Beleza',p14:'Papelaria',p11:'Casa',p21:'Casa'};
+const rt=s=>s.rate?parseFloat(s.rate.replace(',','.')):0;
+const stars=s=>s.rate?`${ic('star',14)}<b>${s.rate}</b>(${s.nrev})`:'<b>Novo</b>';
+const offlineBar=()=>FALHA==='offline'?`<div class="offb" role="status">${ic('danger',20)}<span>Sem conexão. Mostrando o que já carregou.</span></div>`:'';
+const voidBox=(h,p,b,a)=>`<div class="void"><h2>${h}</h2><p>${p}</p>${b?`<button class="btn" onclick="${a}">${b}</button>`:''}</div>`;
+
+/* Favoritar loja (coração no card, na vitrine e em Favoritos) */
+function favBtn(id,cls){const on=FAVS.has(id),n=ST[id].n;return `<button class="ib fav ${cls||''}" data-fav="${id}" aria-pressed="${on}" aria-label="${on?'Remover '+n+' dos favoritos':'Favoritar '+n}" onclick="favStore('${id}')">${ic('heart',22)}${ic('heartF',22)}</button>`}
+function paintFav(id){document.querySelectorAll(`[data-fav="${id}"]`).forEach(b=>{const on=FAVS.has(id);b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',on?'Remover '+ST[id].n+' dos favoritos':'Favoritar '+ST[id].n)});redrawFavs()}
+function favStore(id){if(VISIT){toast('Entre para salvar favoritos. Depois você volta para esta tela.');return}
+ if(FALHA==='offline'){toast('Conecte-se para salvar favoritos.');return}
+ const on=!FAVS.has(id);on?FAVS.add(id):FAVS.delete(id);hap(on?12:6);paintFav(id);
+ if(on)toast('Loja salva nos favoritos');else toast(SUBS.has(id)?'Removida. Os avisos continuam ligados':'Removida dos favoritos',['Desfazer',()=>{FAVS.add(id);paintFav(id)}])}
+
+/* Receber novidades: opt-in por loja, desligado por padrão, separado do coração */
+function followWarn(){return `<span class="warn">Avisos desligados no celular. Você não vai receber.</span>`}
+function followRow(id){const on=SUBS.has(id),blk=on&&PERM!=='granted',n=ST[id].n;return `<div class="follow" data-follow="${id}" data-testid="store.follow"><div class="tx"><b id="fl-${id}">Receber novidades e promoções desta loja</b><span>${blk?'':on?'Ligado. Você desliga aqui quando quiser.':'No máximo 2 avisos por semana. A loja não vê seu nome nem telefone.'}</span>${blk?followWarn()+`<button class="lnk" onclick="openSettings('${id}')" data-testid="store.follow-open-settings">Abrir ajustes</button>`:''}</div><button class="hit" role="switch" aria-checked="${on}" aria-labelledby="fl-${id}" onclick="toggleFollow('${id}')" data-testid="store.follow-switch"><span class="swi" aria-checked="${on}" style="display:block"></span></button></div>`}
+function followLine(id){const on=SUBS.has(id),blk=on&&PERM!=='granted';return `<div class="fsw" data-followline="${id}"><span class="${blk?'warn':''}">${blk?'Avisos desligados no celular':on?'Novidades ligadas':'Novidades desligadas'}</span><button class="hit" role="switch" aria-checked="${on}" aria-label="Receber novidades e promoções de ${ST[id].n}" onclick="toggleFollow('${id}')" data-testid="favorites.follow-${id}"><span class="swi" aria-checked="${on}" style="display:block"></span></button></div>`}
+function paintFollow(id){document.querySelectorAll(`[data-follow="${id}"]`).forEach(e=>e.outerHTML=followRow(id));document.querySelectorAll(`[data-followline="${id}"]`).forEach(e=>e.outerHTML=followLine(id))}
+function toggleFollow(id){const n=ST[id].n;
+ /* visitante: entra, volta e CONFIRMA (WB-413 C6); o botão não liga sozinho */
+ if(VISIT){toast('Entre para ligar os avisos. Depois você volta e confirma.');return}
+ if(FALHA==='offline'){toast('Conecte-se para ligar as novidades.');return}
+ if(FALHA==='erro'){toast('Não conseguimos ligar. Tente de novo.');return}
+ hap(10);
+ if(SUBS.has(id)){SUBS.delete(id);paintFollow(id);toast('Você não recebe mais avisos da '+n,['Desfazer',()=>{SUBS.add(id);paintFollow(id)}]);return}
+ SUBS.add(id);paintFollow(id);
+ if(PERM==='ask')permSheet(id);else if(PERM==='granted')toast('Pronto. Você vai receber as novidades da '+n+'.')}
+function openSheet(html,testid){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="${testid}">${html}</div>`);$('#sheet').focus({preventScroll:true})}
+function permSheet(id){openSheet(`<i class="grab" aria-hidden="true"></i><h2 id="shT">Ativar avisos no celular?</h2><p>Sem isso, as novidades da ${ST[id].n} não chegam. O celular vai pedir sua permissão.</p><button class="btn full ctr" onclick="closeSheet();PERM='granted';paintFollow('${id}');toast('Pronto. Você vai receber as novidades.')" data-testid="push-permission.accept">Ativar avisos</button><button class="txtbtn ctr" onclick="closeSheet();PERM='denied';paintFollow('${id}')" data-testid="push-permission.later">Agora não</button>`,'push-permission.sheet')}
+function openSettings(id){toast('Abre os ajustes do celular');PERM='granted';setTimeout(()=>paintFollow(id),900)}
+
+/* ---------- Carrossel de banners (2:1) ---------- */
+const BANNERS=[
+ {id:'b1',t:'Semana de ofertas',s:'Descontos direto das lojas',bg:'#1C1721',go:"go('promocao')",a:()=>ca('sneaker','#F4F2EE','right:-6%;top:6%;width:52%;aspect-ratio:1;transform:rotate(-12deg)','#C02EF0')+ca('perfume','#D99A3D','right:34%;bottom:-6%;width:22%;aspect-ratio:1;transform:rotate(8deg)')},
+ {id:'b2',t:'Linho na Moda Prima',s:'Ver a loja',bg:'#2F4A6B',go:"go('loja')",a:()=>ca('dress','#C9B79B','right:2%;top:2%;width:48%;aspect-ratio:1;transform:rotate(6deg)')+ca('purse','#A8693A','right:36%;bottom:-4%;width:26%;aspect-ratio:1;transform:rotate(-8deg)')},
+ {id:'b3',t:'Tudo para a casa',s:'Ver a categoria',bg:'#9A4B2E',go:"openCat('Casa')",a:()=>ca('vase','#EDE3D1','right:4%;top:0;width:44%;aspect-ratio:1;transform:rotate(5deg)')+ca('cesta','#C8945A','right:34%;bottom:-6%;width:32%;aspect-ratio:1;transform:rotate(-8deg)','#D6FF4A')},
+ {id:'b4',t:'Maiores descontos',s:'Do maior para o menor',bg:'#D6FF4A',fg:'#1C1721',go:"quickDisc()",a:()=>ca('phones','#5A6470','right:0;top:4%;width:46%;aspect-ratio:1;transform:rotate(10deg)')+ca('tee','#F2EFE9','right:34%;bottom:-8%;width:30%;aspect-ratio:1;transform:rotate(-10deg)')}
+];
+function carousel(){if(Q.get('banner')==='0')return '';
+ if(FALHA==='erro')return `<div class="offb" role="status" style="margin-top:44px;justify-content:space-between"><span>Os destaques não carregaram.</span><button class="lnk" onclick="setQ({},'inicio')">Tentar de novo</button></div>`;
+ return `<section class="car" id="car" aria-roledescription="carrossel" aria-label="Destaques" data-testid="home.banners"><div class="car-t">${BANNERS.map((b,i)=>`<button class="bn" style="--bg:${b.bg}${b.fg?';--fg:'+b.fg:''}" onclick="${b.go}" aria-label="Banner ${i+1} de ${BANNERS.length}: ${b.t}. ${b.s}" data-testid="home.banner-${b.id}">${b.a()}<b>${b.t}</b><small>${b.s}</small></button>`).join('')}</div>
+ <div class="car-c"><div class="car-d">${BANNERS.map((b,i)=>`<button class="${i?'':'on'}" aria-label="Ir para o banner ${i+1}" aria-current="${!i}" data-testid="home.banner-dot-${i+1}"></button>`).join('')}</div><button class="car-p" aria-label="Pausar troca automática" data-testid="home.banner-pause">${ic(RM?'play':'pause',18)}</button></div></section>`}
+function carInit(root){const el=root.querySelector('#car');if(!el)return;
+ const tr=el.querySelector('.car-t'),cards=[...tr.children],dots=[...el.querySelectorAll('.car-d button')],pb=el.querySelector('.car-p');
+ let cur=0,hold=0,touching=false,paused=RM||FALHA==='offline',drag=null,moved=false;
+ const pos=k=>cards[k].offsetLeft-(tr.clientWidth-cards[k].offsetWidth)/2;
+ const mark=k=>{cur=k;dots.forEach((d,n)=>{d.classList.toggle('on',n===k);d.setAttribute('aria-current',n===k)})};
+ const to=k=>{tr.scrollTo({left:pos(k),behavior:RM?'auto':'smooth'});mark(k)};
+ const near=()=>cards.reduce((b,c,n)=>Math.abs(pos(n)-tr.scrollLeft)<Math.abs(pos(b)-tr.scrollLeft)?n:b,0);
+ const release=()=>{touching=false;hold=Date.now()+8000};
+ const paintP=()=>{pb.innerHTML=ic(paused?'play':'pause',18);pb.setAttribute('aria-label',paused?'Continuar troca automática':'Pausar troca automática')};paintP();
+ tr.addEventListener('scroll',()=>{const n=near();if(n!==cur)mark(n)},{passive:true});
+ tr.addEventListener('touchstart',()=>{touching=true},{passive:true});
+ tr.addEventListener('touchend',release,{passive:true});tr.addEventListener('touchcancel',release,{passive:true});
+ /* arraste com o mouse (computador): no celular vale o gesto nativo */
+ tr.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;moved=false;touching=true;drag={x:e.clientX,l:tr.scrollLeft,i:cur}});
+ window.addEventListener('pointermove',e=>{if(!drag||!el.isConnected)return;const d=e.clientX-drag.x;if(Math.abs(d)>6){moved=true;tr.style.scrollSnapType='none';tr.scrollLeft=drag.l-d}});
+ window.addEventListener('pointerup',()=>{if(!drag)return;const d=tr.scrollLeft-drag.l;const k=Math.abs(d)>30?Math.max(0,Math.min(cards.length-1,drag.i+(d>0?1:-1))):drag.i;drag=null;release();if(moved){to(k);setTimeout(()=>tr.style.scrollSnapType='',400)}});
+ tr.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false}},true);
+ dots.forEach((d,n)=>d.onclick=()=>{hold=Date.now()+8000;to(n)});
+ pb.onclick=()=>{paused=!paused;hold=0;paintP()};
+ const tm=setInterval(()=>{if(!el.isConnected){clearInterval(tm);return}if(paused||touching||document.hidden||Date.now()<hold||$('#sheet')||el.querySelector(':focus-visible'))return;to((cur+1)%cards.length)},5000);
+}
+
+/* ---------- Categorias, filtros e resultados ---------- */
+const CATG=[['Moda','tee','#F2EFE9'],['Calçados','sneaker','#F4F2EE'],['Beleza','perfume','#D99A3D'],['Casa','vase','#EDE3D1'],['Eletrônicos','phones','#5A6470'],['Pet','racao','#D2553A'],['Papelaria','notebook','#3E5C86'],['Acessórios','relogio','#C7CCD3'],['Presentes','cesta','#C8945A']];
+/* WB-407: 4 colunas até 8 categorias; 5 quando passam de 8 (hoje 9, em 2 linhas) */
+function catGrid(){return `<nav class="cgrid rv" style="--i:2;grid-template-columns:repeat(${CATG.length>8?5:4},minmax(0,1fr))" aria-label="Categorias">${CATG.map((c,i)=>`<button class="${i?'':'hi'}" onclick="openCat('${c[0]}')" data-testid="home.category-${i}"><i aria-hidden="true">${art(c[1],c[2],'',c[1]==='sneaker'?'#C02EF0':c[1]==='cesta'?'#D6FF4A':undefined)}</i>${c[0]}</button>`).join('')}</nav>`}
+const PRICE={a:['Até R$ 50',0,50],b:['R$ 50 a 100',50,100],c:['R$ 100 a 200',100,200],d:['Acima de R$ 200',200,1e9]};
+const SORTS={rel:'Relevância',disc:'Maiores descontos',cheap:'Menor preço',rate:'Melhor avaliação',near:'Mais perto'};
+const F0=()=>({cat:[],price:'',min:'',max:'',disc:false,rate:0,dist:0,free:false,sort:'rel',tab:'prod'});
+let F=F0();
+const off=p=>p.old?pct(p):0;
+const num1=s=>parseFloat(s.replace(',','.'));
+const storeOk=s=>(!F.rate||rt(s)>=F.rate)&&(!F.dist||num1(s.dist)<=F.dist)&&(!F.free||s.fee===0);
+const prodOk=(id,p)=>(!F.cat.length||F.cat.includes(CATOF[id]))&&(!F.price||(p.p>PRICE[F.price][1]&&p.p<=PRICE[F.price][2]))&&(!F.min||p.p>=+F.min)&&(!F.max||p.p<=+F.max)&&(!F.disc||off(p)>0);
+function prods(){const l=Object.keys(CATOF).filter(id=>prodOk(id,PR[id])&&storeOk(ST[PR[id].st]));const k={disc:(a,b)=>off(PR[b])-off(PR[a]),cheap:(a,b)=>PR[a].p-PR[b].p,rate:(a,b)=>rt(ST[PR[b].st])-rt(ST[PR[a].st]),near:(a,b)=>num1(ST[PR[a].st].dist)-num1(ST[PR[b].st].dist)}[F.sort];return k?l.sort(k):l}
+function stores(){const by=F.cat.length||F.price||F.min||F.max||F.disc;const l=Object.keys(ST).filter(s=>storeOk(ST[s])&&(!by||Object.keys(CATOF).some(id=>PR[id].st===s&&prodOk(id,PR[id]))));const k={rate:(a,b)=>rt(ST[b])-rt(ST[a]),near:(a,b)=>num1(ST[a].dist)-num1(ST[b].dist)}[F.sort];return k?l.sort(k):l}
+function openCat(c){F=F0();F.cat=[c];go('resultados')}
+function quickDisc(){F=F0();F.disc=true;F.sort='disc';go('resultados')}
+function quickRate(){F=F0();F.tab='store';F.sort='rate';go('resultados')}
+/* Atalhos (WB-408): linha única de 5, ícone sobre rótulo, sem rolar para o lado */
+function filterChips(){const b=(i,l,a,t)=>`<button onclick="${a}" data-testid="home.shortcut-${t}">${ic(i,20)}<span>${l}</span></button>`;return `<div class="fchips rv" style="--i:3" role="group" aria-label="Atalhos de busca">${b('sliders','Filtros','openFilters()','filters')}${b('ticket','Maiores descontos','quickDisc()','discounts')}${b('star','Melhor avaliação','quickRate()','rating')}${b('down','Menor preço','quickCheap()','price')}${b('heart','Favoritas',"FTAB='store';go('favoritas')",'favorites')}</div>`}
+function quickCheap(){F=F0();F.sort='cheap';go('resultados')}
+function prodRow(id){const p=PR[id],s=ST[p.st];return `<div class="rrow" role="link" tabindex="0" onclick="toProd(this)" data-testid="results.product-${id}" aria-label="${p.n}, ${s.n}, ${money(p.p)}${p.old?', '+pct(p)+'% de desconto':''}"><div class="pl">${art(p.k,p.c,'crop')}</div><div class="tx"><b>${p.n}</b><p class="meta">${s.n} · ${stars(s)}${s.open?'':' · Fechada'}</p><p class="pp">${price(p.p)}${p.old?`<s>R$ ${brl(p.old)}</s><span class="tagoff">-${pct(p)}%</span>`:''}</p></div></div>`}
+function storeRow(id,line){const s=ST[id];return `<div class="sitem"><div class="srow"><a href="#loja" data-testid="results.store-${id}"><span class="mono-s" style="--sc:${s.c}">${s.ini}</span><span><b>${s.n}</b><span class="meta">${stars(s)} · ${s.open?'Aberta':'Fechada'}</span><span class="meta">${s.t} min · ${s.fee?'Entrega R$ '+brl(s.fee):'Entrega grátis'} · ${s.dist} km</span></span></a>${favBtn(id,'soft')}</div>${line?followLine(id):''}</div>`}
+function nFilters(){return F.cat.length+(F.price||F.min||F.max?1:0)+(F.disc?1:0)+(F.rate?1:0)+(F.dist?1:0)+(F.free?1:0)}
+function chipsOn(){const c=[];F.cat.forEach(x=>c.push([x,`F.cat=F.cat.filter(y=>y!=='${x}')`]));if(F.price)c.push([PRICE[F.price][0],"F.price=''"]);if(F.min||F.max)c.push(['Preço '+(F.min?'de R$ '+F.min:'')+(F.max?' até R$ '+F.max:''),"F.min='';F.max=''"]);if(F.disc)c.push(['Com desconto','F.disc=false']);if(F.rate)c.push(['Nota '+F.rate+' ou mais','F.rate=0']);if(F.dist)c.push(['Até '+F.dist+' km','F.dist=0']);if(F.free)c.push(['Entrega grátis','F.free=false']);return c}
+function resBody(){
+ if(FALHA==='erro')return voidBox('Não conseguimos carregar os resultados','Os filtros continuam marcados.','Tentar de novo',"setQ({},'resultados')");
+ const l=F.tab==='prod'?prods():stores();
+ if(!l.length){if(F.rate)return voidBox('Ainda sem avaliações suficientes','As lojas estão recebendo as primeiras avaliações.','Ver sem esse filtro',"F.rate=0;redrawRes()");return voidBox('Nada com esses filtros','Tire um filtro para ver mais.','Limpar filtros',"const t=F.tab;F=F0();F.tab=t;redrawRes()")}
+ return `<p class="vh" role="status">${l.length} resultados</p>${F.tab==='prod'?l.map(prodRow).join(''):l.map(i=>storeRow(i)).join('')}`}
+function resInner(){return `<div class="segx" role="tablist"><button role="tab" aria-selected="${F.tab==='prod'}" onclick="F.tab='prod';redrawRes()" data-testid="results.tab-products">Produtos (${prods().length})</button><button role="tab" aria-selected="${F.tab==='store'}" onclick="F.tab='store';redrawRes()" data-testid="results.tab-stores">Lojas (${stores().length})</button></div>
+ <div class="rbar"><button class="${nFilters()?'act':''}" onclick="openFilters()" data-testid="results.filters">${ic('sliders',18)}Filtros${nFilters()?' ('+nFilters()+')':''}</button><button onclick="openSort()" data-testid="results.sort">Ordenar: ${SORTS[F.sort]}${ic('down',14)}</button>${chipsOn().map(c=>`<button class="act" onclick="${c[1]};redrawRes()" aria-label="Remover filtro ${c[0]}">${c[0]}${ic('close',14)}</button>`).join('')}</div>
+ ${offlineBar()}<div style="margin-top:8px;padding-bottom:110px">${resBody()}</div>`}
+function redrawRes(){const b=$('#app .scr:not(.out) #resB');if(b)b.innerHTML=resInner()}
+function resultados(){return `<section class="scr s-res" data-r="resultados">${sb(false)}
+<div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><button class="srch" onclick="toast('Abre a busca com o teclado aberto')">${ic('search',20)}<span>${F.cat.length===1?F.cat[0]:'Buscar produto ou loja'}</span></button></div>
+<div class="scroll" id="sc"><div id="resB">${resInner()}</div></div>${tabbar('busca')}</section>`}
+function openSort(){openSheet(`<i class="grab" aria-hidden="true"></i><h2 id="shT">Ordenar</h2>${Object.keys(SORTS).map(k=>`<button class="ftog" role="radio" aria-checked="${F.sort===k}" onclick="F.sort='${k}';closeSheet();redrawRes()">${SORTS[k]}${F.sort===k?ic('check',20,'icb'):''}</button>`).join('')}`,'sort.sheet')}
+function fBody(){const ch=(on,act,l)=>`<button aria-pressed="${on}" onclick="${act};fRedraw()">${l}</button>`;return `<h3 id="fPrice">Preço</h3><div class="fopt">${Object.keys(PRICE).map(k=>ch(F.price===k,`F.price=F.price==='${k}'?'':'${k}';F.min='';F.max=''`,PRICE[k][0])).join('')}</div>
+ <div class="fopt2"><label>Mínimo (R$)<input inputmode="numeric" value="${F.min}" onchange="F.min=this.value.replace(/\\D/g,'');F.price='';fRedraw()"></label><label>Máximo (R$)<input inputmode="numeric" value="${F.max}" onchange="F.max=this.value.replace(/\\D/g,'');F.price='';fRedraw()"></label></div>
+ ${F.min&&F.max&&+F.min>+F.max?'<p role="alert" style="color:#B3261E;font-weight:700">O preço mínimo não pode ser maior que o máximo.</p>':''}
+ <h3>Avaliação da loja</h3><div class="fopt">${[3,4].map(v=>ch(F.rate===v,`F.rate=F.rate===${v}?0:${v}`,v+' ou mais')).join('')}</div>
+ <h3>Distância</h3><div class="fopt">${[1,3,5,10].map(v=>ch(F.dist===v,`F.dist=F.dist===${v}?0:${v}`,'Até '+v+' km')).join('')}</div>
+ <h3>Categoria</h3><div class="fopt">${CATG.map(c=>ch(F.cat.includes(c[0]),`F.cat=F.cat.includes('${c[0]}')?F.cat.filter(y=>y!=='${c[0]}'):F.cat.concat('${c[0]}')`,c[0])).join('')}</div>
+ <button class="ftog" role="switch" aria-checked="${F.disc}" onclick="F.disc=!F.disc;fRedraw()">Só com desconto<span class="swi" aria-checked="${F.disc}" style="background:${F.disc?'var(--noite)':'var(--n5)'}"></span></button>
+ <button class="ftog" role="switch" aria-checked="${F.free}" onclick="F.free=!F.free;fRedraw()">Entrega grátis<span class="swi" aria-checked="${F.free}" style="background:${F.free?'var(--noite)':'var(--n5)'}"></span></button>`}
+const fLabel=()=>{const n=F.tab==='prod'?prods().length:stores().length;return `Ver ${n} ${n===1?'resultado':'resultados'}`};
+function fRedraw(){const b=$('#fbody');if(!b)return;b.innerHTML=fBody();$('#fapply').textContent=fLabel()}
+function openFilters(){if(!$('#app .scr:not(.out) #resB'))F=F0();
+ openSheet(`<i class="grab" aria-hidden="true"></i><h2 id="shT">Filtros</h2><div id="fbody">${fBody()}</div><div class="ffoot"><button class="txtbtn" onclick="const t=F.tab,s=F.sort;F=F0();F.tab=t;F.sort=s;fRedraw()" data-testid="filters.clear">Limpar tudo</button><button class="btn" id="fapply" onclick="applyFilters()" data-testid="filters.apply">${fLabel()}</button></div>`,'filters.sheet');const s=$('#sheet');if(s)s.classList.add('fsheet')}
+function applyFilters(){closeSheet();if(location.hash==='#resultados')redrawRes();else go('resultados')}
+
+/* ---------- TELA: FAVORITOS ---------- */
+let FTAB='store';
+function favBody(){
+ if(VISIT)return voidBox('Entre para salvar favoritos','Eles ficam em todos os seus aparelhos.','Entrar',"toast('Abre entrar ou criar conta e volta para cá')");
+ if(FALHA==='erro')return voidBox('Não conseguimos carregar seus favoritos','Confira sua conexão e tente de novo.','Tentar de novo',"setQ({},'favoritas')");
+ if(FTAB==='prod')return voidBox('Nenhum produto salvo ainda','Toque no coração de um produto para achar depois.','Ver lojas',"go('inicio')");
+ if(!FAVS.size)return voidBox('Nenhuma loja favorita ainda','Toque no coração de uma loja para achar rápido depois.','Ver lojas',"go('inicio')");
+ return [...FAVS].sort((a,b)=>ST[b].open-ST[a].open).map(i=>storeRow(i,true)).join('')}
+function favInner(){return `<div class="segx" role="tablist"><button role="tab" aria-selected="${FTAB==='store'}" onclick="FTAB='store';redrawFavs()" data-testid="favorites.tab-stores">Lojas</button><button role="tab" aria-selected="${FTAB==='prod'}" onclick="FTAB='prod';redrawFavs()" data-testid="favorites.tab-products">Produtos</button></div>${offlineBar()}<div style="margin-top:8px;padding-bottom:110px">${favBody()}</div>`}
+function redrawFavs(){const b=$('#app .scr:not(.out) #favB');if(b)b.innerHTML=favInner()}
+function favoritas(){return `<section class="scr s-fvt" data-r="favoritas">${sb(false)}<div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button></div><div class="scroll" id="sc"><h1 class="pg-h">Favoritos</h1><div id="favB">${favInner()}</div></div>${tabbar('inicio')}</section>`}
+
+/* ---------- TELA: PÁGINA DE PROMOÇÃO ---------- */
+function promocao(){const end=Q.get('promo')==='fim';return `<section class="scr s-pro" data-r="promocao">${sb(false)}
+<div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button></div>
+<div class="scroll" id="sc">${offlineBar()}${end?voidBox('Esta promoção terminou','Veja o que está com desconto agora.','Ver ofertas','quickDisc()'):FALHA==='erro'?voidBox('Não conseguimos abrir a promoção','Confira sua conexão e tente de novo.','Tentar de novo',"setQ({},'promocao')"):`<div class="pimg" style="--bg:#1C1721" role="img" aria-label="Semana de ofertas">${ca('sneaker','#F4F2EE','right:-4%;top:4%;width:56%;aspect-ratio:1;transform:rotate(-12deg)','#C02EF0')}${ca('perfume','#D99A3D','left:8%;top:12%;width:34%;aspect-ratio:1;transform:rotate(-8deg)')}</div>
+ <h1 class="pg-h">Semana de ofertas</h1><p class="obj-p" style="padding-bottom:8px">Descontos que as próprias lojas colocaram. Até 31/12.</p>
+ ${['p6','p9','p2','p4','p20'].map(prodRow).join('')}<p class="obj-p" style="padding:14px 20px 40px">Preço e estoque são da loja e podem mudar.</p>`}</div></section>`}
+
+/* ---------- TELA: REVISAR PEDIDO (sem pagamento no app) ---------- */
+const where=()=>RECV==='retirada'?'retirada':'entrega';
+function pagamento(){const r=where();return `<section class="scr s-pay" data-r="pagamento">${sb(false)}
+<div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('sacola')">${ic('left',24)}</button></div>
+<div class="scroll" id="sc"><h1 class="pg-h">Revisar pedido</h1>
+ <div class="pwarn" data-testid="checkout.offline-warning"><b>O pagamento é direto com a loja</b><p>A Webag não cobra nada agora e não pede dados de cartão.</p></div>
+ ${offlineBar()}
+ <div class="blk sel" data-testid="checkout.pay-on-receive"><h2 id="pmT">Pagar na ${r}, direto à loja</h2><div role="radiogroup" aria-labelledby="pmT">${['Pix','Dinheiro'].map(m=>`<button class="pm" role="radio" aria-checked="${PAYM===m}" onclick="setPay('${m}')" data-testid="checkout.method-${m.toLowerCase()}"><i aria-hidden="true"></i>${m}</button>`).join('')}</div><div id="trocoW" ${PAYM==='Dinheiro'?'':'hidden'}><label style="font:700 14px/20px var(--fu)">Troco para quanto? (opcional)<input id="troco" inputmode="decimal" placeholder="Ex.: 200" data-testid="checkout.change-for"></label></div></div>
+ <div class="blk"><h2>${r==='retirada'?'Retirar em':'Entregar em'}</h2><b>${r==='retirada'?'Av. Dr. Lúcio, 88 · Moda Prima':ADDR}</b><button class="lnk" onclick="back('sacola')">Trocar</button></div>
+ <div class="blk"><h2>A loja fala com você neste WhatsApp</h2><b>(11) 90000-0000</b><button class="lnk" onclick="toast('Abre a edição do telefone')">Trocar</button></div>
+ <div class="sum" style="padding-bottom:190px"><div class="r"><span>Itens (${count()})</span><span>${money(subt())}</span></div><div class="r"><span>Entrega</span><span>${r==='entrega'?money(FEE):'Grátis'}</span></div><div class="tot"><b>A pagar</b>${price(total(),'xl2')}</div></div>
+</div>
+<div class="payfoot"><div id="payErr"></div><p>Você não paga agora. Pague ${money(total())} à loja quando ${r==='retirada'?'retirar':'receber'}.</p><button class="btn full ctr" id="payBtn" onclick="sendOrder(this)" data-testid="checkout.confirm">Fazer pedido</button></div></section>`}
+let PAYM='Pix';
+function setPay(m){PAYM=m;document.querySelectorAll('.pm').forEach(b=>b.setAttribute('aria-checked',b.textContent===m));const t=$('#trocoW');if(t)t.hidden=m!=='Dinheiro';$('#payErr').innerHTML='';hap(8)}
+function sendOrder(b){if(b.getAttribute('aria-busy'))return;
+ const tr=$('#troco');if(PAYM==='Dinheiro'&&tr&&tr.value&&parseFloat(tr.value.replace(',','.'))<total()){$('#payErr').innerHTML=`<p class="err" role="alert">O valor precisa ser pelo menos ${money(total())}.</p>`;tr.focus();return}
+ if(FALHA==='limite'){$('#payErr').innerHTML='<p class="err" role="alert">Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo. <button class="lnk" onclick="go(\'acompanha\')">Ver pedido</button></p>';return}
+ if(FALHA==='offline'){$('#payErr').innerHTML='<p class="err" role="alert">Conecte-se para fazer o pedido. Sua sacola está salva.</p>';return}
+ b.setAttribute('aria-busy','true');b.textContent='Enviando pedido…';
+ setTimeout(()=>{if(FALHA==='erro'){$('#payErr').innerHTML='<p class="err" role="alert">O pedido não foi enviado. Sua sacola continua salva.</p>';b.removeAttribute('aria-busy');b.textContent='Tentar de novo';return}go('confirmado')},RM?0:900)}
+
 /* ---------- Componentes ---------- */
 function bagbar(){const n=count();return `<button class="bagbar" id="bagbar" onclick="go('sacola')" aria-label="Ver sacola: ${n} itens, ${money(subt())}"><span class="bb-i">${ic('bag',24)}<b id="bbN">${n}</b></span><span class="bb-t"><b>Ver sacola</b><span>Moda Prima · ${n} itens</span></span>${price(subt(),'bb-p','bbP')}</button>`}
 function tabbar(on){const T=[['inicio','Início','home','homeF'],['busca','Busca','search','searchD'],['pedidos','Pedidos','orders','orders'],['conta','Conta','user','user']];return `<nav class="tab" aria-label="Navegação principal">${T.map(t=>{const cur=t[0]===on;return `<a href="#${t[0]}" class="${cur?'on':''}" ${cur?'aria-current="page"':''}>${ic(cur?t[3]:t[2],26)}${t[1]}</a>`}).join('')}</nav>`}
@@ -932,7 +1234,7 @@ ${tabbar(r)}
 function storeCard(id,big,arts){const s=ST[id];const off=EST==='fechado'||EST==='pausado';
  const chip=EST==='fechado'?`${ic('scooter',18,'icb')}Entrega volta às 9h`:EST==='pausado'?`${ic('scooter',18,'icb')}Entrega pausada`:`${ic('clock',18,'icb')}${s.t} min`;
  const al=EST==='fechado'?'Entregas voltam amanhã às 9 horas':EST==='pausado'?'Entregas pausadas agora':'Chega em '+s.t.replace('–',' a ')+' minutos';
- return `<a class="stc ${big?'big':''}" href="#loja" data-testid="home.store-card-${id}"><div class="cov" style="--sc:${s.c}"><span class="eta" data-testid="home.store-card-${id}.eta" aria-label="${al}">${chip}</span>${arts}<span class="mono">${s.ini}</span></div><h3>${s.n}</h3><p class="meta">${ic('star',14)}<b>${s.rate}</b>(${s.nrev}) · ${off?'Retire grátis':'Entrega R$ '+brl(s.fee)} · ${s.dist} km</p></a>`}
+ return `<div class="stw ${big?'big':''}"><a class="stc ${big?'big':''}" href="#loja" data-testid="home.store-card-${id}"><div class="cov" style="--sc:${s.c}"><span class="eta" data-testid="home.store-card-${id}.eta" aria-label="${al}">${chip}</span>${arts}<span class="mono">${s.ini}</span></div><h3>${s.n}</h3><p class="meta">${ic('star',14)}<b>${s.rate}</b>(${s.nrev}) · ${off?'Retire grátis':'Entrega R$ '+brl(s.fee)} · ${s.dist} km</p></a>${favBtn(id,'hfav')}</div>`}
 /* Faixa das entregas fechadas ou pausadas (Início) */
 function opsBanner(){if(EST!=='fechado'&&EST!=='pausado')return '';const f=EST==='fechado';
  return `<div class="opsb rv" style="--i:5" role="status" data-testid="home.ops-banner"><span class="ic">${ic('scooter',28,'ic2')}</span><div><b>${f?'Entregas voltam amanhã às 9h':'Entregas pausadas agora'}</b><span>${f?'Hoje ainda dá para retirar na loja.':'Retire grátis na loja ou tente daqui a pouco.'}</span></div></div>`}
@@ -945,30 +1247,24 @@ function oarea(){return `<section class="oarea rv" style="--i:4" data-testid="ho
  ${WAIT?`<div class="okbox" role="status" data-testid="waitlist.confirmed"><span class="ck">${ic('check',16)}</span><span><b>Anotado.</b>Avisamos você por e-mail quando a Webag chegar em Mairiporã.</span></div>`:`<button class="btn full ctr" onclick="waitSheet()" data-testid="waitlist.open">Avisar quando chegar</button>`}
  <button class="txtbtn" onclick="toast('Abre a lista de endereços salvos')" data-testid="home.change-address">Trocar endereço</button>
 </section>`}
-function waitSheet(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="waitlist.sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">Avisar quando chegar</h2><p>Usamos seu e-mail só para avisar quando a Webag chegar em Mairiporã. Você cancela quando quiser.</p><div class="mailrow">${ic('bell',24,'icb')}<div>maria.souza@gmail.com<span>E-mail da sua conta</span></div></div><button class="btn full ctr" onclick="closeSheet();WAIT=true;show()" data-testid="waitlist.confirm">Quero o aviso</button><button class="txtbtn ctr" onclick="closeSheet()" data-testid="waitlist.cancel">Agora não</button></div>`);$('#sheet').focus({preventScroll:true})}
+function waitSheet(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="waitlist.sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">Avisar quando chegar</h2><p>Usamos seu e-mail só para avisar quando a Webag chegar em Mairiporã. Você cancela quando quiser.</p><div class="mailrow">${ic('bell',24,'icb')}<div>maria@exemplo.com<span>E-mail da sua conta</span></div></div><button class="btn full ctr" onclick="closeSheet();WAIT=true;show()" data-testid="waitlist.confirm">Quero o aviso</button><button class="txtbtn ctr" onclick="closeSheet()" data-testid="waitlist.cancel">Agora não</button></div>`);$('#sheet').focus({preventScroll:true})}
 function offerCard(id,big,artCss){const p=PR[id];return `<a class="oc ${big?'big':''}" href="#loja"><div class="pl">${`<span class="off"><span>-${pct(p)}%</span></span>`}<div style="position:absolute;${artCss}">${art(p.k,p.c,'',p.k==='sneaker'?'#C02EF0':undefined)}</div></div><p class="onm">${p.n}</p><p class="pp">${price(p.p)}<s>R$ ${brl(p.old)}</s></p></a>`}
 function pcard(id,i){const p=PR[id];return `<div class="pc rv" style="--i:${i}" role="link" tabindex="0" aria-label="${p.n}, ${money(p.p)}" onclick="toProd(this)"><div class="pl">${art(p.k,p.c,'crop')}${p.old?`<span class="off"><span>-${pct(p)}%</span></span>`:''}</div><button class="add" aria-label="Adicionar ${p.n} à sacola" onclick="event.stopPropagation();quickAdd(this,'${id}')">${ic('plus',22)}</button><p class="pn">${p.n}</p><p class="pp">${price(p.p)}${p.old?`<s>R$ ${brl(p.old)}</s>`:''}</p></div>`}
 
 function dcard(id){const p=PR[id];return `<div class="dcard rv" role="link" tabindex="0" aria-label="${p.n}, ${money(p.p)}${p.old?`, antes ${money(p.old)}`:''}" onclick="toProd(this)"><div class="pl">${art(p.k,p.c,'crop')}${p.old?`<span class="off"><span>-${pct(p)}%</span></span>`:id==='p1'?'<span class="stk">Mais pedida</span>':''}</div><p class="pp">${price(p.p)}${p.old?`<s>R$ ${brl(p.old)}</s>`:''}</p><p class="pn">${p.n}</p></div>`}
-const CATS=[['Calçados','sneaker','#F4F2EE','sq'],['Beleza','perfume','#D99A3D','ci'],['Casa','vase','#EDE3D1','tz'],['Eletrônicos','phones','#5A6470','sq'],['Pet','racao','#D2553A','ci'],['Papelaria','notebook','#3E5C86','tz'],['Acessórios','relogio','#C7CCD3','sq'],['Presentes','cesta','#C8945A','ci']];
-function catStrip(){return `<nav class="cats rv" style="--i:4" aria-label="Categorias"><a class="cat big" href="#inicio" onclick="toast('Categoria Moda');return false"><span class="tile"></span>${art('dress','#C9B79B','c2')}${art('tee','#F2EFE9','c1')}<b>Moda</b></a>${CATS.map(c=>`<a class="cat ${c[3]}" href="#inicio" onclick="toast('Categoria ${c[0]}');return false"><span class="tile"></span>${art(c[1],c[2],'',c[1]==='sneaker'?'#C02EF0':c[1]==='cesta'?'#D6FF4A':undefined)}<span>${c[0]}</span></a>`).join('')}</nav>`}
-
 /* ---------- TELA: INÍCIO ---------- */
 function inicio(){const FA=EST==='fora-area';const n=FA?0:count();return `<section class="scr s-ini" data-r="inicio">${sb(true)}
 <div class="mini" id="mini"><span style="flex:none">${symW(42)}</span><button class="addr" onclick="toast('Abre a lista de endereços salvos')">${ic('pin',20,'ic2')}<span>${ADDR}</span>${ic('down',16)}</button><button class="ib ink" aria-label="Buscar" onclick="toast('Abre a busca com o teclado aberto')">${ic('search',22)}</button></div>
 <div class="scroll" id="sc">
- <header class="hh"><div class="hh-bg"></div>
-  <div class="hh-top rv" style="--i:0">${logoW(30)}<button class="ib bag" id="bagBtn" aria-label="Sacola: ${n} itens" onclick="go('sacola')">${ic('bag',24,'icb')}${n?`<b class="badge">${n}</b>`:''}</button></div>
-  <button class="addr rv" style="--i:1" aria-label="Entregar em ${ADDR}. Trocar endereço" onclick="toast('Abre a lista de endereços salvos')">${ic('pin',20,'ic2')}<span>${ADDR}</span>${ic('down',16)}</button>
-  <h1 class="rv" style="--i:2">O que vai<br>pra <span class="hl">sacola</span><br>hoje?</h1>
-  <div class="hh-art" aria-hidden="true">
-   ${bagSym('#6A1580','#C02EF0','ha-bag')}
-   <div class="ha-shoe">${art('sneaker','#F4F2EE','','#C02EF0')}</div>
-   <span class="stk ha-tag">-17%</span>
-  </div>
-  <button class="search rv" style="--i:3" onclick="toast('Abre a busca com o teclado aberto')">${ic('searchD',24,'ic2')}<span>Buscar produto ou loja</span></button>
+ <header class="hh2">
+  <h1 class="vh">Início</h1>
+  <div class="hh2-top rv" style="--i:0"><span style="flex:none" aria-hidden="true">${symW(38)}</span><button class="addr" aria-label="Entregar em ${ADDR}. Trocar endereço ou escolher retirada" onclick="toast('Abre os endereços, com a escolha Entrega ou Retirada')">${ic('pin',20,'ic2')}<span>${ADDR}</span>${ic('down',16)}</button><button class="ib bag" id="bagBtn" aria-label="Sacola: ${n} itens" onclick="go('sacola')">${ic('bag',24,'icb')}${n?`<b class="badge">${n}</b>`:''}</button></div>
+  <button class="search rv" style="--i:1" onclick="toast('Abre a busca com o teclado aberto')">${ic('searchD',24,'ic2')}<span>Buscar produto ou loja</span></button>
  </header>
- ${FA?oarea():`${catStrip()}
+ ${offlineBar()}
+ ${FA?oarea():`${carousel()||'<div style="height:44px"></div>'}
+ ${catGrid()}
+ ${filterChips()}
  ${opsBanner()}
  <div class="sh rv" style="--i:5"><h2>Abertas agora</h2><a class="lnk" href="#inicio" onclick="toast('Lista de todas as lojas');return false">Ver todas</a></div>
  <div class="hs rv" style="--i:6">
@@ -1003,7 +1299,7 @@ function lojaEta(){
  return `<p class="etaln rv" style="--i:4" data-testid="store.eta-line" aria-label="Pedindo agora, chega entre 18 horas e 45 minutos e 19 horas e 20 minutos">${ic('clock',22,'icb')}<span>Pedindo agora, chega entre <b>18:45 e 19:20</b></span></p>`}
 function loja(){const s=ST.moda;return `<section class="scr s-loja" data-r="loja" style="--sc:${s.c}">${sb(true)}
 <div class="mini light" id="mini"><button class="ib" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><b class="mini-t">Moda Prima</b><button class="ib" aria-label="Buscar nesta loja" onclick="toast('Busca dentro da loja')">${ic('search',22)}</button></div>
-<div class="topbtns" id="tb"><button class="ib" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><span class="sp"></span><button class="ib" aria-label="Buscar nesta loja" onclick="toast('Busca dentro da loja')">${ic('search',22)}</button><button class="ib fav" aria-label="Favoritar loja" aria-pressed="false" onclick="fav(this)">${ic('heart',22)}${ic('heartF',22)}</button></div>
+<div class="topbtns" id="tb"><button class="ib" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><span class="sp"></span><button class="ib" aria-label="Buscar nesta loja" onclick="toast('Busca dentro da loja')">${ic('search',22)}</button>${favBtn('moda')}</div>
 <div class="scroll" id="sc">
  <header class="cover" aria-hidden="true"><div class="bg"></div>
   ${ca('dress','#C9B79B','left:124px;top:86px;width:104px;height:104px;transform:rotate(-8deg);animation-delay:.05s')}
@@ -1018,11 +1314,13 @@ function loja(){const s=ST.moda;return `<section class="scr s-loja" data-r="loja
  <div class="stats rv" style="--i:3">
   <div><b id="stR" data-v="4.7">4,7</b><span>${ic('star',13)}96 avaliações</span></div>
   ${EST==='fora-loja'?'<div data-testid="store.eta"><b>—</b><span>não entrega aqui</span></div>':EST==='fechado'?'<div data-testid="store.eta"><b>9h</b><span>entregas voltam</span></div>':EST==='pausado'?'<div data-testid="store.eta"><b>—</b><span>entregas pausadas</span></div>':`<div data-testid="store.eta" aria-label="Chega em ${s.t.replace('–',' a ')} minutos"><b>${s.t}</b><span>min até você</span></div>`}
-  ${NODELIV?'<div><b>Grátis</b><span>retirada na loja</span></div>':'<div><b>R$ 5</b><span>entrega Webag</span></div>'}
+  ${NODELIV?'<div><b>Grátis</b><span>retirada na loja</span></div>':'<div><b>R$ 5</b><span>entrega</span></div>'}
  </div>
  ${lojaEta()}
+ ${offlineBar()}
+ ${followRow('moda')}
+ <article class="news" data-testid="store.news"><div class="news-img" aria-hidden="true">${ca('dress','#C9B79B','left:14%;top:4%;width:44%;aspect-ratio:1;transform:rotate(-8deg)')}${ca('tee','#F2EFE9','right:12%;top:8%;width:42%;aspect-ratio:1;transform:rotate(8deg)')}</div><div><small>Novidade · hoje</small><p><b>Linho na loja</b></p><p>Chegaram as peças de linho, do P ao GG.</p><button class="lnk" onclick="toast('Abre os motivos de denúncia')" data-testid="store.news-report">Denunciar</button></div></article>
  <div class="tix rv" style="--i:4" aria-label="Cupons e vantagens da loja">
-  <button class="tk" onclick="toast('Cupom MODA10 salvo. Vale em compras acima de R$ 99.')">${ic('ticket',26,'icb')}<span><b>R$ 10 off</b><span>acima de R$ 99</span></span></button>
   <button class="tk" onclick="toast('Abre: endereço, horário e mapa da loja')">${ic('shop',26,'icb')}<span><b>Retire grátis</b><span>Av. Dr. Lúcio, 88</span></span></button>
   <button class="tk" onclick="toast('Abre: como funciona a troca')">${ic('shield',26,'icb')}<span><b>Troca em 7 dias</b><span>pedida pelo app</span></span></button>
  </div>
@@ -1062,7 +1360,7 @@ function produto(){const p=PR.p1,n=count();return `<section class="scr s-prod" d
   <div class="prow">${price(p.p,'xl')}<a class="rate" href="#produto" onclick="toast('Abre as avaliações');return false"><b>${ic('star',16)}4,7</b><span>38 avaliações</span></a></div>
   <div id="opts">${prodOpts()}</div>
   <div class="facts">
-   <div class="fact" data-testid="product.eta">${EST==='fora-loja'?`<span class="ic">${ic('pin',24,'icb')}</span><div><b>Não entrega no seu endereço</b><span>Retire grátis na loja · Av. Dr. Lúcio, 88</span></div>`:EST==='fechado'?`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Entregas voltam amanhã às 9h</b><span>Hoje dá para retirar grátis na loja até 21h</span></div>`:EST==='pausado'?`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Entregas pausadas agora</b><span>Retire grátis na loja · Av. Dr. Lúcio, 88</span></div>`:`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Chega hoje entre 18:45 e 19:20</b><span>Entrega Webag R$ 5,00 · ou retire grátis na loja</span></div>`}</div>
+   <div class="fact" data-testid="product.eta">${EST==='fora-loja'?`<span class="ic">${ic('pin',24,'icb')}</span><div><b>Não entrega no seu endereço</b><span>Retire grátis na loja · Av. Dr. Lúcio, 88</span></div>`:EST==='fechado'?`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Entregas voltam amanhã às 9h</b><span>Hoje dá para retirar grátis na loja até 21h</span></div>`:EST==='pausado'?`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Entregas pausadas agora</b><span>Retire grátis na loja · Av. Dr. Lúcio, 88</span></div>`:`<span class="ic">${ic('scooter',24,'icb')}</span><div><b>Chega hoje entre 18:45 e 19:20</b><span>Entrega R$ 5,00 · ou retire grátis na loja</span></div>`}</div>
    <div class="fact"><span class="ic">${ic('shield',24,'icb')}</span><div><b>Troca pelo app</b><span>Até 7 dias depois de receber</span></div></div>
   </div>
   <div class="desc"><h2>Sobre a peça</h2><p>Algodão penteado de 160 g/m², gola reforçada e caimento reto. Lavar do avesso, até 30 graus.</p></div>
@@ -1084,23 +1382,20 @@ function sacola(){return `<section class="scr s-sac" data-r="sacola">${sb(false)
  <div class="sug rv" style="--i:3">${['p20','p1b','p2','p3'].map(sug).join('')}</div>
  <h2 class="h3 rv" style="--i:4">Como receber</h2>
  <div class="recv rv" style="--i:5" role="radiogroup" aria-label="Como receber">
-  ${NODELIV?`<button class="rc dis" role="radio" aria-checked="false" aria-disabled="true" onclick="setRecv('entrega')" data-testid="cart.receive-delivery">${ic('scooter',28,'icb')}<b>Entrega Webag</b><span>${EST==='fora-loja'?'Não entrega aqui':EST==='fechado'?'Volta amanhã às 9h':'Pausada agora'}</span><span class="v">—</span></button>`:`<button class="rc ${RECV==='entrega'?'on':''}" role="radio" aria-checked="${RECV==='entrega'}" onclick="setRecv('entrega')" data-testid="cart.receive-delivery" aria-label="Entrega Webag, chega entre 18 horas e 45 minutos e 19 horas e 20 minutos, 5 reais">${ic('scooter',28,'icb')}<b>Entrega Webag</b><span style="font-variant-numeric:tabular-nums">${ETA}</span><span class="v">R$ 5,00</span><span class="ck">${ic('check',16)}</span></button>`}
+  ${NODELIV?`<button class="rc dis" role="radio" aria-checked="false" aria-disabled="true" onclick="setRecv('entrega')" data-testid="cart.receive-delivery">${ic('scooter',28,'icb')}<b>Entrega</b><span>${EST==='fora-loja'?'Não entrega aqui':EST==='fechado'?'Volta amanhã às 9h':'Pausada agora'}</span><span class="v">—</span></button>`:`<button class="rc ${RECV==='entrega'?'on':''}" role="radio" aria-checked="${RECV==='entrega'}" onclick="setRecv('entrega')" data-testid="cart.receive-delivery" aria-label="Entrega, chega entre 18 horas e 45 minutos e 19 horas e 20 minutos, 5 reais">${ic('scooter',28,'icb')}<b>Entrega</b><span style="font-variant-numeric:tabular-nums">${ETA}</span><span class="v">R$ 5,00</span><span class="ck">${ic('check',16)}</span></button>`}
   <button class="rc ${RECV==='retirada'?'on':''}" role="radio" aria-checked="${RECV==='retirada'}" onclick="setRecv('retirada')" data-testid="cart.receive-pickup">${ic('shop',28,'icb')}<b>Retirar na loja</b><span>Av. Dr. Lúcio, 88</span><span class="v">Grátis</span><span class="ck">${ic('check',16)}</span></button>
  </div>
  <div class="rv" style="--i:5;padding:0 20px" data-testid="cart.eta">${EST==='fora-loja'?`<div class="oor in" role="status"><span class="ic">${ic('pin',24,'icb')}</span><div><b>A entrega não chega no seu endereço</b><p>${ADDR} fica longe demais desta loja. Retire grátis na loja ou troque o endereço.</p><div class="acts"><button class="lnk" onclick="toast('Abre a lista de endereços salvos')" data-testid="cart.change-address">Trocar endereço</button></div></div></div>`:EST==='fechado'?`<p class="etaln in">${ic('clock',22,'icb')}<span>As entregas de hoje acabaram às 20h. Hoje dá para retirar na loja até 21h.</span></p>`:EST==='pausado'?`<p class="etaln in">${ic('clock',22,'icb')}<span>As entregas estão pausadas agora. Retire grátis na loja ou tente daqui a pouco.</span></p>`:`<p class="etaln in">${ic('clock',22,'icb')}<span>O horário conta a partir do pagamento aprovado.</span></p>`}</div>
- <button class="irow coupon rv" style="--i:6" onclick="toast('Abre a folha de cupons')"><span class="ic">${ic('ticket',24,'icb')}</span><span class="t"><b>Adicionar cupom</b><span>BEMVINDO10 disponível pra você</span></span>${ic('right',20)}</button>
  <h2 class="h3 rv" style="--i:7">Resumo de valores</h2>
  <div class="sum rv" style="--i:7">
   <div class="r"><span id="sSubL">Subtotal (${count()} itens)</span><span id="sSub">${money(subt())}</span></div>
-  <div class="r"><span>Entrega Webag</span><span id="sFee">${RECV==='entrega'?money(FEE):RECV?'Grátis':'—'}</span></div>
-  <div class="r"><span style="display:flex;align-items:center">Taxa de serviço<button class="info" aria-label="O que é a taxa de serviço" onclick="toast('Mantém o app e o suporte. Já está no total.')">i</button></span><span>${money(SVC)}</span></div>
-  <div class="r"><span>Cupom</span><span style="font-weight:400;color:var(--n6)">Nenhum aplicado</span></div>
+  <div class="r"><span>Entrega</span><span id="sFee">${RECV==='entrega'?money(FEE):RECV?'Grátis':'—'}</span></div>
   <div class="bdiv" aria-hidden="true" style="margin:10px 0"><i></i><i></i><i></i></div>
   <div class="tot"><b>Total</b>${price(total(),'xl2','sTot')}</div>
  </div>
- <p class="fine">${ic('shield',20,'icb')}Você escolhe como pagar no próximo passo.</p>
+ <p class="fine">${ic('shield',20,'icb')}Você não paga nada agora. O pagamento é direto com a loja.</p>
 </div>
-<div class="pbar"><button class="btn full ${RECV?'':'off'}" id="cta" ${RECV?'':'aria-disabled="true"'} onclick="goPay()" data-testid="cart.checkout"><span id="ctaL">${RECV?'Ir para o pagamento':'Escolha como receber'}</span><span class="bp" id="ctaT" data-v="${total()}">${money(total())}</span></button></div>
+<div class="pbar"><button class="btn full ${RECV?'':'off'}" id="cta" ${RECV?'':'aria-disabled="true"'} onclick="goPay()" data-testid="cart.checkout"><span id="ctaL">${RECV?'Revisar pedido':'Escolha como receber'}</span><span class="bp" id="ctaT" data-v="${total()}">${money(total())}</span></button></div>
 </section>`}
 
 /* ---------- TELA: PEDIDO CONFIRMADO ---------- */
@@ -1116,14 +1411,14 @@ function confirmado(){return `<section class="scr s-ok" data-r="confirmado">${sb
  <i class="dc" style="left:70px;top:14px;width:10px;height:10px;border-radius:50%;background:var(--r3);animation-delay:.85s"></i>
 </div>
 <div class="ok-txt" role="status">
- <h1>Pedido feito.</h1>
- <p class="sub">Agora é com a gente.</p>
- <p class="eta-l">Chega entre</p>
- <p class="eta" data-testid="order-confirmed.eta">${ETA_C}</p>
+ <h1>Pedido enviado.</h1>
+ <p class="sub">A loja ainda vai aceitar.</p>
+ <p class="eta-l">${RECV==='retirada'?'Retirada prevista':'Previsão de chegada'}</p>
+ <p class="eta" data-testid="order-confirmed.eta">${RECV==='retirada'?'30 a 40 min':ETA_C}</p>
 </div>
 <div class="ok-panel">
  <div class="op-card">
-  <div class="op-row"><span class="op-th" aria-hidden="true"><i>${art('tee','#26231F','crop')}</i><i>${art('purse','#A8693A','crop')}</i></span><span class="t"><b>Moda Prima · 2 itens</b><span>R$ 156,79 pago no app · pedido #4821</span></span></div>
+  <div class="op-row"><span class="op-th" aria-hidden="true"><i>${art('tee','#26231F','crop')}</i><i>${art('purse','#A8693A','crop')}</i></span><span class="t"><b>Moda Prima · pedido #4821</b><span>A pagar: ${money(total())} em ${PAYM==='Pix'?'Pix':'dinheiro'}, na ${where()}</span></span></div>
   <div class="op-row op-push" onclick="pushT()"><span class="op-ic">${ic('bell',24,'ic2')}</span><span class="t"><b id="pushB">Avisar a cada etapa</b><span id="pushS">Só sobre este pedido. Sem propaganda.</span></span><button class="swi" id="swi" role="switch" aria-checked="false" aria-labelledby="pushB" onclick="event.stopPropagation();pushT()"></button></div>
  </div>
  <button class="btn white" onclick="go('acompanha')">Acompanhar pedido</button>
@@ -1153,7 +1448,7 @@ function segHtml(){return STAGES.map((s,i)=>`<i class="${i<STAGE||DONE_ALL?'done
 function segL(){const s=STAGES[STAGE];return `<p class="seg-l ${STAGE>1?'r':''}" id="tL" style="${STAGE>1?'':`padding-left:${STAGE*20}%`}"><b>Etapa ${STAGE+1} de 5</b>· ${s.l}</p>`}
 /* Cabeçalho do acompanhamento conforme o estado da faixa (onda-7-eta-atraso.md §T6) */
 function trkHead(){const s=STAGES[STAGE];
- if(EST==='cancelado')return {now:`${ic('close',16)}<span>Cancelado · ${TS.clock}</span>`,late:1,h:'Pedido cancelado',ill:'',seg:0,eta:`<p class="eta-l">Devolvemos</p><p class="eta" data-testid="tracking.refund">R$ 156,79</p><p class="eta-s">O valor inteiro, com a entrega.</p>`};
+ if(EST==='cancelado')return {now:`${ic('close',16)}<span>Cancelado · ${TS.clock}</span>`,late:1,h:'Pedido cancelado',ill:'',seg:0,eta:`<p class="eta-l">Você não paga nada</p><p class="eta" data-testid="tracking.refund">R$ 0,00</p><p class="eta-s">Nada foi cobrado no app.</p>`};
  if(TS.late)return {now:`${ic('danger',18)}<span>Atrasado · ${TS.clock}</span>`,late:1,h:'Passou do horário previsto',ill:s.ill,seg:1,eta:`<p class="eta-l">Previsto entre</p><p class="eta was" data-testid="tracking.eta">${ETA}</p><p class="late-n">Passou ${TS.late} min. Já estamos cuidando disso.</p>`};
  if(EST==='ajustada')return {now:`<i class="pulse"></i><span id="tNow">Agora · ${TS.clock}</span>`,h:s.h,ill:s.ill,seg:1,eta:`<p class="eta-l">Agora chega mais cedo</p><p class="eta" data-testid="tracking.eta">18:40 – 19:05</p><p class="old" data-testid="tracking.earlier">Antes: <s>${ETA}</s></p>`};
  if(EST==='compensacao')return {now:`${ic('check',16)}<span>Entregue · 19:52</span>`,late:1,h:'Pedido entregue',ill:'done',seg:1,eta:`<p class="eta-l">Entregue às</p><p class="eta" data-testid="tracking.eta">19:52</p><p class="eta-s">Previsto entre ${ETA}.</p>`};
@@ -1164,18 +1459,17 @@ function lateCard(){
  const wa=`<button class="lnk" onclick="toast('Abre o WhatsApp da Webag com o número do pedido')" data-testid="tracking.late-contact">Falar com a Webag</button>`;
  if(EST==='atrasando')return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Seu pedido está demorando mais que o previsto</h2><p>Já estamos cuidando disso. Se passar de <b>19:35</b>, você pode cancelar sem custo.</p><div class="bt2"><button class="btn ink full" onclick="toast('Abre o WhatsApp da Webag com o número do pedido')" data-testid="tracking.late-contact">${ic('wa',20)}Falar com a Webag</button></div></section>`;
  if(EST==='atrasado'){
-  if(LSTEP==='wait')return `<section class="latec" role="status" data-testid="tracking.late-banner"><h2>Combinado, seguimos</h2><p>Quando o pedido chegar, você ganha <b>entrega grátis no próximo pedido</b>. Se mudar de ideia antes de ele sair da loja, ainda dá para cancelar sem custo.</p><button class="lnk" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button>${wa}</section>`;
-  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Você pode cancelar sem custo e receber <b>R$ 156,79</b> de volta, com a entrega. Se preferir esperar, ganha entrega grátis no próximo pedido.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='wait';redrawLate()" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button></div>${wa}</section>`}
+  if(LSTEP==='wait')return `<section class="latec" role="status" data-testid="tracking.late-banner"><h2>Combinado, seguimos</h2><p>Se mudar de ideia antes de ele sair da loja, ainda dá para cancelar sem custo.</p><button class="lnk" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button>${wa}</section>`;
+  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Você pode cancelar sem custo: nada foi cobrado.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='wait';redrawLate()" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="lateCancel()" data-testid="tracking.late-cancel">Cancelar sem custo</button></div>${wa}</section>`}
  if(EST==='atrasado-saiu'){
-  if(LSTEP==='sent')return `<section class="latec" role="status" data-testid="tracking.late-request-sent"><h2>Pedido de cancelamento enviado</h2><p>A Webag responde até <b>19:48</b>. Sem resposta, cancelamos e devolvemos o valor inteiro, com a entrega.</p>${wa}<div class="sim2"><button onclick="LSTEP='eta10';redrawLate()">Simular: a Webag avisa que chega (só no protótipo)</button><button onclick="LSTEP='ok';redrawLate()">Simular: cancelamento aceito (só no protótipo)</button></div></section>`;
-  if(LSTEP==='eta10')return `<section class="latec" role="status"><h2>Chega até 19:48</h2><p>O motoboy está perto. Se não chegar até lá, o cancelamento é aceito sozinho e devolvemos o valor inteiro.</p>${wa}</section>`;
-  if(LSTEP==='ok')return `<section class="latec" role="status"><h2>Cancelamento aceito</h2><p>O motoboy devolve o pedido à loja. Devolvemos <b>R$ 156,79</b>, com a entrega, em até 1 dia útil, na mesma forma de pagamento.</p>${wa}</section>`;
-  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Seu pedido já está com o motoboy. Se quiser cancelar mesmo assim, a Webag responde em até 10 min. Sem resposta, o cancelamento é aceito.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='keep';toast('Combinado. Quando chegar, você ganha entrega grátis no próximo pedido.')" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="LSTEP='sent';redrawLate()" data-testid="tracking.late-request-cancel">Pedir cancelamento</button></div>${wa}</section>`}
- if(EST==='cancelado')return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-cancelled"><h2>Cancelado sem custo</h2><p>Devolvemos <b>R$ 156,79</b>, com a entrega, na mesma forma de pagamento. Cai em até 1 dia útil. Os itens voltaram para a loja.</p><div class="bt2"><button class="btn ink full" onclick="go('inicio')">Voltar ao início</button></div></section>`;
- if(EST==='compensacao')return `<section class="tkt rv" style="--i:4" data-testid="tracking.compensation"><span class="ic">${ic('ticket',30,'ic2')}</span><div><b>Entrega grátis no próximo pedido</b><p>Pedimos desculpas pelo atraso. Vale por 30 dias, em pedidos com entrega.</p><button class="lnk" onclick="toast('Abre Meus cupons')" data-testid="tracking.compensation-open">Ver meus cupons</button></div></section>`;
+  if(LSTEP==='sent')return `<section class="latec" role="status" data-testid="tracking.late-request-sent"><h2>Pedido de cancelamento enviado</h2><p>A Webag responde até <b>19:48</b>. Sem resposta, cancelamos. Nada foi cobrado.</p>${wa}<div class="sim2"><button onclick="LSTEP='eta10';redrawLate()">Simular: a Webag avisa que chega (só no protótipo)</button><button onclick="LSTEP='ok';redrawLate()">Simular: cancelamento aceito (só no protótipo)</button></div></section>`;
+  if(LSTEP==='eta10')return `<section class="latec" role="status"><h2>Chega até 19:48</h2><p>O motoboy está perto. Se não chegar até lá, o cancelamento é aceito sozinho. Nada foi cobrado.</p>${wa}</section>`;
+  if(LSTEP==='ok')return `<section class="latec" role="status"><h2>Cancelamento aceito</h2><p>O motoboy devolve o pedido à loja. Você não paga nada.</p>${wa}</section>`;
+  return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-banner"><h2>Passamos do prazo</h2><p>Seu pedido já está com o motoboy. Se quiser cancelar mesmo assim, a Webag responde em até 10 min. Sem resposta, o cancelamento é aceito.</p><div class="bt2"><button class="btn alt full" onclick="LSTEP='keep';toast('Combinado. Avisamos quando chegar.')" data-testid="tracking.late-wait">Continuar esperando</button><button class="btn alt full" onclick="LSTEP='sent';redrawLate()" data-testid="tracking.late-request-cancel">Pedir cancelamento</button></div>${wa}</section>`}
+ if(EST==='cancelado')return `<section class="latec rv" style="--i:4" role="status" data-testid="tracking.late-cancelled"><h2>Cancelado sem custo</h2><p>Nada foi cobrado. Os itens voltaram para a loja.</p><div class="bt2"><button class="btn ink full" onclick="go('inicio')">Voltar ao início</button></div></section>`;
  return ''}
 function redrawLate(){const c=$('#lateW');if(c){c.innerHTML=lateCard();const f=c.querySelector('h2');if(f){f.setAttribute('tabindex','-1');f.focus({preventScroll:true})}}}
-function lateCancel(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="tracking.late-cancel-sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">Cancelar o pedido #4821?</h2><p>Você recebe <b>R$ 156,79</b> de volta, com a entrega, em até 1 dia útil, na mesma forma de pagamento. Os itens voltam para a loja.</p><button class="btn full danger" onclick="setEst('cancelado','acompanha')" data-testid="tracking.late-cancel-confirm">Cancelar pedido</button><button class="txtbtn ctr" onclick="closeSheet()">Voltar</button></div>`);$('#sheet').focus({preventScroll:true})}
+function lateCancel(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="tracking.late-cancel-sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">Cancelar o pedido #4821?</h2><p>Nada foi cobrado, então não há valor a devolver. Os itens voltam para a loja.</p><button class="btn full danger" onclick="setEst('cancelado','acompanha')" data-testid="tracking.late-cancel-confirm">Cancelar pedido</button><button class="txtbtn ctr" onclick="closeSheet()">Voltar</button></div>`);$('#sheet').focus({preventScroll:true})}
 function acompanha(){const s=STAGES[STAGE],H=trkHead(),canc=EST==='cancelado';return `<section class="scr s-trk" data-r="acompanha">${sb(true,TS.clock)}
 <div class="scroll" id="sc">
  <header class="trk"><div class="trk-bg"></div>
@@ -1192,7 +1486,7 @@ function acompanha(){const s=STAGES[STAGE],H=trkHead(),canc=EST==='cancelado';re
  ${canc?'':`<h2 class="tl-h">Etapas</h2>
  <ol class="tl" id="tl">${tlHtml()}</ol>`}
  <div class="cardc"><span class="mono-s">MP</span><div class="t"><b>Moda Prima</b><span>Dúvida sobre os itens? Fale com a loja.</span></div><button class="btn wa" onclick="toast('Abre o WhatsApp da loja com o número do pedido')">${ic('wa',20)}WhatsApp</button></div>
- <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>Rua das Palmeiras, 120</b><span>2 itens · R$ 156,79 no PIX</span></div>${ic('right',20)}</div>
+ <div class="cardc"><span class="ic" style="width:32px;display:grid;place-items:center">${ic('pin',26,'icb')}</span><div class="t"><b>Rua das Palmeiras, 120</b><span>2 itens · R$ 154,80 a pagar na entrega</span></div>${ic('right',20)}</div>
  ${EST==='normal'?'<button class="sim" onclick="nextStage()">Simular próxima etapa (só no protótipo)</button>':'<div style="height:44px"></div>'}
 </div>
 </section>`}
@@ -1242,10 +1536,12 @@ function objetos(){const fx=(k,c)=>k==='sneaker'?(lum(c)<.5?'#D6FF4A':'#C02EF0')
 const sk=(w,h,r=10,c='')=>`<i class="sk ${c}" style="width:${w};height:${h}px;border-radius:${r}px"></i>`;
 const SKL='<p class="vh" role="status">Carregando</p>';
 const W3='calc((100% - 28px) / 3)',W2='calc((100% - 14px) / 2)';
+const skList=(r,tab)=>`<section class="scr" data-r="${r}" aria-busy="true">${sb(false)}<div class="scroll"><div style="padding:64px 16px 0">${sk('100%',48,14)}</div>${Array(5).fill(0).map(()=>`<div class="sk-row" style="padding:16px 16px 0">${sk('88px',96,16)}<span class="sk-col" style="flex:1">${sk('80%',18,6)}${sk('55%',14,6)}${sk('40%',22,6)}</span></div>`).join('')}</div>${SKL}${tabbar(tab)}</section>`;
 const SK={
 inicio:()=>`<section class="scr s-ini" data-r="inicio" aria-busy="true">${sb(true)}<div class="scroll">
- <header class="hh"><div class="hh-bg"></div><div class="hh-top">${logoW(30)}<span class="ib bag">${ic('bag',24,'icb')}</span></div><span class="addr">${ic('pin',20,'ic2')}<span>Rua das Palmeiras, 120</span>${ic('down',16)}</span><h1>O que vai<br>pra <span class="hl">sacola</span><br>hoje?</h1><span class="search">${ic('searchD',24,'ic2')}<span>Buscar produto ou loja</span></span></header>
- <div class="sk-cats">${sk('148px',114,26)}${[24,44,24].map(r=>`<span class="sk-col c">${sk('88px',88,r)}${sk('58px',12,6)}</span>`).join('')}</div>
+ <header class="hh2"><div class="hh2-top">${symW(38)}<span class="addr">${ic('pin',20,'ic2')}<span>Rua das Palmeiras, 120</span>${ic('down',16)}</span><span class="ib bag">${ic('bag',24,'icb')}</span></div><span class="search">${ic('searchD',24,'ic2')}<span>Buscar produto ou loja</span></span></header>
+ <div style="padding:52px 20px 16px">${sk('100%',170,16)}</div>
+ <div class="cgrid">${Array(9).fill(0).map(()=>`<span class="sk-col c">${sk('52px',52,16)}${sk('44px',10,5)}</span>`).join('')}</div>
  <div class="sk-sh">${sk('200px',30,8)}${sk('72px',16,6)}</div>
  <div class="sk-row">${[300,236].map(w=>`<span class="sk-col">${sk(w+'px',172,24)}${sk('150px',20,6)}${sk('210px',14,6)}</span>`).join('')}</div>
 </div>${SKL}${tabbar('inicio')}</section>`,
@@ -1274,7 +1570,11 @@ sacola:()=>`<section class="scr s-sac" data-r="sacola" aria-busy="true">${sb(fal
  <div class="sk-row" style="padding-top:12px">${sk(W2,132,20)}${sk(W2,132,20)}</div>
 </div><div class="pbar"><span class="btn full off"><span>Calculando o total</span></span></div>${SKL}</section>`,
 confirmado:()=>`<section class="scr s-ok" data-r="confirmado" aria-busy="true">${sb(true)}
-<div class="ok-load" role="status"><div class="ld" aria-hidden="true"><i></i><i></i><i></i></div><h1>Confirmando seu pagamento</h1><p>Leva poucos segundos. Se fechar o app, o pedido continua valendo.</p></div></section>`,
+<div class="ok-load" role="status"><div class="ld" aria-hidden="true"><i></i><i></i><i></i></div><h1>Enviando seu pedido</h1><p>Leva poucos segundos. Nada é cobrado agora.</p></div></section>`,
+resultados:()=>skList('resultados','busca'),
+favoritas:()=>skList('favoritas','inicio'),
+promocao:()=>`<section class="scr s-pro" data-r="promocao" aria-busy="true">${sb(false)}<div class="pg-top"><button class="ib soft" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button></div><div class="scroll"><div class="sk-l" style="margin-top:14px">${sk('100%',174,16)}${sk('230px',32,8)}${sk('100%',96,16)}${sk('100%',96,16)}${sk('100%',96,16)}</div></div>${SKL}</section>`,
+pagamento:()=>`<section class="scr s-pay" data-r="pagamento" aria-busy="true">${sb(false)}<div class="scroll"><h1 class="pg-h" style="padding-top:110px">Revisar pedido</h1><div class="sk-l" style="margin-top:18px">${sk('100%',96,20)}${sk('100%',96,18)}${sk('100%',96,18)}</div></div><div class="payfoot"><span class="btn full off"><span>Calculando o total</span></span></div>${SKL}</section>`,
 acompanha:()=>`<section class="scr s-trk" data-r="acompanha" aria-busy="true">${sb(true,'18:15')}<div class="scroll">
  <header class="trk"><div class="trk-bg"></div><div class="trk-top"><button class="ib dk2" aria-label="Voltar" onclick="back('inicio')">${ic('left',24)}</button><b>Pedido #4821</b></div>
  <div class="sk-l" style="padding:0;margin-top:22px;gap:12px">${sk('110px',14,6,'d')}${sk('200px',34,8,'d')}${sk('160px',34,8,'d')}</div>
@@ -1295,7 +1595,7 @@ function addrSheet(host){if(!host||$('#sheet'))return;host.insertAdjacentHTML('b
 function closeSheet(){['#scrim','#sheet'].forEach(s=>{const e=$(s);if(e)e.remove()})}
 
 /* ---------- Roteador e transições ---------- */
-const R={inicio,loja,produto,sacola,confirmado,acompanha,pedidos,objetos,busca:()=>fora('busca','Busca'),conta:()=>fora('conta','Conta')};
+const R={inicio,loja,produto,sacola,pagamento,confirmado,acompanha,pedidos,objetos,resultados,favoritas,promocao,busca:resultados,conta:()=>fora('conta','Conta')};
 const LOAD=Q.has('carregando');
 const AFTER={};
 let HIST=[];
@@ -1322,14 +1622,14 @@ let SEEN_ADDR=false,SEEN_F=false;
 /* Onda 7: tela inicial de cada estado e folha aberta por &folha=1 */
 const DEF={ajustada:'sacola',atrasando:'acompanha',atrasado:'acompanha','atrasado-saiu':'acompanha',cancelado:'acompanha',compensacao:'acompanha','fora-loja':'loja','fora-area':'inicio',fechado:'inicio',pausado:'inicio'};
 const FOLHA={ajustada:['sacola',()=>etaSheet()],'fora-area':['inicio',()=>waitSheet()],atrasado:['acompanha',()=>lateCancel()]};
-function etaSheet(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="cart.eta-changed-sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">O horário mudou</h2><p>A previsão mudou desde que você abriu a sacola. Confira antes de pagar.</p><div class="cmp"><div><span>Antes</span><s>${ETA}</s></div><div><span>Agora chega entre</span><b>19:00 – 19:35</b></div></div><button class="btn full ctr" onclick="closeSheet();SEEN_ETA=true;ETA_C='19:00 – 19:35';go('confirmado')" data-testid="cart.eta-changed-accept">Continuar com o novo horário</button><button class="txtbtn ctr" onclick="closeSheet()" data-testid="cart.eta-changed-back">Voltar à sacola</button></div>`);$('#sheet').focus({preventScroll:true})}
-function goPay(){if(!RECV){toast('Escolha entrega ou retirada para continuar.');const g=$('.recv');if(g){g.classList.remove('shake2');void g.offsetWidth;g.classList.add('shake2')}hap(30);return}if(EST==='ajustada'&&!SEEN_ETA&&RECV==='entrega'){etaSheet();return}go('confirmado')}
+function etaSheet(){const host=$('#app .scr:not(.out)');if(!host||$('#sheet'))return;host.insertAdjacentHTML('beforeend',`<div class="scrim" id="scrim" onclick="closeSheet()"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" tabindex="-1" data-testid="cart.eta-changed-sheet"><i class="grab" aria-hidden="true"></i><h2 id="shT">O horário mudou</h2><p>A previsão mudou desde que você abriu a sacola. Confira antes de pagar.</p><div class="cmp"><div><span>Antes</span><s>${ETA}</s></div><div><span>Agora chega entre</span><b>19:00 – 19:35</b></div></div><button class="btn full ctr" onclick="closeSheet();SEEN_ETA=true;ETA_C='19:00 – 19:35';go('pagamento')" data-testid="cart.eta-changed-accept">Continuar com o novo horário</button><button class="txtbtn ctr" onclick="closeSheet()" data-testid="cart.eta-changed-back">Voltar à sacola</button></div>`);$('#sheet').focus({preventScroll:true})}
+function goPay(){if(!RECV){toast('Escolha entrega ou retirada para continuar.');const g=$('.recv');if(g){g.classList.remove('shake2');void g.offsetWidth;g.classList.add('shake2')}hap(30);return}if(EST==='ajustada'&&!SEEN_ETA&&RECV==='entrega'){etaSheet();return}go('pagamento')}
 window.addEventListener('hashchange',show);
 
 function onMini(el,th,light){const sc=el.querySelector('.scroll'),mini=el.querySelector('.mini'),tb=el.querySelector('.topbtns'),sbar=el.querySelector('.sb');if(!sc||!mini)return;sc.addEventListener('scroll',()=>{const on=sc.scrollTop>th;mini.classList.toggle('on',on);if(tb)tb.classList.toggle('hide',on);if(light&&sbar)sbar.classList.toggle('dk',!on)},{passive:true})}
 
 /* Início */
-AFTER.inicio=el=>onMini(el,250,false);
+AFTER.inicio=el=>{onMini(el,120,false);carInit(el)};
 
 /* Loja */
 AFTER.loja=el=>{
@@ -1360,7 +1660,7 @@ function sugAdd(btn,id){const p=PR[id];if(NEEDS_VAR[p.k]){toast('Escolha o taman
 function iq(i,d){const x=CART[i];if(!x)return;hap(6);if(x.q+d<=0){const row=$('#it'+i),removed=CART[i];row.classList.add('gone');CART[i]=null;setTimeout(()=>{updTotalsSafe()},10);toast(PR[removed.id].n+' saiu da sacola',['Desfazer',()=>{CART[i]=removed;row.classList.remove('gone');updTotalsSafe()}]);return}x.q+=d;const row=$('#it'+i);row.outerHTML=itemRow(x,i);updTotalsSafe()}
 function updTotalsSafe(){const keep=CART;CART=keep.filter(Boolean);updTotals();CART=keep}
 function setRecv(m){if(m==='entrega'&&NODELIV){toast(EST==='fora-loja'?'Esta loja não entrega em '+ADDR+'. Retire na loja ou troque o endereço.':EST==='fechado'?'As entregas voltam amanhã às 9h. Hoje dá para retirar na loja.':'As entregas estão pausadas agora. Retire na loja.');hap(30);return}
- if(RECV===m)return;RECV=m;hap(8);document.querySelectorAll('.rc').forEach((b,i)=>{const on=(i===0)===(m==='entrega');b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});updTotalsSafe();const c=$('#cta');if(c){c.classList.remove('off');c.removeAttribute('aria-disabled');$('#ctaL').textContent='Ir para o pagamento'}}
+ if(RECV===m)return;RECV=m;hap(8);document.querySelectorAll('.rc').forEach((b,i)=>{const on=(i===0)===(m==='entrega');b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});updTotalsSafe();const c=$('#cta');if(c){c.classList.remove('off');c.removeAttribute('aria-disabled');$('#ctaL').textContent='Revisar pedido'}}
 
 /* Confirmado */
 AFTER.confirmado=el=>{hap(20);if(RM)return;setTimeout(()=>confetti(el.querySelector('#cfx'),337,213),520)};

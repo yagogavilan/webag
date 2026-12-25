@@ -1,95 +1,92 @@
 # Admin master: banners e páginas de promoção · Lojista: novidade (v1.2)
 
-> Autor: product-designer. Data: 2026-12-25. App: `v1-2-app-cliente-teste.md`. Protótipo: `docs/prototipo/paineis-v3.html` (`#/admin/banners`, `#/lojista/novidades`; botão "Telas").
-> Base: WB-115 (`prd/admin.md`: 2:1, até 5 MB, destino, cidades, período, ordem, ativo, cliques) e WB-118. Perfis: admin Super e Operação; novidade só Dono [proposta].
-> Fluxo do admin: criar leva 3 passos visíveis numa janela só (imagem, destino, quando), com o celular ao lado.
+> Autor: product-designer. Data: 2026-12-25. PRD: WB-411, 412, 414, 416 (`produto/prd/v1-2-teste-real-app-cliente.md`). App: `v1-2-app-cliente-teste.md`. Protótipo: `docs/prototipo/paineis-v3.html` (`#/admin/banners`, `#/lojista/novidades`).
+> Criar banner leva 1 janela: imagem, destino, quando, com o celular ao lado.
 
-## A1. Banners (WB-###)
+## A1. Banners (WB-411)
 
-**Objetivo:** trocar a vitrine da Início sem deploy. **Ação principal:** "Novo banner".
-**Layout:** abas "Banners (n)" | "Páginas de promoção (n)" · ajuda "O app mostra nesta ordem. Arraste ou use as setas." · botões "Ver no celular" e "Novo banner" · lista.
-**Item:** alça de arrastar + setas subir/descer (alternativa ao arraste, WCAG 2.5.7) · posição · miniatura 2:1 · título · destino · período · selo (No ar, Agendado, Pausado, Encerrado; texto + cor) · cliques · chave Ativo · "Editar" · "Excluir".
+**Perfis:** quem já publica banner (Super admin e Operação); ações auditadas.
+**Layout:** abas "Banners (n)" | "Páginas de promoção (n)" · "O app mostra nesta ordem. Arraste ou use as setas. 2 de 8 no ar." · "Ver no celular" · "Novo banner" · lista.
+**Item:** setas subir/descer e arraste (WCAG 2.5.7) · posição · miniatura 2:1 · título · destino · período · selo (No ar, Agendado, Pausado, Encerrado; texto + cor) · toques · chave · "Editar" · "Duplicar" (sem reenviar imagem) · "Excluir".
 
-| Ação | Comportamento |
+| Ação | Resposta |
 |---|---|
-| Reordenar | Salva na hora; toast "Ordem salva."; anuncia "Banner movido para a posição 2" |
-| Pausar/ativar | Chave; toast "Banner pausado." / "Banner no ar." |
+| Reordenar | Salva na hora: "Ordem salva." e posição anunciada |
+| Pausar/ativar | "Banner pausado." / "Banner ativado." |
+| Duplicar | Cria cópia pausada: "Cópia criada, pausada." |
 | Excluir | "Excluir este banner? Ele sai do app agora." [Excluir banner] [Manter] |
-| Mais de 6 no ar | Bloqueia: "Já há 6 banners no ar. Pause um para publicar outro." |
+| 9º no ar na cidade | "Já há 8 banners no ar nesta cidade. Pause um para publicar outro." |
+| Publicar | "Banner publicado. Aparece no app em até 5 minutos." |
 
-**Estados:** carregando (3 linhas skeleton) · vazio: "Nenhum banner ainda." / "Sem banner, a Início do app começa nas categorias." / "Novo banner" · erro: "Não conseguimos carregar os banners." + "Tentar de novo" · sem conexão: "Sem conexão. Nada foi alterado." · sem permissão: "Você não tem acesso a essa área."
+**Estados:** 3 linhas em skeleton · vazio: "Nenhum banner. O app não mostra o espaço." + "Novo banner" · erro: "Não conseguimos carregar os banners." + "Tentar de novo" · sem conexão: "Sem conexão. Nada foi alterado." · sem permissão: "Você não tem acesso a essa área."
 
 ## A2. Novo / editar banner
 
 | Passo | Campos |
 |---|---|
-| 1. Imagem | Área de envio (arrastar ou "Escolher imagem"). Guia sempre visível: "1200 x 600 px (2:1). JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas." Depois do envio: recorte 2:1 fixo com controles "Zoom", "Horizontal", "Vertical" (sliders, funcionam no teclado) e moldura de área segura (8%) |
-| 2. Título | "Título do banner" (até 40). Não é escrito sobre a imagem: é o que o leitor de tela fala e o que aparece se a imagem falhar |
-| 3. Ao tocar, abrir | Destino: Página de promoção · Loja · Categoria · Campanha (lista automática: Maiores descontos, Entrega grátis, Melhor avaliadas) · Produto e Cupom (já no WB-115). Segundo campo conforme a escolha |
-| 4. Quando | "Começa em" (vazio = agora) · "Termina em" (vazio = sem fim) · Cidades |
+| Imagem | Arrastar ou "Escolher imagem". Guia: "1200 x 600 px (2:1). JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas." Fora de 2:1: recorte na tela com "Zoom", "Horizontal", "Vertical" (sliders, funcionam no teclado) e moldura de área segura |
+| Título | Até 40. Não vai escrito na imagem: é o que o leitor de tela fala e o que aparece se a imagem falhar |
+| Ao tocar, abrir | Página de promoção · Loja · Categoria · Campanha (lista automática: Maiores descontos, Entrega grátis, Melhor avaliadas) · Produto. Cupom fica oculto no teste |
+| Quando e onde | "Começa em" (vazio = agora) · "Termina em" (vazio = sem fim) · Cidades |
 
-**Lateral:** prévia em moldura de celular, atualiza ao digitar. Abaixo da janela em telas estreitas.
-**Botão final:** "Publicar banner" (começa agora) ou "Agendar banner" (começa depois). Secundário: "Salvar pausado".
+Prévia em moldura de celular ao lado (abaixo em tela estreita). Botão: "Publicar banner" ou "Agendar banner"; secundário "Salvar pausado". Ajuda fixa: "Só anuncie desconto, prazo ou frete que o app cumpre." (RN-T12).
 
 | Erro | Mensagem |
 |---|---|
 | Sem imagem | "Escolha a imagem do banner." |
-| Formato | "Use JPG, PNG ou WebP." |
-| Peso | "A imagem tem 7,2 MB. O máximo é 5 MB." |
+| Formato / peso | "Use JPG, PNG ou WebP." / "A imagem tem 7,2 MB. O máximo é 5 MB." |
 | Pequena | "A imagem tem 600 x 300. Use pelo menos 800 x 400 para não ficar borrada." |
-| Título vazio | "Escreva o título do banner." |
-| Destino vazio | "Escolha para onde o banner leva." |
+| Título / destino vazio | "Escreva o título do banner." / "Escolha para onde o banner leva." |
 | Destino inativo | "Essa loja está pausada. Escolha outro destino." |
 | Datas | "O fim precisa ser depois do começo." |
 | Envio falhou | "A imagem não subiu. O que você preencheu continua aqui." + "Tentar de novo" |
 
-Fechar com alterações: "Descartar o banner?" [Descartar] [Continuar editando].
+Fechar com alterações: "Descartar o que você preencheu?" [Descartar] [Continuar editando].
 
 ## A3. Ver no celular
-Janela com a Início em moldura 360 px: cabeçalho, carrossel arrastável com os banners no ar (e o em edição), pontos, categorias em bloco. Opção "Ver como estará em [data]" fica para depois.
+Início em moldura, carrossel arrastável com os banners no ar.
 
-## A4. Páginas de promoção (WB-###)
+## A4. Páginas de promoção (WB-412)
 
-**Lista:** miniatura · título · "6 produtos" · período · selo · "Editar" · "Criar banner" · chave.
-**Vazio:** "Nenhuma página ainda." / "Monte uma página com produtos ou lojas e ligue um banner a ela." / "Nova página".
-
-**Editor:** imagem 2:1 (mesmo componente do banner) · Título (até 40) · Texto (até 200, com contador) · "O que mostrar": Produtos ou Lojas · busca + caixas de marcar; selecionados com subir/descer e remover · Começa/Termina · prévia no celular · "Publicar página".
-Depois de publicar: "Página publicada." + "Criar banner para ela" (destino já preenchido).
+**Lista:** miniatura · título · "2 lojas, 6 produtos" · período · selo · "Editar" · "Criar banner" · chave. **Vazio:** "Nenhuma página ainda." / "Monte uma página com produtos ou lojas e ligue um banner a ela."
+**Editor:** imagem (mesmo componente) · Título (até 60) · Texto (até 500, contador) · busca + marcar lojas (até 20) e produtos (até 50) · escolhidos com subir/tirar · período · cidade · prévia · "Publicar página". Depois: "Página publicada." + "Criar banner para ela". A página mostra o preço vigente; não cria desconto (RN-T10).
 
 | Erro | Mensagem |
 |---|---|
-| Sem título | "Escreva o título da página." |
-| Sem itens | "Escolha pelo menos 1 produto ou loja." |
-| Item indisponível | Selo "Sem estoque: não aparece no app" |
-| Excluir página com banner | "Um banner leva para esta página. Excluir a página pausa o banner." [Excluir página] [Manter] |
+| Sem título / sem item | "Escreva o título da página." / "Escolha pelo menos 1 produto ou loja." |
+| Limite | "Cabem até 50 produtos e 20 lojas." |
+| Item indisponível | Aviso "Sem estoque: não aparece no app" |
 
-A11y: foco no primeiro erro; janela prende o foco e devolve ao fechar; a prévia é `aria-hidden` quando repete o formulário.
+A11y: foco no primeiro erro; janela prende o foco e devolve ao fechar.
 
-## L1. Lojista: Novidades (WB-###)
+## L1. Lojista: Novidades (WB-414)
 
-**Objetivo:** avisar quem pediu, em menos de 1 minuto. **Ação principal:** "Enviar novidade". Menu "Minha loja > Novidades" (no celular, em "Mais").
+**Perfis:** dono e funcionário com permissão. Loja suspensa não publica. Menu "Minha loja > Novidades" (no celular, "Mais").
+**Layout:** "38 clientes pediram para saber. Você pode enviar mais 2 nos próximos 7 dias." · Título (até 60) · Texto (até 300) · Imagem opcional · prévia do push e da página da loja · "Enviar novidade" · "Enviadas" (data, título, enviados, "Apagar da loja").
 
-**Layout:** resumo "38 clientes pediram para saber" + "Você pode enviar mais 2 esta semana" · Texto (até 120, contador) · Imagem opcional (2:1) · prévia do aviso no celular e na página da loja · botão · "Enviadas" (data, texto, enviados, abertos, "Apagar da loja").
-
-- Menos de 10 inscritos: "Menos de 10 clientes pediram para saber" (não identificar pessoas, DEC-092).
-- Confirmação: "Enviar para 38 clientes?" / "Depois de enviado, o aviso não volta. A novidade fica 7 dias na página da loja." [Enviar] [Voltar].
-- Fora de 9h-20h: botão vira "Agendar para amanhã às 9h".
-- Sem link nem telefone no texto (contato é o botão de WhatsApp da loja). Webag pode remover (Moderação).
+- Menos de 5 seguidores: "Menos de 5 clientes" (RN-T16). Nunca nomes nem quem abriu.
+- 1ª publicação: caixa "O que eu anuncio é oferta e vou cumprir." (WB-414 C6).
+- Confirmação: "Enviar para 38 clientes?" / "Depois de enviado, o aviso não volta." [Enviar] [Voltar].
+- Fora de 9h-20h: botão "Agendar para as 9h".
 
 | Estado | Texto |
 |---|---|
-| Nenhum inscrito | "Ninguém ligou os avisos ainda. A novidade aparece na página da loja mesmo assim." Botão: "Publicar na loja" |
-| Limite da semana | "Você já enviou 2 esta semana. O próximo libera na segunda." (botão desabilitado, rascunho guardado) |
-| Histórico vazio | "Você ainda não enviou novidades." |
-| Carregando | Skeleton do resumo e de 2 linhas |
+| Ninguém ativou | "Ninguém ativou ainda; o aviso fica na sua página." Botão "Publicar na loja" |
+| Limite | "Você já enviou 2 em 7 dias. O próximo libera em 28/12." (rascunho guardado) |
+| Vazio | "Você ainda não enviou novidades." |
+| Carregando | Skeleton do resumo e 2 linhas |
 | Erro | "A novidade não foi enviada. Seu texto continua aqui." + "Tentar de novo" |
 | Sem conexão | "Conecte-se para enviar. O rascunho fica neste aparelho." |
-| Sem permissão (funcionário) | "Só o dono da loja envia novidades." |
+| Sem permissão | "Você não tem permissão para enviar novidades." |
+| Validação | "Escreva o título." / "Escreva a novidade." / "Tire o link ou o telefone do texto." / "A imagem tem 7,2 MB. O máximo é 5 MB." |
 
-**Mensagens:** "Escreva a novidade." · "Tire o link ou o telefone do texto." · "A imagem tem 7,2 MB. O máximo é 5 MB."
+Moderação (WB-416): denúncias entram na fila "Moderação"; remover pede motivo e avisa a loja.
 
-## Contrato necessário (para backend e tech-lead)
-`banners` ganha destino `promo` e `campaign`; nova entidade página de promoção; seguir loja (`PUT/DELETE /v1/me/stores/{id}/follow`); novidade da loja (criar, listar, remover); parâmetro `novidade_loja_max_semana`; flag `pagamento_no_app`. Imagem de banner e de novidade: recorte feito no cliente, sem EXIF.
+## L2. Lojista: pedido sem pagamento (WB-402; não está no protótipo)
+No cartão do pedido, detalhe e comanda, em destaque: "Cobrar R$ 154,80 na entrega · Dinheiro, troco para R$ 200,00"; no lugar de "Você recebe", "Período de teste: sem comissão". Ao concluir a retirada: "Recebi em Pix" · "Recebi em dinheiro" · "Não recebi" (obrigatório escolher). Entrega concluída sem resposta: selo "Pagamento não informado" + lembrete. Falta protótipo antes da leva A, junto do desbloqueio de cliente no admin (WB-404 C5).
+
+## Contrato (backend e tech-lead)
+Destino `promo` e `campaign` no banner; entidade página de promoção; seguir loja; novidade (criar, listar, remover, denunciar). Imagens: recorte no cliente, sem EXIF.
 
 ## Eventos
-`banner_published`, `banner_reordered`, `promo_published`, `news_sent {inscritos}`, `news_removed`.
+`store_notice_published {store_id}` (PRD); auditoria de `banner_published`, reordenação, página publicada.
