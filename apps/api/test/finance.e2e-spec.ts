@@ -122,10 +122,10 @@ describe('Finanças: comissão por loja/categoria e ledger de dupla entrada (WB-
     it('SEC-041: a aplicação não atualiza, apaga nem trunca lançamentos', async () => {
       const orderId = randomUUID();
       await ctx.db.transaction((tx) => ledger.recordSale(tx, { orderId, storeId, attemptId: null, finance: finance() }));
-      await dbRejects(ctx.db.execute(sql`update ledger_entries set amount_cents = 1 where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`delete from ledger_entries where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`update ledger_transactions set kind = 'adjustment' where order_id = ${orderId}`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`truncate ledger_entries`), /append-only/);
+      await dbRejects(ctx.db.execute(sql`update ledger_entries set amount_cents = 1 where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`delete from ledger_entries where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`update ledger_transactions set kind = 'adjustment' where order_id = ${orderId}`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`truncate ledger_entries`), /append-only|permission denied/); // webag_app nem tem o privilégio
       expect((await ledger.verifyOrder(orderId)).ok).toBe(true);
     });
 

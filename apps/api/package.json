@@ -13,6 +13,7 @@
     "test": "vitest run && vitest run --config ./vitest.config.e2e.ts",
     "test:unit": "vitest run",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "test:e2e:app-role": "TEST_DB_AS_APP=1 vitest run --config ./vitest.config.e2e.ts test/admin-refund.e2e test/refund-queue.e2e test/sec141-142-refund.e2e test/finance.e2e test/store-finance.e2e test/exchanges.e2e test/dt049-ledger-exchange.e2e test/dt050-exchange-sla-mediation.e2e test/fix-q1-admin-cancel.e2e test/fix-r3-dispute-fee.e2e test/fix-r4-exchange-money.e2e test/fix-bug015-cancel-request.e2e test/payments.e2e test/payments-hardening.e2e test/orders.e2e test/late-delivery.e2e test/qa-onda3-5-ledger.e2e test/qa-onda3-5-concorrencia.e2e",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=../../.env src/platform/database/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=../../.env seed/index.ts",
