@@ -4,7 +4,7 @@ import { DataExportService } from '../src/modules/privacy/data-export.service.js
 import { testGuests, users } from '../src/platform/database/schema.js';
 import { bearer, createTestApp, STRONG_PASSWORD, uniqueTag, type TestContext } from './helpers/app.js';
 import { isolatedPoint, makeStore, northOf, variantOf } from './helpers/discovery.js';
-import { acceptedCustomer, createAdmin, ensureCity, ensureLegalDocs, type TestAdmin } from './helpers/fixtures.js';
+import { acceptedCustomer, createAdmin, createMerchant, createStoreViaApi, ensureCities, ensureCity, ensureLegalDocs, reauth, type TestAdmin } from './helpers/fixtures.js';
 import { addToCart, cartView } from './helpers/orders.js';
 
 /**
@@ -139,6 +139,40 @@ describe('SEC-241: convite do teste fechado só por e-mail confirmado', () => {
     expect((await ctx.app.get(DataExportService).collect(carla.userId)).testInvitation).toEqual([]);
     await verify(carla.token, carla.email).expect(204);
     expect((await ctx.app.get(DataExportService).collect(carla.userId)).testInvitation).toMatchObject([{ name: 'Carla' }]);
+  });
+
+  it('quem tem o e-mail ocupado por outro recupera pelo "esqueci a senha", que confirma o e-mail e reserva o convite', async () => {
+    const tag = uniqueTag(8);
+    await invite({ email: `dono.${tag}@teste.webag.local` }).expect(201);
+    const squatter = await account(`dono.${tag}@teste.webag.local`);
+    await skipResendInterval(squatter.userId);
+    await ctx.http.post('/v1/auth/password/forgot').send({ email: squatter.email }).expect(202);
+    const reset = await ctx.http.post('/v1/auth/password/reset').send({ email: squatter.email, code: ctx.mail.lastCode(squatter.email), newPassword: 'outra-senha-bem-forte-9' }).expect(200);
+    expect((await lineOf(squatter.email)).claimedByUserId).toBe(squatter.userId);
+    // As sessões de quem ocupou o e-mail caem na redefinição.
+    await ctx.http.get('/v1/me').set(bearer(squatter.token)).expect(401);
+    const owner = { token: reset.body.tokens.accessToken as string, userId: squatter.userId, email: squatter.email };
+    const ok = await pickupOrder(owner);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+  });
+
+  it('funcionário de loja: o aceite do convite de equipe também exige o e-mail na lista e já o reserva', async () => {
+    const tag = uniqueTag(8);
+    await setFlag('teste_fechado', false);
+    await ensureCities(ctx);
+    const owner = await createMerchant(ctx);
+    const store = await createStoreViaApi(ctx, owner);
+    await reauth(ctx, owner);
+    await setFlag('teste_fechado', true);
+    const email = `equipe.${tag}@teste.webag.local`;
+    await ctx.http.post(`/v1/stores/${store.id}/members/invitations`).set(bearer(owner.accessToken)).send({ email, name: 'Equipe Teste', permissions: ['orders'] }).expect(201);
+    const token = /token=([A-Za-z0-9_-]+)/.exec(ctx.mail.to(email).at(-1)!.text)![1]!;
+    const accept = () => ctx.http.post('/v1/auth/store-invitations/accept').send({ token, password: STRONG_PASSWORD });
+    expect((await accept()).body.code).toBe('NOT_INVITED');
+    await invite({ email }).expect(201);
+    await accept().expect(200);
+    const [user] = await ctx.db.select().from(users).where(eq(users.email, email));
+    expect((await lineOf(email)).claimedByUserId).toBe(user!.id);
   });
 
   it('corrigir o e-mail solta o convite preso à conta', async () => {

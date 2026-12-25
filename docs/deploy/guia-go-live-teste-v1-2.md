@@ -301,7 +301,7 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | **`PAYMENT_PROVIDER`** | **`none`** | Vem como `mercadopago`: **troque** |
 | `MP_*` (todas) | Vazias | |
 | `PUSH_PROVIDER` | `expo` | Vem como `log` (não envia nada): **troque** |
-| `APP_DOWNLOAD_HOSTS` | `play.google.com,apps.apple.com,testflight.apple.com` | Já vem. Se o link de atualização for o APK do Expo, acrescente `,expo.dev` |
+| `APP_DOWNLOAD_HOSTS` | Deixe como vem (página e teste da Play do app Webag) | São os **começos de link** aceitos em "Atualize o app", não domínios. O do TestFlight entra depois (6.5). Não use link do Expo |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Porta `587`; remetente do seu domínio | Painel do Brevo ou Resend (`guia-deploy.md`, 6.3); cadastre no DNS o SPF e o DKIM que ele pedir |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Seu e-mail e uma senha longa | Só no primeiro uso; apague depois |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Dados do R2 | Cloudflare > R2 > Manage API tokens |
@@ -463,7 +463,7 @@ Cada build do TestFlight vale 90 dias `[HIPÓTESE]`.
 
 ### 5.7 Mensagem para os convidados
 
-> Você foi convidado para testar o Webag. É um **teste: nada é cobrado**. Me mande o e-mail (ou celular) que vai usar; só depois crie a conta com ele. No Android, mande também seu Gmail da Play. Cadastre o endereço **estando em casa** e permita a localização. Aceite as notificações. Dúvidas: (seu WhatsApp).
+> Você foi convidado para testar o Webag. É um **teste: nada é cobrado**. Me mande o **e-mail** que vai usar; só depois crie a conta com esse e-mail e **confirme com o código** que chega nele (olhe o spam). No Android, mande também seu Gmail da Play. Cadastre o endereço **estando em casa** e permita a localização. Aceite as notificações. Dúvidas: (seu WhatsApp).
 
 ## 6. Primeiro dia no admin
 
@@ -486,12 +486,15 @@ Em **Todos os parâmetros**:
 | Comissão padrão (`comissao_padrao_pct`) | 10 (conferir) | DEC-154 |
 | Pedido mínimo (`pedido_minimo_cents`) | Vem 2000 (R$ 20); ajuste se quiser | |
 | Antiabuso | 3 pedidos abertos, R$ 1.000 por pedido, 5 por dia | Padrões; só mude se atrapalhar |
+| Teto de loja nova (`loja_nova_pedido_max_cents`) | Vem 50000 (R$ 500) | Vale **o menor** dos dois tetos por pedido; veja abaixo |
+
+**Valor máximo de um pedido:** vale o **menor** dos limites. No teste, toda loja é "nova" (até 30 dias depois de aprovada ou 20 pedidos entregues, o que vier primeiro), então o teto real é **R$ 500** por pedido (`loja_nova_pedido_max_cents`), e não os R$ 1.000 do antiabuso (`pedido_sem_pagamento_max_cents`). Para vender acima de R$ 500 no teste, aumente `loja_nova_pedido_max_cents` (acima de R$ 1.000 não adianta sem aumentar também o do antiabuso).
 
 Não crie cupons.
 
 ### 6.3 Cidades e frete (sem isso o pedido não calcula a entrega)
 
-1. **Regiões:** vêm Francisco Morato, Franco da Rocha, Caieiras e Campo Limpo Paulista. **Cajamar não vem**: cadastre se tiver loja ou cliente lá.
+1. **Regiões:** vêm Francisco Morato, Franco da Rocha, Caieiras, Cajamar e Campo Limpo Paulista, com alguns bairros. Confira e complete os bairros em que houver loja ou cliente.
 2. **Frete por região** > **Criar tabela padrão**: faixas por distância até 15 km (ex.: até 3 km R$ 5; até 8 km R$ 8; até 15 km R$ 12).
 
 ### 6.4 Textos
@@ -502,19 +505,27 @@ Não crie cupons.
 
 **Versão do app:** deixe a mínima **em branco** no primeiro dia. Quando sair uma correção: distribua o app novo, **espere ele estar disponível** e só então grave a versão mínima (ex.: `0.1.1`) e o link para Android e para iPhone. Errar aqui trava todos na tela "Atualize o app".
 
+O link só é aceito se começar por um dos prefixos de `APP_DOWNLOAD_HOSTS`:
+
+- **Android:** use `https://play.google.com/apps/testing/br.com.webag.app` (já aceito). O link `.../apps/internaltest/número` e o link do APK do Expo são recusados.
+- **iPhone:** copie o link público do TestFlight e acrescente-o no `.env`, antes de gravar a versão: `APP_DOWNLOAD_HOSTS=https://play.google.com/store/apps/details?id=br.com.webag.app,https://play.google.com/apps/testing/br.com.webag.app,https://testflight.apple.com/join/SEU-CODIGO` e rode `sh infra/scripts/prod.sh up -d api`.
+- Só o domínio (`testflight.apple.com`) não é aceito: a API não sobe e o log diz o motivo.
+
 ### 6.6 Convidados (antes de qualquer pessoa criar conta)
 
-**Convidados do teste** > adicione e-mail e/ou celular de: cada cliente, cada dono de loja, cada funcionário de loja, o convidado de revisão da Apple e você mesmo (como cliente).
+**Convidados do teste** > adicione o **e-mail** de: cada cliente, cada dono de loja, cada funcionário de loja, o convidado de revisão da Apple e você mesmo (como cliente). O celular é só anotação: **não** libera ninguém.
 
 - Uma linha = uma pessoa = **uma conta**.
-- No Gmail, `nome+algo@` e pontos contam como o mesmo e-mail.
-- A conta precisa usar exatamente o e-mail ou celular da lista.
+- O convite só vale para quem **confirmar o e-mail** com o código. Antes disso a conta existe, mas não faz pedido.
+- Maiúsculas e o apelido `+algo` são ignorados em qualquer e-mail; no Gmail os pontos também. Ex.: `Ana.Silva+loja@gmail.com` é o mesmo convite de `anasilva@gmail.com`.
+- E-mail digitado errado no cadastro é recusado como não convidado: é só cadastrar de novo com o certo.
+- Se o convidado nunca criou conta e aparece "esse e-mail já tem conta", ele usa **Esqueci a senha**: só o dono do e-mail recebe o código, e isso confirma o e-mail e libera o convite.
 
 ### 6.7 Cadastrar e aprovar as lojas
 
 Peça antes a cada loja: CPF (foto do documento, frente e verso, e comprovante de endereço) **ou** CNPJ (cartão CNPJ e documento do responsável); WhatsApp; fotos, preços e estoque. São documentos pessoais: envie só pelo painel, não por chat.
 
-1. A loja (já na lista de convidados) abre `https://lojista.SEU-DOMINIO/lojista/entrar`, cria a conta e faz o cadastro em 3 etapas. **Estando na loja**, toca em "Usar minha localização" e envia para análise.
+1. A loja (já na lista de convidados) abre `https://lojista.SEU-DOMINIO/lojista/entrar`, cria a conta com o e-mail convidado, confirma o código e faz o cadastro em 3 etapas. **Estando na loja**, toca em "Usar minha localização" e envia para análise.
 2. Você, em **Lojas**: confirme a localização (se faltar, informe latitude e longitude copiadas do Google Maps, com motivo), abra os documentos, marque os 6 itens e **Aprovar loja**. Sem localização não aprova.
 3. A loja, em **Minha loja**: **Horários e pausa** e **Entrega e retirada**. Em **Produtos**: ao menos 1 ativo. Sem isso ela não aparece ou fica fechada.
 4. A loja deixa o painel aberto, com som, para receber o alerta de pedido.
@@ -552,7 +563,7 @@ Precisa: um Android, um iPhone, um computador (admin e lojista) e uma loja de te
 
 | Min | Faça | Tem que acontecer |
 |---|---|---|
-| 0 a 3 | Criar conta convidada no Android; tentar outra **não** convidada | A primeira recebe o código; a segunda é recusada |
+| 0 a 3 | Criar conta convidada no Android e confirmar o e-mail; tentar outra **não** convidada | A primeira recebe o código; a segunda é recusada |
 | 3 a 7 | Início: categorias, arrastar o carrossel, tocar num banner, favoritar a loja | Categorias sem rolar para o lado; banner muda; abre o destino certo |
 | 7 a 9 | Na loja, ligar "Receber novidades" e permitir notificações | Lojista vê só primeiro nome e bairro em **Novidades** |
 | 9 a 14 | Endereço com localização; sacola; concluir | "Período de teste: nada será cobrado", sem cartão nem PIX; o painel da loja toca |
@@ -572,6 +583,7 @@ Depois **volte `cliente_ausente_espera_min` para 10**. Repita no outro aparelho 
 | Uma loja com problema | Pausar a loja (painel do lojista) ou suspender em **Lojas** |
 | Aviso impróprio ou loja enviando demais | **Notificações das lojas**: desligar o envio |
 | Pessoa que não deveria usar | Remover em **Convidados do teste** |
+| Alerta "Loja aprovada mudou o ponto no mapa" | Confirme o endereço com a loja; se estiver errado, corrija em **Lojas** (localização). O antes e depois está na auditoria |
 | Cliente bloqueado por engano | **Clientes bloqueados** > Desbloquear |
 | Encerrar o teste | Ligar manutenção, avisar os participantes, fazer backup e combinar com o time o que apagar ou anonimizar. Não cancele o servidor antes |
 | Problema no app | Só se corrige com build nova (seção 5) e, se for grave, versão mínima (6.5) |
