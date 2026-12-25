@@ -484,6 +484,37 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       expect(await results(shop, o.orderId)).toEqual(all(0));
     });
 
+    it('CSV do extrato: vendas + entrega - estornos - comissao = liquido, linha a linha e no total', async () => {
+      const shop = await directShop([{ name: 'Manta', priceCents: 6_000, stock: 10 }, { name: 'Fronha', priceCents: 2_000, stock: 10 }]);
+      // 1: entregue com devolução parcial; 2: entregue sem devolução; 3: cancelado (não aconteceu).
+      const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+      for (const variant of shop.variants) await addToCart(ctx, c.user, variant, 1).expect(200);
+      const first = await place(c.user, c.addressId);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      await deliver(shop, c.user, first.body.id as string);
+      const options = (await ctx.http.get(`/v1/orders/${first.body.id as string}/exchange-options`).set(auth(c.user)).expect(200)).body;
+      await returnItem(shop, c.user, first.body.id as string, (options.items as { name: string }[]).findIndex((i) => i.name === 'Fronha'));
+      const second = await newOrder(shop);
+      await deliver(shop, second.user, second.orderId);
+      const third = await newOrder(shop);
+      await ctx.http.post(`/v1/orders/${third.orderId}/cancel`).set(auth(third.user)).send({}).expect(200);
+
+      const text = (await ctx.http.get(`/v1/stores/${shop.store.id}/finance/statement.csv?${period()}`).set(auth(shop.owner)).expect(200)).text;
+      const [header, ...lines] = text.slice(1).trim().split('\r\n').map((l) => l.split(';'));
+      const cents = (row: string[], column: string) => Math.round(Number(row[header!.indexOf(column)]!.replace(',', '.')) * 100);
+      const closes = (row: string[]) => cents(row, 'vendas') + cents(row, 'entrega') - cents(row, 'estornos') - cents(row, 'comissao');
+      expect(header!.at(-1)).toBe('entrega');
+      expect(lines).toHaveLength(3);
+      for (const row of lines) expect(cents(row, 'liquido'), row.join(';')).toBe(closes(row));
+      const sum = (of: (row: string[]) => number) => lines.reduce((a, row) => a + of(row), 0);
+      expect(sum((r) => cents(r, 'liquido'))).toBe(sum(closes));
+      // Pedido que não aconteceu não entra nas somas; os entregues mostram a entrega da loja.
+      const fee = (await orderRow(ctx, second.orderId)).deliveryFeeCents;
+      expect(fee).toBeGreaterThan(0);
+      expect(lines.map((r) => cents(r, 'entrega')).sort((a, b) => a - b)).toEqual([0, fee, fee]);
+      expect(lines.map((r) => cents(r, 'vendas')).sort((a, b) => a - b)).toEqual([0, 6_000, 8_000]);
+    });
+
     it('devolução de um entre dois itens: sai o valor do item, volta só a comissão dele', async () => {
       const shop = await directShop([{ name: 'Blusa', priceCents: 6_000, stock: 3 }, { name: 'Meia', priceCents: 2_000, stock: 3 }]);
       const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
@@ -616,6 +647,7 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       const blocked = await place(c.user, c.addressId);
       expect(blocked.status, JSON.stringify(blocked.body)).toBe(429);
       expect(blocked.body.code).toBe('DAILY_ORDER_LIMIT');
+      expect(blocked.body.detail).toBe('Você chegou ao limite de pedidos em 24 horas neste teste. Sua sacola continua salva: tente de novo mais tarde.');
       await ctx.db.update(orders).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(orders.userId, c.user.userId));
       expect((await place(c.user, c.addressId)).status).toBe(201);
       await useParam(ctx, 'pedidos_sem_pagamento_dia_max', 5);

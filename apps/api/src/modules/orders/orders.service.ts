@@ -345,7 +345,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     // DEC-162: teto em 24 h por conta, em qualquer estado (cancelar e pedir de novo não zera). Depois dos tetos de abertos, que têm saída imediata.
     const [today] = await tx.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.settlement, 'direct'), sql`${orders.createdAt} > now() - interval '24 hours'`));
     if ((today?.n ?? 0) >= (await this.params.getNumber('pedidos_sem_pagamento_dia_max'))) {
-      throw new AppError(429, 'DAILY_ORDER_LIMIT', 'Limite de pedidos do dia', { detail: 'Você chegou ao limite de pedidos de hoje neste período de teste. Tente de novo amanhã.', retryAfterSeconds: 3600 });
+      throw new AppError(429, 'DAILY_ORDER_LIMIT', 'Limite de pedidos do dia', { detail: 'Você chegou ao limite de pedidos em 24 horas neste teste. Sua sacola continua salva: tente de novo mais tarde.', retryAfterSeconds: 3600 });
     }
   }
 
