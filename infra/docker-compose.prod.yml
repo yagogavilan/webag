@@ -228,6 +228,8 @@ services:
       # `log` NÃO envia push (só registra); `expo` envia (credenciais FCM/APNs no EAS, conta do fundador).
       PUSH_PROVIDER: ${PUSH_PROVIDER:-log}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      # SEC-236: hosts aceitos no link da tela "Atualize o app" (comparação exata, separados por vírgula). APK por link próprio (DEC-155) = acrescente o host.
+      APP_DOWNLOAD_HOSTS: ${APP_DOWNLOAD_HOSTS:-play.google.com,apps.apple.com,testflight.apple.com}
       SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST no .env}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

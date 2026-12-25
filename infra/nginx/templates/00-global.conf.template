@@ -25,6 +25,14 @@ map $http_origin $webag_files_cors_origin {
     "https://${LOJISTA_HOST}" $http_origin;
 }
 
+# B3 / WB-421: o nginx troca o Permissions-Policy do Next, então a liberação da geolocalização tem de estar AQUI. Só a própria origem, só em
+# /admin no host do admin e em /lojista no host do lojista ("Usar minha localização" no cadastro da loja); bloqueada em todo o resto.
+map "$server_name$uri" $webag_permissions_policy {
+    default                             "camera=(), microphone=(), geolocation=(), payment=()";
+    "~^${ADMIN_HOST}/admin(/|$)"        "camera=(), microphone=(), geolocation=(self), payment=()";
+    "~^${LOJISTA_HOST}/lojista(/|$)"    "camera=(), microphone=(), geolocation=(self), payment=()";
+}
+
 # SEC-171: o token de uso único também vai no CAMINHO (link de exportação e intenção de cartão): o log guarda `[token]`.
 map $uri $webag_logged_uri {
     ~^(?<pre>/v1/data-exports/download/)[^/]+$   "${pre}[token]";
