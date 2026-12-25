@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Webag API
-  version: 0.9.0
+  version: 0.10.0
   description: |
     Contrato da API do Webag (fonte da verdade, ver skill `contrato-api` e ADR-007).
     Recursos de negócio ficam sob `/v1`. Endpoints operacionais (`/health`) ficam fora do versionamento.
@@ -20,6 +20,7 @@ info:
     Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
     Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
     Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
+    Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
     Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
 servers:
   - url: http://localhost:3000
@@ -11092,6 +11093,32 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /v1/admin/direct-orders/unblocked:
+    get:
+      tags: [admin-ops]
+      operationId: listUnblockedCustomers
+      x-admin-permission: 'users:read'
+      summary: "Desbloqueios de clientes no modo direto (histórico)"
+      description: "DEC-165: um item por desbloqueio (de qualquer autor), o mais recente primeiro, para os mesmos perfis da lista de bloqueados. Nome e e-mail do cliente mascarados; `reason` é o motivo digitado pelo admin."
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnblockedCustomerPage' }
+              example:
+                data:
+                  - { id: 481, userId: 0b6f6a1e-2f0e-4c57-9d0a-3f1c2b7a9e10, name: Maria L., emailMasked: 'm***@gmail.com', unblockedAt: '2026-12-25T13:00:00.000Z', unblockedByName: Caio Lima, reason: Falha da loja, waivedOrders: 2 }
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/admin/users/{userId}/direct-orders:
     get:
       tags: [admin-ops]
@@ -12712,6 +12739,25 @@ components:
                     occurrences: { type: integer }
               lastOccurrenceAt: { type: string, format: date-time }
               reviewRequested: { type: boolean, description: 'O cliente pediu revisão de alguma falta que conta' }
+    UnblockedCustomerPage:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        nextCursor: { type: [string, 'null'] }
+        data:
+          type: array
+          items:
+            type: object
+            required: [id, userId, name, emailMasked, unblockedAt, unblockedByName, reason, waivedOrders]
+            properties:
+              id: { type: integer, description: 'Identificador do desbloqueio (o cliente pode aparecer mais de uma vez)' }
+              userId: { type: string, format: uuid }
+              name: { type: string }
+              emailMasked: { type: [string, 'null'] }
+              unblockedAt: { type: string, format: date-time }
+              unblockedByName: { type: [string, 'null'], description: 'Admin que desbloqueou' }
+              reason: { type: [string, 'null'] }
+              waivedOrders: { type: integer, description: 'Faltas que deixaram de contar' }
     DirectOrderStanding:
       type: object
       required: [blocked, blockedStores, limit, openOrders, occurrences]
@@ -15791,6 +15837,7 @@ components:
                 neighborhood: { type: [string, 'null'] }
                 city: { type: [string, 'null'] }
                 state: { type: [string, 'null'] }
+        paymentInApp: { type: boolean, description: 'DEC-165: sempre enviado. `false` = modo sem pagamento no app (teste): o app não mostra valor a cobrar, como a taxa de coleta em casa.' }
         sections:
           type: array
           items:
@@ -16687,6 +16734,7 @@ components:
         orderId: { type: string, format: uuid }
         storeId: { type: string, format: uuid }
         orderNumber: { type: string }
+        settlement: { type: string, enum: [in_app, direct], description: 'DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real' }
         status: { $ref: '#/components/schemas/ExchangeStatus' }
         type: { $ref: '#/components/schemas/ExchangeType' }
         reasonCode: { type: [string, 'null'], enum: [size, color, null] }
@@ -16761,6 +16809,7 @@ components:
       required: [orderId, deliveredAt, pickupAvailable, items]
       properties:
         orderId: { type: string, format: uuid }
+        settlement: { type: string, enum: [in_app, direct], description: 'DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real' }
         deliveredAt: { type: [string, 'null'], format: date-time }
         pickupAvailable: { type: boolean }
         items:
@@ -18279,6 +18328,7 @@ components:
         orderId: {"type": "string", "format": "uuid"}
         storeId: {"type": "string", "format": "uuid"}
         orderNumber: {"type": "string"}
+        settlement: { type: string, enum: [in_app, direct], description: 'DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real' }
         status: {"$ref": "#/components/schemas/ExchangeStatus"}
         type: {"$ref": "#/components/schemas/ExchangeType"}
         reasonCode: {"type": ["string", "null"], "enum": ["size", "color", null]}

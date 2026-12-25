@@ -19,9 +19,10 @@
  * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
  * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
+ * Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.9.0
+ * OpenAPI spec version: 0.10.0
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -913,6 +914,31 @@ export interface BlockedCustomerPage {
   /** @nullable */
   nextCursor: string | null;
   data: BlockedCustomerPageDataItem[];
+}
+
+export type UnblockedCustomerPageDataItem = {
+  /** Identificador do desbloqueio (o cliente pode aparecer mais de uma vez) */
+  id: number;
+  userId: string;
+  name: string;
+  /** @nullable */
+  emailMasked: string | null;
+  unblockedAt: string;
+  /**
+     * Admin que desbloqueou
+     * @nullable
+     */
+  unblockedByName: string | null;
+  /** @nullable */
+  reason: string | null;
+  /** Faltas que deixaram de contar */
+  waivedOrders: number;
+};
+
+export interface UnblockedCustomerPage {
+  /** @nullable */
+  nextCursor: string | null;
+  data: UnblockedCustomerPageDataItem[];
 }
 
 export type DirectOrderStandingBlockedStoresItem = {
@@ -5002,6 +5028,8 @@ export interface BrowseStore {
   pickup: BrowseStorePickup;
   exchangePolicy: BrowseStoreExchangePolicy;
   supplier: BrowseStoreSupplier;
+  /** DEC-165: sempre enviado. `false` = modo sem pagamento no app (teste): o app não mostra valor a cobrar, como a taxa de coleta em casa. */
+  paymentInApp?: boolean;
   sections: BrowseStoreSectionsItem[];
 }
 
@@ -6772,6 +6800,17 @@ export interface ExchangePayment {
 }
 
 /**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeSettlement = typeof ExchangeSettlement[keyof typeof ExchangeSettlement];
+
+
+export const ExchangeSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
  * @nullable
  */
 export type ExchangeReasonCode = typeof ExchangeReasonCode[keyof typeof ExchangeReasonCode] | null;
@@ -6874,6 +6913,8 @@ export interface Exchange {
   orderId: string;
   storeId?: string;
   orderNumber: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeSettlement;
   status: ExchangeStatus;
   type: ExchangeType;
   /** @nullable */
@@ -6928,6 +6969,17 @@ export interface ExchangePage {
   nextCursor: string | null;
 }
 
+/**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeOptionsSettlement = typeof ExchangeOptionsSettlement[keyof typeof ExchangeOptionsSettlement];
+
+
+export const ExchangeOptionsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ExchangeOptionsItemsItemAttributes = {[key: string]: string};
 
 /**
@@ -6981,6 +7033,8 @@ export type ExchangeOptionsItemsItem = {
 
 export interface ExchangeOptions {
   orderId: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeOptionsSettlement;
   /** @nullable */
   deliveredAt: string | null;
   pickupAvailable: boolean;
@@ -9665,6 +9719,17 @@ export interface StoreOrderViewAs {
 }
 
 /**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeViewAsSettlement = typeof ExchangeViewAsSettlement[keyof typeof ExchangeViewAsSettlement];
+
+
+export const ExchangeViewAsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
  * @nullable
  */
 export type ExchangeViewAsReasonCode = typeof ExchangeViewAsReasonCode[keyof typeof ExchangeViewAsReasonCode] | null;
@@ -9759,6 +9824,8 @@ export interface ExchangeViewAs {
   orderId: string;
   storeId?: string;
   orderNumber: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeViewAsSettlement;
   status: ExchangeStatus;
   type: ExchangeType;
   /** @nullable */
@@ -14766,6 +14833,20 @@ export const GetAppVersionPlatform = {
 } as const;
 
 export type ListBlockedCustomersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListUnblockedCustomersParams = {
   /**
    * Cursor opaco devolvido em `nextCursor`
    * @maxLength 200
@@ -39764,6 +39845,67 @@ export const getListBlockedCustomersUrl = (params?: ListBlockedCustomersParams,)
 export const listBlockedCustomers = async (params?: ListBlockedCustomersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBlockedCustomersResponse> => {
 
   return apiFetch<listBlockedCustomersResponse>(getListBlockedCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listUnblockedCustomersResponse200 = {
+  data: UnblockedCustomerPage
+  status: 200
+}
+
+export type listUnblockedCustomersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listUnblockedCustomersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listUnblockedCustomersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listUnblockedCustomersResponseSuccess = (listUnblockedCustomersResponse200) & {
+  headers: Headers;
+};
+export type listUnblockedCustomersResponseError = (listUnblockedCustomersResponse400 | listUnblockedCustomersResponse401 | listUnblockedCustomersResponse403) & {
+  headers: Headers;
+};
+
+export type listUnblockedCustomersResponse = (listUnblockedCustomersResponseSuccess | listUnblockedCustomersResponseError)
+
+export const getListUnblockedCustomersUrl = (params?: ListUnblockedCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/direct-orders/unblocked?${stringifiedParams}` : `/v1/admin/direct-orders/unblocked`
+}
+
+/**
+ * DEC-165: um item por desbloqueio (de qualquer autor), o mais recente primeiro, para os mesmos perfis da lista de bloqueados. Nome e e-mail do cliente mascarados; `reason` é o motivo digitado pelo admin.
+ * @summary Desbloqueios de clientes no modo direto (histórico)
+ */
+export const listUnblockedCustomers = async (params?: ListUnblockedCustomersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listUnblockedCustomersResponse> => {
+
+  return apiFetch<listUnblockedCustomersResponse>(getListUnblockedCustomersUrl(params),
   {
     ...options,
     method: 'GET'

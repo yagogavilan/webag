@@ -19,9 +19,10 @@
  * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
  * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
+ * Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.9.0
+ * OpenAPI spec version: 0.10.0
  */
 import * as zod from 'zod';
 
@@ -8381,6 +8382,7 @@ export const GetBrowseStoreResponse = zod.object({
   "state": zod.string().nullish()
 })
 }),
+  "paymentInApp": zod.boolean().optional().describe('DEC-165: sempre enviado. `false` = modo sem pagamento no app (teste): o app não mostra valor a cobrar, como a taxa de coleta em casa.'),
   "sections": zod.array(zod.object({
   "id": zod.uuid(),
   "name": zod.string()
@@ -12418,6 +12420,7 @@ export const GetExchangeOptionsParams = zod.object({
 
 export const GetExchangeOptionsResponse = zod.object({
   "orderId": zod.uuid(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullable(),
   "pickupAvailable": zod.boolean(),
   "items": zod.array(zod.object({
@@ -12500,6 +12503,7 @@ export const CreateExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -12595,6 +12599,7 @@ export const ListExchangesResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -12683,6 +12688,7 @@ export const GetExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -12777,6 +12783,7 @@ export const CancelExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -12872,6 +12879,7 @@ export const ContestExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -13067,6 +13075,7 @@ export const ListStoreExchangesResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -13156,6 +13165,7 @@ export const GetStoreExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -13243,6 +13253,7 @@ export const AcceptExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -13339,6 +13350,7 @@ export const RefuseExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -13441,6 +13453,7 @@ export const ReceiveExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -14606,6 +14619,7 @@ export const ListAdminExchangesResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -14694,6 +14708,7 @@ export const GetAdminExchangeResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -15771,6 +15786,7 @@ export const SwitchExchangeToStoreResponse = zod.object({
   "orderId": zod.uuid(),
   "storeId": zod.uuid().optional(),
   "orderNumber": zod.string(),
+  "settlement": zod.enum(['in_app', 'direct']).optional().describe('DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real'),
   "status": zod.enum(['requested', 'awaiting_fee', 'approved', 'item_received', 'completed', 'rejected', 'cancelled', 'expired', 'in_mediation']),
   "type": zod.enum(['withdrawal', 'defect', 'size_color']),
   "reasonCode": zod.union([zod.literal('size'),zod.literal('color'),zod.literal(null)]).nullish(),
@@ -21344,6 +21360,37 @@ export const ListBlockedCustomersResponse = zod.object({
 })),
   "lastOccurrenceAt": zod.iso.datetime({"offset":true}),
   "reviewRequested": zod.boolean().describe('O cliente pediu revisão de alguma falta que conta')
+}))
+})
+
+
+/**
+ * DEC-165: um item por desbloqueio (de qualquer autor), o mais recente primeiro, para os mesmos perfis da lista de bloqueados. Nome e e-mail do cliente mascarados; `reason` é o motivo digitado pelo admin.
+ * @summary Desbloqueios de clientes no modo direto (histórico)
+ */
+export const listUnblockedCustomersQueryCursorMax = 200;
+
+export const listUnblockedCustomersQueryLimitDefault = 20;
+export const listUnblockedCustomersQueryLimitMax = 50;
+
+
+
+export const ListUnblockedCustomersQueryParams = zod.object({
+  "cursor": zod.string().max(listUnblockedCustomersQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listUnblockedCustomersQueryLimitMax).default(listUnblockedCustomersQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListUnblockedCustomersResponse = zod.object({
+  "nextCursor": zod.string().nullable(),
+  "data": zod.array(zod.object({
+  "id": zod.int().describe('Identificador do desbloqueio (o cliente pode aparecer mais de uma vez)'),
+  "userId": zod.uuid(),
+  "name": zod.string(),
+  "emailMasked": zod.string().nullable(),
+  "unblockedAt": zod.iso.datetime({"offset":true}),
+  "unblockedByName": zod.string().nullable().describe('Admin que desbloqueou'),
+  "reason": zod.string().nullable(),
+  "waivedOrders": zod.int().describe('Faltas que deixaram de contar')
 }))
 })
 
