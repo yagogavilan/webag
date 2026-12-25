@@ -25,7 +25,9 @@ import { ToastProvider, useToast } from '../src/components/Toast';
 import { registerCartCleanup, useMergeGuestCart } from '../src/features/cart/hooks';
 import { cartActions, cartStore } from '../src/features/cart/store';
 import { modeStore, prefetchStartup } from '../src/features/catalog/queries';
+import { UpdateGate } from '../src/features/app-update/UpdateGate';
 import { usePushOpenHandler } from '../src/features/notifications/open';
+import { ensureAndroidChannel, showPushInForeground, syncPushRegistration } from '../src/features/notifications/push';
 import { registerFavoritesCleanup } from '../src/features/favorites/hooks';
 import { searchHistoryStore } from '../src/features/search/history';
 import { t } from '../src/i18n';
@@ -33,6 +35,8 @@ import { theme } from '../src/theme';
 
 void SplashScreen.preventAutoHideAsync();
 configureApiClient({ baseUrl: API_URL });
+showPushInForeground();
+void ensureAndroidChannel().catch(() => undefined);
 
 /** Se as fontes não carregarem em 2 s, segue com a fonte do sistema (packages/tokens/README.md). */
 const FONT_TIMEOUT_MS = 2_000;
@@ -57,9 +61,14 @@ function CartMerge() {
   return null;
 }
 
-/** Toque em push: conta a abertura da campanha e abre o pedido/troca. */
+/** Toque em push: conta a abertura da campanha e abre o pedido/troca. Entrou na conta com avisos já permitidos: registra o aparelho. */
 function PushOpen() {
   usePushOpenHandler();
+  const session = useSession();
+  const userId = session.status === 'authenticated' ? session.user.id : null;
+  useEffect(() => {
+    if (userId) void syncPushRegistration();
+  }, [userId]);
   return null;
 }
 
@@ -126,12 +135,14 @@ export default function RootLayout() {
           <CartExpiredNotice expired={cartExpired} />
           <CartMerge />
           <PushOpen />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.color.surface.background },
-            }}
-          />
+          <UpdateGate>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: theme.color.surface.background },
+              }}
+            />
+          </UpdateGate>
         </ToastProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

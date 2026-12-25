@@ -1575,6 +1575,14 @@ export const ptBR = {
     exchangeDiffNote: 'Diferença de preço, se houver, é acertada direto com a loja.',
     exchangeCompleted: 'Troca concluída. Se houver valor a devolver, a loja devolve direto a você.',
   },
+  update: {
+    title: 'Atualize o app',
+    text: 'Esta versão do Webag não funciona mais. Instale a nova para continuar. Sua conta e seus pedidos estão salvos.',
+    action: 'Atualizar agora',
+    host: 'Você vai abrir {host}.',
+    noLink: 'Peça a versão nova para quem convidou você.',
+    openError: 'Não conseguimos abrir o link. Copie o endereço: {url}',
+  },
   etaChanged: {
     title: 'O horário mudou',
     text: 'A previsão mudou desde que você abriu a sacola. Confira antes de continuar.',
