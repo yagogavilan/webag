@@ -2,6 +2,7 @@
 
 > Autor: product-designer. Data: 2026-12-25. Base: DEC-149 a DEC-155; PRD `produto/prd/v1-2-teste-real-app-cliente.md` (RN-T04, T14 a T19; WB-402, 404, 413 a 419). Protótipo: `docs/prototipo/paineis-v3.html`, botão "Telas".
 > Substitui as seções L1 e L2 de `v1-2-admin-banners-promocoes.md`. Ajustado pela DEC-156.
+> Atualizado em 2026-12-25 — DEC-161 a DEC-165 (§4, §5, §7 e §8), alinhado ao que foi construído. **O QA testa contra este texto**; onde ele divergir do protótipo, vale o texto.
 
 Estados comuns a todas as telas: carregando (skeleton com a forma real), erro ("Não conseguimos carregar [o quê]." + "Tentar de novo"), sem conexão ("Sem conexão. Nada foi alterado."; escrita desabilitada), sem permissão ("Você não tem acesso a essa área.").
 
@@ -113,23 +114,76 @@ Sem "Cobrar", sem "Recebi/Não recebi", sem registro de recebimento e sem "Pago 
 
 ## 4. Comissão simulada (WB-417, DEC-154)
 
-Padrão **10%**, sobre os produtos. Selo fixo **"Simulada, não cobrada"** (ícone + texto). Congelada na criação do pedido. Nunca no app do cliente nem na comanda. Recusado, sem resposta e cliente ausente não mostram nem somam.
+*Atualizado em 2026-12-25 — DEC-161, DEC-163, DEC-165*
 
-`Resultado da loja (simulado) = produtos - comissão + entrega da loja`
+Padrão **10%**, sobre os produtos. Selo fixo **"Simulada, não cobrada"** (ícone + texto). Congelada na criação do pedido. Nunca no app do cliente nem na comanda. Recusado, sem resposta e cliente ausente não mostram comissão nem somam (no extrato, ver §4.1).
+
+`Resultado da loja (simulado) = produtos + entrega da loja - devolvido pela loja - comissão que sobrou`
+
+**Vendas do teste e Vendas reais nunca são somadas** (resumo, extrato, CSV e relatórios). **Desistência total** do cliente zera o resultado simulado daquele pedido (resumo, extrato, CSV e detalhe).
 
 | Tela | Como aparece |
 |---|---|
 | Pedido do lojista | Produtos · Entrega da loja · Comissão Webag (10%) · Resultado da loja (simulado) + selo |
 | Produtos (lojista) | "Resultado simulado" no lugar de "Você recebe" |
-| Financeiro do lojista | Destaque: resultado simulado; vendas, comissão, entrega; extrato por pedido com "Simulado"; sem "A receber", "Pago" ou Mercado Pago. Vazio: "Sem comissão no período" e R$ 0,00 |
+| Financeiro do lojista | §4.1 |
 | Admin, `#/admin/financeiro` (Super admin, Financeiro) | Dois quadros separados, nunca somados: "Comissão no período" (simulada) e "Comissão real (cobrada)" R$ 0,00. Tabela por loja, "Ver pedidos", "Exportar CSV" (cada linha diz simulada ou real) |
+| Admin, Relatórios | "Teste (sem pagamento)" e "Vendas reais" lado a lado, mesmo filtro, sem total somado |
+
+### 4.1 Financeiro do lojista (só o dono)
+
+*Atualizado em 2026-12-25 — DEC-161, DEC-163, DEC-165*
+
+No teste, o subtítulo é "Vendas e comissão do Webag no período de teste. Nada é cobrado." Abas "Resumo" e "Extrato" (sem "Recebimentos"). Sem "A receber", "Pago", "Você recebe" ou Mercado Pago no quadro do teste.
+
+**Resumo**
+
+| Situação da loja | O que aparece |
+|---|---|
+| No teste, sem venda real | Só o quadro "Vendas do teste" |
+| No teste, com venda real no período | Quadro "Vendas do teste", depois o bloco "Vendas reais" |
+| Depois da virada, com pedido de teste no período | Bloco "Vendas reais" (se vazio: "Ainda sem vendas reais neste período. Elas aparecem quando um pedido for pago.") e o quadro "Vendas do teste" separado |
+| Depois da virada, sem pedido de teste e sem venda | "Ainda sem vendas" / "Quando o primeiro pedido for pago, os números aparecem aqui." + "Ver meus pedidos" |
+
+**Quadro "Vendas do teste":** selo "Simulada, não cobrada" · destaque "Resultado simulado" + "n pedidos entregues" · linhas "Vendas (produtos)", "Entrega da loja", "Devolvido pela loja" (só se houve), "Comissão Webag (simulada)", "Resultado simulado". Só pedidos entregues. Zerado: "Sem comissão no período: R$ 0,00. Ela aparece quando um pedido é entregue."
+
+**Extrato:** seletor "Vendas do teste" | "Vendas reais" (abre no teste se a loja está no teste), uma lista por vez. Linha do teste: número · resultado · "data · Vendas R$ X · Entrega R$ Y · Devolvido R$ Z · Comissão R$ W (simulada)" · selo "Simulado". Desistência total: resultado R$ 0,00, comissão R$ 0,00. Pedido recusado ou cancelado pode aparecer na lista com comissão e resultado R$ 0,00 e não entra no resumo.
+**CSV ("Exportar CSV"):** um arquivo por tipo, `extrato-teste-<de>-a-<ate>.csv` ou `extrato-vendas-reais-<de>-a-<ate>.csv`; coluna `comissao_tipo` = `simulada` ou `real`. Lacuna conhecida (não é critério desta versão): o CSV não tem coluna de entrega, então no teste `vendas - comissao` não fecha com `liquido` quando há entrega.
+
+| Estado | Texto |
+|---|---|
+| Carregando | Skeleton ("Carregando os valores", "Carregando o extrato") |
+| Extrato vazio | "Sem vendas do teste neste período." / "Sem vendas reais neste período." |
+| Erro / sem conexão | Estado de erro padrão + "Tentar de novo"; exportar sem conexão: "Conecte-se para exportar." |
+| Exportação | "Preparando…" · "Extrato exportado." · "Não foi possível exportar. Tente de novo." |
+| Funcionário | Sem acesso |
 
 ## 5. Admin: Clientes bloqueados (WB-404 C5)
 
-**Rota:** `#/admin/clientes`, menu Operação. **Perfis:** Super admin e Operação desbloqueiam; Suporte só vê, sem o botão, com "Você pode ver. Só Operação e Super admin desbloqueiam." (DEC-156). A API também recusa.
-**Layout:** abas Bloqueados | Desbloqueados. Cartão: primeiro nome e inicial, telefone mascarado, bairro, ocorrências (tipo, data, pedido, loja), "Desbloquear".
-**Ação:** "Desbloquear Diego M.?" / "As 2 ocorrências deixam de contar e a pessoa volta a pedir agora." Motivo obrigatório ("Escreva o motivo do desbloqueio.") [Manter bloqueado] [Desbloquear cliente]. Vai para a auditoria.
-**Vazio:** "Nenhum cliente bloqueado" / "Nenhum desbloqueio ainda".
+*Atualizado em 2026-12-25 — DEC-163, DEC-165*
+
+**Rota:** `/admin/clientes`, menu Operação. **Perfis:** Super admin e Operação desbloqueiam; Suporte só vê, sem o botão, com "Você pode ver. Só Operação e Super admin desbloqueiam." (DEC-156). A API também recusa.
+**Cabeçalho:** "Clientes bloqueados" / "Quem faltou na entrega ou na retirada vezes demais na mesma loja. O bloqueio vale só naquela loja."
+**Abas:** "Bloqueados" | "Desbloqueados". "Ver mais" no fim da lista.
+
+| Aba | Cartão (de cima para baixo) |
+|---|---|
+| Bloqueados | "Diego M." + selo "Pediu revisão" (se pediu) · "E-mail: d***@exemplo.com · Última falta em [data e hora]" (ou "E-mail não informado") · "Bloqueado em: Moda Morato (2 faltas)" · "Ver ocorrências" (abre a ficha do cliente) · "Desbloquear" |
+| Desbloqueados | "Diego M." · "E-mail: d***@exemplo.com · Desbloqueado em [data e hora] por [admin]" · "Motivo: [texto] · 2 faltas deixaram de contar" · "Ver ocorrências" |
+
+**Minimização (LGPD):** e-mail mascarado. **Sem telefone, sem bairro e sem lista de ocorrências no cartão** por enquanto.
+
+**Desbloquear:** "Desbloquear Diego M.?" / "As faltas deixam de contar e a pessoa volta a pedir agora. O motivo vai para a auditoria." Campo "Motivo" (5 a 300 letras; erro "Escreva o motivo do desbloqueio (mínimo 5 caracteres).") · [Desbloquear cliente] [Cancelar]. Sucesso: "Cliente desbloqueado. Registrado na auditoria." Falhas: "Seu perfil não pode desbloquear clientes." / "Não foi possível desbloquear. Nada foi alterado."
+
+| Estado | Bloqueados | Desbloqueados |
+|---|---|---|
+| Carregando | Skeleton "Carregando os clientes bloqueados" | Skeleton "Carregando os desbloqueios" |
+| Vazio | "Nenhum cliente bloqueado" / "Quando alguém for bloqueado por não comparecer, aparece aqui." | "Nenhum desbloqueio ainda" / "Quando um cliente for desbloqueado, o registro aparece aqui." |
+| Erro | "Não conseguimos carregar os clientes bloqueados" + "Tentar de novo" | "Não conseguimos carregar os desbloqueios" + "Tentar de novo" |
+| Sem conexão | "Sem conexão. Nada foi alterado."; desbloquear desabilitado | Estado de erro sem conexão |
+| Sem permissão | "Sem acesso" (Financeiro) | idem |
+
+**Pendente (DEC-165, próxima rodada da API):** todos os perfis da tela verem todos os desbloqueios. Até lá, quem não é Super admin vê "Aqui aparecem só os desbloqueios feitos por você. O Super admin vê todos." Quando a API entregar, o aviso sai.
 
 ## 6. Acessibilidade, plataforma, eventos
 
@@ -150,4 +204,35 @@ Padrão **10%**, sobre os produtos. Selo fixo **"Simulada, não cobrada"** (íco
 | Erros | "Use só o número, como -23.281700." · "Esse ponto fica fora da região atendida. Confira os números e o sinal de menos." · "Escreva o motivo." |
 | Perfis | Super admin e Operação editam; Suporte vê com campos desabilitados |
 
-A caixa da região no protótipo é aproximada `[HIPÓTESE]`; quem decide é o servidor.
+A caixa da região no protótipo é aproximada `[HIPÓTESE]`; quem decide é o servidor. Mover o ponto mais de 500 m gera alerta para o admin (DEC-165, `[HIPÓTESE]` revisável após o teste).
+
+## 8. Admin: Convidados do teste (SEC-234, SEC-241)
+
+*Atualizado em 2026-12-25 — DEC-164, DEC-165*
+
+**Objetivo:** liberar, um a um, quem pode criar conta e pedir enquanto o teste é fechado.
+**Rota:** `/admin/convidados`, menu Operação. **Perfis:** Super admin e Operação; os demais: "Sem acesso".
+**Cabeçalho:** "Convidados do teste" / "Enquanto o teste é fechado, só quem está nesta lista cria conta e faz pedido, com o e-mail convidado e confirmado. Cadastre também os lojistas e a equipe das lojas."
+
+**O convite é só por e-mail.** O celular é anotação e não libera nada. A comparação ignora maiúsculas, o trecho `+x` e, no Gmail, os pontos. Um convite vale para uma conta: a primeira que confirmar o e-mail. Trocar o e-mail da conta libera o convite antigo.
+
+| Bloco | Conteúdo |
+|---|---|
+| "Novo convidado" | "Nome (opcional)" · "E-mail" · "Celular (opcional, só anotação)" · "Adicionar convidado" ("Adicionando…") |
+| Linha | Nome (ou e-mail) + selo · e-mail · celular · "usou em [data e hora]" · "Remover" |
+| Selo | **"Já criou a conta" = o convidado confirmou o e-mail.** "Ainda não usou" cobre também quem criou a conta e não confirmou o código |
+
+| Situação | Texto |
+|---|---|
+| Adicionado | "Convidado adicionado. Já pode criar a conta com esse e-mail." |
+| E-mail vazio / inválido | "Informe o e-mail da pessoa." / "Confira o e-mail." |
+| Celular inválido | "Confira o celular com DDD." |
+| Já na lista | "Esse e-mail ou celular já está na lista." (recusa de duplicado; o celular segue sem dar acesso) |
+| Remover | "Remover [nome]?" / "A pessoa deixa de poder fazer pedido enquanto o teste for fechado." [Remover convite] [Manter] · depois: "Convite removido." |
+| Falha ao remover | "Não foi possível remover. Nada foi alterado." |
+| Carregando | Skeleton "Carregando os convidados" |
+| Vazio | "Nenhum convidado ainda" / "Sem convidados, ninguém consegue criar conta no teste." |
+| Erro / sem conexão | Erro padrão + "Tentar de novo" · "Sem conexão. Nada foi alterado." (adicionar e remover desabilitados) |
+| Teste fechado desligado | "O teste fechado está desligado em Feature flags: hoje qualquer pessoa cria conta." |
+
+O que o cliente vê no app: `v1-2-app-cliente-teste.md` §6.5.

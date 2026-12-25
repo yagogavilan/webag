@@ -2,6 +2,7 @@
 
 > Autor: product-designer. Data: 2026-12-25. PRD: `docs/produto/prd/v1-2-teste-real-app-cliente.md` (WB-400 a 416, RN-T##), com o qual esta spec está alinhada; divergências na §8. Protótipo: `docs/prototipo/app-cliente-v3.html` (menu "Telas"). Tokens: `docs/design/tokens.json`, marca v3.
 > Substitui: `onda-3-descoberta-cliente.md` D5 (layout e banner "sem rotação automática") e D7 (grade de produtos vira lista). O resto vale, inclusive 0.6 (visitante e retorno exato).
+> Atualizado em 2026-12-25 — DEC-161 a DEC-165 (§2 e §6). **O QA testa contra este texto**; o protótipo está desatualizado na folha de filtros (botão com contagem) e não cobre convite, teto diário e folha de trocas.
 
 ## 0. Convenções
 
@@ -66,18 +67,25 @@ Sobre a capa, canto superior direito, 44x44, fundo branco, fora do link do card.
 
 ## 2. Resultados e filtros (WB-408)
 
-**Layout:** voltar + busca · abas "Produtos (n)" e "Lojas (n)" · "Filtros (2)" + "Ordenar: Maiores descontos" · filtros ativos como chips com "x" · **lista em 1 coluna**.
+*Atualizado em 2026-12-25 — DEC-163, DEC-165*
+
+**Layout:** voltar + busca · abas "Produtos" e "Lojas" (a aba ativa ganha "(n)" quando a lista termina de carregar) · "Filtros (2)" + "Ordenar: Maiores descontos" · filtros ativos como chips com "x" · **lista em 1 coluna**.
 Produto: imagem 88 · nome (2 linhas) · loja e nota · preço, preço antigo e selo "-19%". Loja: monograma · nome · aberta/fechada · nota · tempo, entrega, distância · coração.
 Lista (antes grade) para comparar desconto e nota linha a linha.
 
 | Folha "Filtros" (até 88% da altura, rola) | Opções |
 |---|---|
 | Preço | "Até R$ 50", "R$ 50 a 100", "R$ 100 a 200", "Acima de R$ 200"; campos Mínimo e Máximo (sem slider) |
-| Avaliação da loja | 3 ou mais · 4 ou mais |
+| Desconto | Chave "Só com desconto" · "10% ou mais", "20% ou mais", "30% ou mais" |
+| Avaliação | "3 ou mais" · "4 ou mais" (só com loja de 3+ avaliações) |
 | Distância | Até 1, 3, 5, 10 km |
-| Categoria | Chips múltiplos |
-| Chaves | Só com desconto · Entrega grátis (some se o frete grátis estiver desligado) |
-| Rodapé fixo | "Ver 8 resultados" · "Limpar tudo" |
+| Categoria | Chips múltiplos (vale qualquer uma das marcadas), **teto de 20**; some na tela de uma categoria |
+| Chaves | "Abertas agora" · "Entrega grátis" (some se o frete grátis estiver desligado) · "Aceita troca" |
+| Rodapé fixo | **"Ver resultados" (sem contagem)** · "Limpar tudo" |
+
+**Chips ativos:** **um chip removível por categoria** ("Calçados x", "Moda x"), e cada categoria conta 1 em "Filtros (n)". Tirar um chip mantém as demais. Os outros filtros têm um chip cada.
+**Teto de 20:** hoje há 9 categorias, então não é alcançável e marcar a 21ª não faz nada. Se o catálogo passar de 20, mostrar "Até 20 categorias por vez." antes disso (não é critério da v1.2).
+**Sem contagem no botão:** a contagem exigiria uma busca a cada toque (rede móvel); o resultado e o "Nada com esses filtros." cobrem o retorno.
 
 **Ordenar:** Relevância · Maiores descontos · Menor preço · Melhor avaliação · Mais perto. Na aba Lojas, preço e desconto filtram lojas com ao menos 1 produto que atende. Nota com menos de 3 avaliações não aparece ("Novo").
 
@@ -167,7 +175,7 @@ Sem cupom e sem taxa de serviço. "Período de teste: nada será cobrado." Botã
 | Resumo | Itens, entrega, "Total" |
 | Rodapé fixo | "Período de teste: nada será cobrado." + "Fazer pedido" |
 
-E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de cartão, CPF ou chave Pix.
+Sem campos de cartão, CPF ou chave Pix. E-mail não confirmado e convite: §6.5.
 
 | Estado | Comportamento |
 |---|---|
@@ -176,12 +184,18 @@ E-mail não confirmado: confirma o código antes, sacola mantida. Sem campos de 
 | Sem conexão | "Conecte-se para fazer o pedido. Sua sacola está salva." |
 | Erro | "O pedido não foi enviado. Sua sacola continua salva." + "Tentar de novo" |
 
-| Caso (`code` a definir no contrato) | Mensagem | Ação |
+*Atualizado em 2026-12-25 — DEC-161, DEC-163, DEC-164, DEC-165.* Aviso em faixa acima do botão; nenhum pedido é criado e a sacola continua salva.
+
+| `code` | Mensagem | Ação |
 |---|---|---|
-| Pedido em andamento | "Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo." | Ver pedido |
-| Acima do teto | "No período de teste o pedido vai até R$ X." | Ver sacola |
-| Conta bloqueada | "Fale com o suporte para voltar a pedir." | Falar com o suporte |
+| `OPEN_ORDER_LIMIT` (limite de abertos, padrão 3) | "Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo." | Ver pedido |
+| `DIRECT_ORDER_LIMIT` (teto de valor) | "No período de teste o pedido vai até R$ X." | Ver sacola |
+| `DAILY_ORDER_LIMIT` (429; padrão 5 em 24 h, contam cancelados e recusados) | "Você chegou ao limite de pedidos em 24 horas neste teste. Sua sacola continua salva: tente de novo mais tarde." | Voltar à sacola |
+| `ORDERS_BLOCKED` (faltas na loja) | "Esta loja registrou que você não recebeu pedidos anteriores. Você pode pedir em outras lojas ou abrir o pedido e pedir uma revisão." | "Ver pedido e pedir revisão" (sem o pedido: "Falar com o suporte") |
+| `EMAIL_UNVERIFIED`, `NOT_INVITED` | §6.5 | |
 | Loja fechada, estoque, preço, alcance | Textos atuais (WB-023) | Atuais |
+
+`DAILY_ORDER_LIMIT`, **mudança de texto a aplicar** (app `checkout.dailyLimit` e o `detail` da API, que o app mostra primeiro): o limite é de 24 horas corridas, então o texto antigo "Tente de novo amanhã." pode ser falso. Sem "Tentar de novo" (repetiria o erro).
 
 ### 6.3 Depois de confirmar
 - "Pedido enviado." / "A loja ainda vai aceitar." · previsão · "R$ 154,80 · teste, nada será cobrado". "Acompanhar pedido".
@@ -204,6 +218,43 @@ Sem motoboy da Webag enquanto o J8 não sair: nenhum texto cita motoboy. Barra e
 | Cartão de endereço | Endereço do cliente | "Retirar em [endereço da loja]" |
 
 Atraso vale só para entrega: "A loja já está levando o seu pedido. Se quiser cancelar mesmo assim…". O cartão "Em andamento" (Pedidos) usa os mesmos textos.
+
+### 6.5 Convite do teste fechado e e-mail não confirmado
+
+*Atualizado em 2026-12-25 — DEC-164, DEC-165.* O convite é **só por e-mail** e passa a valer quando o e-mail é confirmado.
+
+| Momento / `code` | Texto | Ação |
+|---|---|---|
+| Criar conta, `NOT_INVITED` (e-mail fora da lista). **Texto novo** (`signup.notInvited`) | "O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você." | Nada é criado; o que foi digitado continua na tela |
+| Revisar pedido, sessão sem e-mail confirmado | "Falta confirmar seu e-mail para fazer o pedido. Sua sacola continua salva." | Botão do rodapé: "Confirmar e-mail para pedir" |
+| Enviar pedido, `EMAIL_UNVERIFIED` (422) | "Falta confirmar seu e-mail para fazer o pedido. Sua sacola continua salva." | "Confirmar e-mail" |
+| Tela do código | "Enviamos um código de 6 dígitos para {email}." + "Reenviar código" · "Corrigir e-mail" | Confirmado: "E-mail confirmado." e volta para Revisar pedido |
+| Enviar pedido, `NOT_INVITED` (e-mail trocado, convite removido ou já usado por outra conta). **Texto novo** (`checkout.notInvited`) | "O teste é fechado e o e-mail desta conta não está na lista de convidados. Fale com o suporte." | "Falar com o suporte" (sem WhatsApp configurado, abre a Ajuda) |
+
+Estados do código (vencido, errado, muitas tentativas, sem conexão): os atuais da tela de código.
+
+### 6.6 Folha "Política de trocas" da loja, modo direto
+
+*Atualizado em 2026-12-25 — DEC-156, DEC-161, DEC-165.* Aberta pela vitrine e pelo produto. Sem taxa de coleta, sem "Coleta em casa" e sem reembolso pelo app.
+
+| Bloco | Texto |
+|---|---|
+| Título | "Política de trocas" |
+| "Troca por tamanho ou cor" (loja aceita) | "Essa loja aceita, em até {days} dias depois de receber. Leve o produto à loja." |
+| Loja não aceita | "Essa loja não faz troca por tamanho ou cor." |
+| "Seus direitos, em qualquer loja" | "Arrependimento: você pode desistir em até 7 dias depois de receber. Leve o produto à loja: ela devolve o valor direto a você." / "Defeito: troca ou devolução do valor pela loja, direto a você." `[HIPÓTESE jurídica, validar antes do G5]` |
+| Rodapé | "Fechar" |
+
+Estados: a folha usa os dados já carregados da loja (carregando, erro e sem conexão são os da vitrine). Modo direto desligado: textos atuais, com a taxa.
+**Depende da API (DEC-165):** o app ainda não recebe o modo de pagamento nessa tela. Até o sinal público chegar, a folha mostra "Coleta em casa: {taxa}": desvio conhecido, **bloqueia o aceite desta seção**.
+**Painel do lojista, mesma regra (dá para fazer já, o painel sabe o modo):** em `/lojista/loja/trocas`, a prévia "Como o cliente vê" mostra "Troca por tamanho ou cor em até {days} dias. O cliente leva o produto à loja." e o campo "Taxa de coleta" sai, com a ajuda "No período de teste não há coleta em casa. O cliente leva o produto à loja."
+
+### 6.7 Troca e bloqueio por faltas no modo direto
+
+*Atualizado em 2026-12-25 — DEC-161, DEC-165.*
+- Telas de troca: só "Levar à loja"; textos sem dinheiro pelo app (`direct.exchange*`: "A loja devolve o valor direto a você.", "Nada é cobrado pelo app."). Enquanto o pedido carrega ou falha, a tela **não mostra nenhum texto de dinheiro**.
+- Detalhe de pedido com falta: "A loja registrou que não havia ninguém para receber este pedido." (retirada: "A loja registrou que este pedido não foi retirado no prazo.") · "Faltas repetidas bloqueiam novos pedidos só na loja {store}. Nas outras lojas você continua pedindo." · "Não foi isso? Peça uma revisão." + "Pedir revisão".
+- Folha "Pedir revisão": "A equipe do Webag analisa o que aconteceu. Se a falta for desfeita, ela deixa de contar." · "O que aconteceu? (opcional)", até 300 letras, "Não escreva telefone, CPF ou dados de outras pessoas." · "Enviar pedido de revisão". Depois: "Revisão pedida. A equipe do Webag vai analisar."; no pedido: "Revisão pedida em {date}. A equipe do Webag vai analisar."
 
 ## 7. Acessibilidade, movimento, eventos
 

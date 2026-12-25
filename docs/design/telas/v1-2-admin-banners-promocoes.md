@@ -26,7 +26,7 @@
 |---|---|
 | Imagem | Arrastar ou "Escolher imagem". Guia: "1200 x 600 px (2:1). JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas." Fora de 2:1: recorte na tela com "Zoom", "Horizontal", "Vertical" (sliders, funcionam no teclado) e moldura de área segura |
 | Título | Até 40. Não vai escrito na imagem: é o que o leitor de tela fala e o que aparece se a imagem falhar |
-| Ao tocar, abrir | Página de promoção · Loja · Categoria · Campanha (lista automática: Maiores descontos, Entrega grátis, Melhor avaliadas) · Produto. Cupom fica oculto no teste |
+| Ao tocar, abrir | Página de promoção · Loja · Categoria · Produto. **"Campanha" e "Cupom" ficam ocultos no teste** (banner antigo que já use um deles continua mostrando o destino). *Atualizado em 2026-12-25 — DEC-162* |
 | Quando e onde | "Começa em" (vazio = agora) · "Termina em" (vazio = sem fim) · Cidades |
 
 Prévia em moldura de celular ao lado (abaixo em tela estreita). Botão: "Publicar banner" ou "Agendar banner"; secundário "Salvar pausado". Ajuda fixa: "Só anuncie desconto, prazo ou frete que o app cumpre." (RN-T12).
@@ -61,7 +61,8 @@ A11y: foco no primeiro erro; janela prende o foco e devolve ao fechar.
 
 ## Lojista (novidades e pedido), notificações e desbloqueio
 Ver `v1-2-notificacoes-lojas-comissao.md` (DEC-149 a 154).
-Moderação (WB-416): denúncias entram na fila "Moderação"; remover pede motivo e avisa a loja.
+Moderação (WB-416): denúncias entram na fila "Moderação"; remover pede motivo e avisa a loja. Operação remove o aviso; **desligar o envio da loja é só do Super admin** (*Atualizado em 2026-12-25 — DEC-162, DEC-163*).
+Clientes bloqueados e Convidados do teste: mesmo arquivo, §5 e §8.
 
 ## Contrato (backend e tech-lead)
 Destino `promo` e `campaign` no banner; entidade página de promoção; seguir loja; novidade (criar, listar, remover, denunciar). Imagens: recorte no cliente, sem EXIF.
