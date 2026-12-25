@@ -21,7 +21,7 @@ import s from './finance.module.css';
 const T = (id: string) => ltid('financeiro', id);
 type Tab = 'summary' | 'payments' | 'statement';
 const money = (m: { amount?: number } | undefined): string => formatCents(m?.amount ?? 0);
-const PAYOUT_LABEL = { pending: 'Pedido em andamento', in_grace: 'Em carência', released: 'Liberado' } as const;
+const PAYOUT_LABEL = { pending: 'Pedido em andamento', in_grace: 'Em carência', released: 'Liberado', direct: 'Simulado' } as const;
 
 /** F1: resumo, recebimentos e extrato. Só o dono (RN-13); o funcionário vê "Sem acesso". */
 export function FinancePage() {

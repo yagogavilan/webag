@@ -60,6 +60,7 @@ export const ADMIN_PERMISSIONS = {
   'reports:finance': [SUPER, FIN],
   'coupons:read': [SUPER, OPS, FIN],
   'coupons:write': [SUPER, OPS],
+  'coupons:activate': [SUPER, FIN],
   'alerts:read': ALL,
   'alerts:resolve': [SUPER, OPS, FIN],
   'users:read': [SUPER, OPS, SUP],
@@ -75,6 +76,7 @@ export const ADMIN_PERMISSIONS = {
   'store-history:export': [SUPER, OPS, FIN],
   'view-as:open': ALL,
   'analytics:read': [SUPER, OPS, FIN],
+  'dashboards:read': ALL,
 } as const satisfies Record<string, Profiles>;
 
 export type AdminPermission = keyof typeof ADMIN_PERMISSIONS;
