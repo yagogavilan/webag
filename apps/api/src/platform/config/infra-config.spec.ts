@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { COMPANY_VARIABLES } from '../../modules/admin/legal-variables.js';
 
 /**
  * Configuração de produção que o resto da suíte não sobe (nginx e compose). A prova contra um nginx de verdade é
@@ -83,5 +84,16 @@ describe('composição de produção (BUG-051, 052, 053; DEC-168). A prova de ve
 
   it('o IP fixo do nginx fica fora da faixa dos IPs automáticos', () => {
     expect(infra('docker-compose.prod.yml')).toContain('ip_range: 172.30.0.128/25');
+  });
+});
+
+describe('guia de go-live do teste, §3 (WB-420 C1)', () => {
+  const guide = readFileSync(new URL('../../../../../docs/deploy/guia-go-live-teste-v1-2.md', import.meta.url), 'utf8');
+  const section = guide.slice(guide.indexOf('\n## 3. '), guide.indexOf('\n## 4. '));
+
+  it('cita toda variável que o seed escreve nos textos legais e toda obrigatória do compose', () => {
+    const required = [...infra('docker-compose.prod.yml').matchAll(/\$\{([A-Z0-9_]+):\?/g)].map((m) => m[1]!);
+    const missing = [...new Set([...COMPANY_VARIABLES, ...required])].filter((name) => !section.includes(name));
+    expect(missing).toEqual([]);
   });
 });

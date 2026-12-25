@@ -300,11 +300,12 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | `PUBLIC_HOST` | `SEU-DOMINIO` | Sem `https://` |
 | `S3_ENDPOINT` | `https://arquivos.SEU-DOMINIO` | |
 | `S3_PUBLIC_URL` | `https://arquivos.SEU-DOMINIO/webag-public` | |
-| `S3_INTERNAL_ENDPOINT` | `http://storage:9000` (como vem) | A API grava e apaga por aqui, dentro do servidor. Se apagar a linha, nenhuma foto é processada |
+| `S3_INTERNAL_ENDPOINT` | `http://storage:9000` (como vem) | A API grava e apaga por aqui, dentro do servidor. Se apagar a linha, a API não sobe (o log diz o nome da variável) |
+| `COMPOSE_PROFILES` | `storage-local` (como vem) | Liga o armazenamento das fotos no próprio servidor |
 | `LETSENCRYPT_EMAIL` | Seu e-mail | |
 | `APP_ENV` | `production` | Já vem. Não use `staging` |
 | **`PAYMENT_PROVIDER`** | **`none`** | Vem como `mercadopago`: **troque** |
-| `MP_*` (todas) | Vazias | |
+| `MP_*` de pagamento (chaves e OAuth) | Vazias | `MP_LEGAL_NAME` é só texto (abaixo) |
 | `PUSH_PROVIDER` | `expo` | Vem como `log` (não envia nada): **troque** |
 | `APP_DOWNLOAD_HOSTS` | Deixe como vem (página e teste da Play do app Webag) | São os **começos de link** aceitos em "Atualize o app", não domínios. O do TestFlight entra depois (6.5). Não use link do Expo |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Porta `587`; remetente do seu domínio | Painel do Brevo ou Resend (`guia-deploy.md`, 6.3); cadastre no DNS o SPF e o DKIM que ele pedir |
@@ -312,7 +313,10 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Dados do R2 | Cloudflare > R2 > Manage API tokens |
 | `BACKUP_HEARTBEAT_URL` (recomendado) | URL de ping | healthchecks.io, grátis: avisa se o backup parar |
 | `COMPANY_LEGAL_NAME`, `COMPANY_CNPJ` | **Apague os valores de exemplo** (deixe vazio) ou ponha os reais | Exemplo gravado nos termos não se apaga |
-| `COMPANY_NAME`, `DPO_NAME`, `DPO_EMAIL`, `SUPPORT_EMAIL`, `FORO_COMARCA`, `HOSTING_PROVIDER`, `EMAIL_PROVIDER` | Seus dados reais | Preencha **antes do seed**: ele grava isso dentro dos textos; mudar depois exige publicar versão nova no admin |
+| `COMPANY_NAME`, `COMPANY_ADDRESS`, `DPO_NAME`, `DPO_EMAIL`, `SUPPORT_EMAIL`, `FORO_COMARCA`, `HOSTING_PROVIDER`, `EMAIL_PROVIDER` | Seus dados reais (`COMPANY_ADDRESS` é o endereço da sede) | Preencha **antes do seed**: ele grava isso dentro dos textos; mudar depois exige publicar versão nova no admin. Vazio sai escrito "a definir" |
+| `NEXT_PUBLIC_SUPPORT_WHATSAPP` | WhatsApp de suporte, só dígitos com DDI (ex.: `55` + DDD + número) | Preencha **antes do `build` e do seed**: aparece no painel do lojista e nos textos. `SUPPORT_WHATSAPP` só se o número dos textos for outro |
+| `AVISO_MUDANCA_DIAS` | `15` `[HIPÓTESE: proposta do PO, confirmar com advogado]` | Antecedência do aviso de mudança nos Termos do Lojista; antes do seed |
+| `MP_LEGAL_NAME` | Razão social do Mercado Pago, copiada dos termos dele, ou vazio | Aparece na Política de Privacidade; vazio sai "a definir". Antes do seed |
 | `LEGAL_REVIEWED` | `false` | Só muda com parecer de advogado |
 
 **Sorteados pelo `gen-secrets.sh` (não edite):** `POSTGRES_PASSWORD`, `WEBAG_MIGRATOR_PASSWORD`, `WEBAG_APP_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `AUTH_HMAC_KEY`, `CODE_HMAC_KEY`, `RECOVERY_HMAC_KEY`, `MFA_ENC_KEY`, `COUPON_FRAUD_HMAC_KEY` (`_PREVIOUS` fica vazio), `BFF_SHARED_SECRET`, `PAYMENT_TOKEN_ENC_KEY`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BACKUP_PASSPHRASE`.
