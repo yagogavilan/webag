@@ -13,6 +13,7 @@ import { isUniqueViolation } from '../admin/util.js';
 import { AuditService, ParametersService } from '../admin/index.js';
 import { AuthService } from '../identity/index.js';
 import { dataExportLinks, dataExports } from './db/schema.js';
+import { normalizeEmailAlias } from '../../platform/identifiers/email.js';
 
 /** Teto do arquivo: o export de uma conta comum tem KBs; acima disto algo está errado e a exportação falha em vez de estourar a memória. */
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
@@ -307,7 +308,8 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       storeFollows: followRows.map(({ f, storeName }) => ({ store: storeName, consentVersion: f.consentVersion, followedAt: iso(f.followedAt), unfollowedAt: iso(f.unfollowedAt) })),
       storeNoticesReceived: noticeRows.map((n) => ({ store: n.storeName, text: n.text, receivedAt: iso(n.sentAt) })),
       // SEC-234: a linha da lista de convidados do teste fechado usada por esta conta.
-      testInvitation: guestRows.map((g) => ({ name: g.name, email: g.email, phone: g.phone, claimedAt: iso(g.claimedAt), invitedAt: iso(g.createdAt) })),
+      // SEC-241: só o convite do e-mail CONFIRMADO desta conta (nunca o nome e o celular de outra pessoa).
+      testInvitation: guestRows.filter((g) => user.emailVerifiedAt !== null && g.emailKey === normalizeEmailAlias(user.email)).map((g) => ({ name: g.name, email: g.email, phone: g.phone, claimedAt: iso(g.claimedAt), invitedAt: iso(g.createdAt) })),
       // SEC-164 (b): art. 19, II, declaração completa: denúncias feitas pelo titular e campanhas de push recebidas.
       contentReports: reports.map((r) => ({ target: r.targetType, reason: r.reason, text: r.text, status: r.status, createdAt: iso(r.createdAt) })),
       pushCampaignsReceived: campaignsReceived.map(({ title, sentAt, openedAt }) => ({ title, receivedAt: iso(sentAt), openedAt: iso(openedAt) })),

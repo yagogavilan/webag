@@ -204,8 +204,8 @@ export const appReleases = pgTable(
 );
 
 /**
- * SEC-234 / DEC-159: lista de convidados do teste fechado (flag `teste_fechado`). Uma linha é UMA pessoa (e-mail e/ou telefone) e vale para UMA conta:
- * quem a usa primeiro a "reivindica" (`claimedByUserId`), então apelidos do mesmo e-mail não geram uma segunda conta. `emailKey` é o e-mail
+ * SEC-234 / DEC-159: lista de convidados do teste fechado (flag `teste_fechado`). Uma linha é UMA pessoa (e-mail; o telefone é só anotação) e vale para UMA conta:
+ * quem CONFIRMAR o e-mail primeiro a "reivindica" (`claimedByUserId`, SEC-241), então apelidos do mesmo e-mail não geram uma segunda conta. `emailKey` é o e-mail
  * normalizado (sem `+tag`, sem pontos no Gmail). Dado pessoal: apagado na exclusão da conta de quem reivindicou.
  */
 export const testGuests = pgTable(

@@ -120,10 +120,10 @@ describe('cliente bloqueado (WB-404, DEC-156, SEC-235)', () => {
 });
 
 describe('convidados do teste (SEC-234)', () => {
-  it('exige e-mail ou celular válidos', () => {
-    expect(guestErrors('', '')).toEqual({ email: 'Informe o e-mail, o celular ou os dois.' });
+  it('exige e-mail válido (SEC-241); o celular é opcional', () => {
+    expect(guestErrors('', '11999998888')).toEqual({ email: 'Informe o e-mail da pessoa.' });
     expect(guestErrors('x@', '123')).toEqual({ email: 'Confira o e-mail.', phone: 'Confira o celular com DDD.' });
-    expect(guestErrors('', '11999998888')).toEqual({});
+    expect(guestErrors('a@exemplo.com', '')).toEqual({});
   });
 
   it('adiciona mandando só os campos preenchidos, com o celular só em dígitos', async () => {
@@ -134,10 +134,11 @@ describe('convidados do teste (SEC-234)', () => {
     vi.stubGlobal('fetch', impl);
     renderPanel(<TestGuestsPage />, 'operations');
     expect(await screen.findByTestId('admin.convidados.empty')).toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('admin.convidados.email'), 'amigo@exemplo.com');
     await userEvent.type(screen.getByTestId('admin.convidados.phone'), '11999998888');
     await userEvent.click(screen.getByTestId('admin.convidados.add'));
     await waitFor(() => expect(calls.some((c) => c.init.method === 'POST')).toBe(true));
-    expect(body(calls, 'POST')).toEqual({ phone: '11999998888' });
+    expect(body(calls, 'POST')).toEqual({ email: 'amigo@exemplo.com', phone: '11999998888' });
   });
 
   it('financeiro não tem a tela', () => {

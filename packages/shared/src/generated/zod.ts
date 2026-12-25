@@ -189,7 +189,7 @@ export const LogoutAllResponse = zod.void()
 
 
 /**
- * Código com validade de 10 min, 5 tentativas e uso único. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`.
+ * Código com validade de 10 min, 5 tentativas e uso único. Vale só para o endereço para onde foi enviado. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`. No teste fechado, é aqui que o convite do e-mail fica reservado para a conta (SEC-241).
  * @summary Confirmar o e-mail com o código de 6 dígitos
  */
 export const verifyEmailBodyCodeRegExp = new RegExp('^[0-9]{6}$');
@@ -210,7 +210,7 @@ export const ResendEmailCodeResponse = zod.void()
 
 
 /**
- * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo.
+ * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241).
  * @summary Corrigir o e-mail ainda não confirmado
  */
 export const CorrectEmailBody = zod.object({
@@ -21734,7 +21734,7 @@ export const ListTestGuestsResponse = zod.object({
   "name": zod.string().nullable(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
-  "claimedByUserId": zod.uuid().nullable().describe('Conta que usou o convite'),
+  "claimedByUserId": zod.uuid().nullable().describe('Conta que confirmou o e-mail convidado'),
   "claimedAt": zod.iso.datetime({"offset":true}).nullable(),
   "createdAt": zod.iso.datetime({"offset":true})
 })),
@@ -21743,8 +21743,8 @@ export const ListTestGuestsResponse = zod.object({
 
 
 /**
- * Uma linha vale para UMA conta. E-mail comparado sem `+tag` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED`.
- * @summary Adiciona um convidado (e-mail e/ou celular)
+ * O convite vale só por e-mail CONFIRMADO (SEC-241, DEC-164): `email` é obrigatório e o celular é só anotação. Uma linha vale para UMA conta (a primeira que confirmar o e-mail). E-mail comparado sem maiúsculas, sem o apelido `+x` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED` (e-mail ou celular já na lista).
+ * @summary Adiciona um convidado (por e-mail)
  */
 export const addTestGuestBodyNameMax = 80;
 
@@ -21754,16 +21754,16 @@ export const addTestGuestBodyEmailMax = 254;
 
 export const AddTestGuestBody = zod.object({
   "name": zod.string().min(1).max(addTestGuestBodyNameMax).optional(),
-  "email": zod.email().max(addTestGuestBodyEmailMax).optional(),
-  "phone": zod.string().optional().describe('DDD + 9 dígitos')
-}).describe('Informe `email`, `phone` ou os dois')
+  "email": zod.email().max(addTestGuestBodyEmailMax),
+  "phone": zod.string().optional().describe('DDD + 9 dígitos. Só anotação: não dá acesso (SEC-241)')
+})
 
 export const AddTestGuestResponse = zod.object({
   "id": zod.uuid(),
   "name": zod.string().nullable(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
-  "claimedByUserId": zod.uuid().nullable().describe('Conta que usou o convite'),
+  "claimedByUserId": zod.uuid().nullable().describe('Conta que confirmou o e-mail convidado'),
   "claimedAt": zod.iso.datetime({"offset":true}).nullable(),
   "createdAt": zod.iso.datetime({"offset":true})
 })

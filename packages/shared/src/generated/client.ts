@@ -976,7 +976,7 @@ export interface TestGuest {
   /** @nullable */
   phone: string | null;
   /**
-     * Conta que usou o convite
+     * Conta que confirmou o e-mail convidado
      * @nullable
      */
   claimedByUserId: string | null;
@@ -991,9 +991,6 @@ export interface TestGuestPage {
   nextCursor: string | null;
 }
 
-/**
- * Informe `email`, `phone` ou os dois
- */
 export interface AddTestGuestRequest {
   /**
      * @minLength 1
@@ -1001,8 +998,8 @@ export interface AddTestGuestRequest {
      */
   name?: string;
   /** @maxLength 254 */
-  email?: string;
-  /** DDD + 9 dígitos */
+  email: string;
+  /** DDD + 9 dígitos. Só anotação: não dá acesso (SEC-241) */
   phone?: string;
 }
 
@@ -15366,7 +15363,7 @@ export const getVerifyEmailUrl = () => {
 }
 
 /**
- * Código com validade de 10 min, 5 tentativas e uso único. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`.
+ * Código com validade de 10 min, 5 tentativas e uso único. Vale só para o endereço para onde foi enviado. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`. No teste fechado, é aqui que o convite do e-mail fica reservado para a conta (SEC-241).
  * @summary Confirmar o e-mail com o código de 6 dígitos
  */
 export const verifyEmail = async (verifyEmailRequest: VerifyEmailRequest, options?: Parameters<typeof apiFetch>[1]): Promise<verifyEmailResponse> => {
@@ -15484,7 +15481,7 @@ export const getCorrectEmailUrl = () => {
 }
 
 /**
- * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo.
+ * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241).
  * @summary Corrigir o e-mail ainda não confirmado
  */
 export const correctEmail = async (correctEmailRequest: CorrectEmailRequest, options?: Parameters<typeof apiFetch>[1]): Promise<correctEmailResponse> => {
@@ -40117,8 +40114,8 @@ export const getAddTestGuestUrl = () => {
 }
 
 /**
- * Uma linha vale para UMA conta. E-mail comparado sem `+tag` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED`.
- * @summary Adiciona um convidado (e-mail e/ou celular)
+ * O convite vale só por e-mail CONFIRMADO (SEC-241, DEC-164): `email` é obrigatório e o celular é só anotação. Uma linha vale para UMA conta (a primeira que confirmar o e-mail). E-mail comparado sem maiúsculas, sem o apelido `+x` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED` (e-mail ou celular já na lista).
+ * @summary Adiciona um convidado (por e-mail)
  */
 export const addTestGuest = async (addTestGuestRequest: AddTestGuestRequest, options?: Parameters<typeof apiFetch>[1]): Promise<addTestGuestResponse> => {
 

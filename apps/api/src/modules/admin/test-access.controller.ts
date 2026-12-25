@@ -11,15 +11,14 @@ const listQuery = z.strictObject({ cursor: z.string().max(300).optional(), limit
 const addSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(80).optional(),
-    email: z.string().trim().toLowerCase().max(254).pipe(z.email({ message: 'E-mail inválido.' })).optional(),
+    email: z.string({ error: 'Informe o e-mail: o convite vale só por e-mail confirmado.' }).trim().toLowerCase().max(254).pipe(z.email({ message: 'E-mail inválido.' })),
     phone: z
       .string()
       .trim()
       .transform((v) => v.replace(/[\s().-]/g, '').replace(/^\+?55(?=\d{11}$)/, ''))
       .pipe(z.string().regex(/^[1-9]{2}9\d{8}$/, 'Celular inválido. Use DDD + 9 dígitos.'))
       .optional(),
-  })
-  .refine((v) => v.email !== undefined || v.phone !== undefined, { message: 'Informe o e-mail ou o celular.', path: ['email'] });
+  });
 
 /** SEC-234: lista de convidados do teste fechado (dado pessoal: só quem já pode bloquear contas, operação e super admin). */
 @Controller('v1/admin/test-guests')

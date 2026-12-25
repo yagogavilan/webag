@@ -23,11 +23,11 @@ export interface GuestErrors {
   phone?: string;
 }
 
-/** A API aceita e-mail, celular ou os dois; vazio nos dois não diz quem é. */
+/** O convite vale só por e-mail confirmado (SEC-241); o celular é só anotação. */
 export function guestErrors(email: string, phone: string): GuestErrors {
   const errors: GuestErrors = {};
-  if (!email && !phone) errors.email = 'Informe o e-mail, o celular ou os dois.';
-  else if (email && !isValidEmail(email)) errors.email = 'Confira o e-mail.';
+  if (!email) errors.email = 'Informe o e-mail da pessoa.';
+  else if (!isValidEmail(email)) errors.email = 'Confira o e-mail.';
   if (phone && !isValidMobile(phone)) errors.phone = 'Confira o celular com DDD.';
   return errors;
 }
@@ -73,14 +73,14 @@ export function TestGuestsPage() {
     try {
       await testGuestsApi.add({
         ...(name.trim() ? { name: name.trim() } : {}),
-        ...(email.trim() ? { email: email.trim() } : {}),
+        email: email.trim(),
         ...(phone.trim() ? { phone: onlyDigits(phone) } : {}),
       });
       await client.invalidateQueries({ queryKey: testGuestKeys.all });
       setName('');
       setEmail('');
       setPhone('');
-      toast.show('Convidado adicionado. Já pode criar a conta no app.');
+      toast.show('Convidado adicionado. Já pode criar a conta com esse e-mail.');
     } catch (caught) {
       setFormError(caught instanceof ApiError && caught.code === 'GUEST_ALREADY_INVITED' ? 'Esse e-mail ou celular já está na lista.' : saveErrorMessage(caught));
     } finally {
@@ -105,7 +105,7 @@ export function TestGuestsPage() {
 
   return (
     <div className={k.page}>
-      <PageHeader title="Convidados do teste" description="Enquanto o teste é fechado, só quem está nesta lista cria conta e faz pedido. Cadastre também os lojistas e a equipe das lojas." />
+      <PageHeader title="Convidados do teste" description="Enquanto o teste é fechado, só quem está nesta lista cria conta e faz pedido, com o e-mail convidado e confirmado. Cadastre também os lojistas e a equipe das lojas." />
       {closed === false ? <Banner tone="warning" testId={T('open-warning')}>O teste fechado está desligado em Feature flags: hoje qualquer pessoa cria conta.</Banner> : null}
       {editable ? (
         <form className={cx(k.card)} onSubmit={(event) => void add(event)} noValidate data-testid={T('form')}>
@@ -113,7 +113,7 @@ export function TestGuestsPage() {
           <div className={k.grid2}>
             <TextField label="Nome (opcional)" autoComplete="off" value={name} onChange={(e) => setName(e.target.value.slice(0, 80))} data-testid={T('name')} />
             <TextField label="E-mail" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} error={errors.email} data-testid={T('email')} />
-            <TextField label="Celular" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} error={errors.phone} data-testid={T('phone')} />
+            <TextField label="Celular (opcional, só anotação)" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} error={errors.phone} data-testid={T('phone')} />
           </div>
           {formError ? <Banner tone="danger" testId={T('form-error')}>{formError}</Banner> : null}
           <div>

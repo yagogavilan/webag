@@ -100,7 +100,8 @@ describe('v1.2: correções de segurança do modo direto', () => {
       const created = (await invite({ name: 'Ana', email: `Lista.${tag}@gmail.com`, phone: '(11) 96000-1234' }).expect(201)).body;
       expect(created).toMatchObject({ name: 'Ana', email: `lista.${tag}@gmail.com`, phone: '11960001234', claimedByUserId: null });
       expect((await invite({ email: `lista${tag}+outra@gmail.com` }).expect(409)).body.code).toBe('GUEST_ALREADY_INVITED');
-      expect((await invite({ phone: '11960001234' }).expect(409)).body.code).toBe('GUEST_ALREADY_INVITED');
+      await invite({ phone: '11960001235' }).expect(400); // SEC-241: o convite vale por e-mail; celular sozinho não convida ninguém
+      expect((await invite({ email: `outra.${tag}@gmail.com`, phone: '11960001234' }).expect(409)).body.code).toBe('GUEST_ALREADY_INVITED');
       const listed = (await ctx.http.get('/v1/admin/test-guests?limit=50').set(auth(ops)).expect(200)).body;
       expect(listed.data.map((g: { id: string }) => g.id)).toContain(created.id);
       const [trail] = await ctx.db.select().from(auditLog).where(and(eq(auditLog.action, 'test_guest.add'), eq(auditLog.targetId, created.id)));
@@ -119,14 +120,13 @@ describe('v1.2: correções de segurança do modo direto', () => {
       await invite({ email: `maria.${tag}@gmail.com` }).expect(201);
       const first = await register(`maria${tag}+webag@gmail.com`, uniquePhone());
       expect(first.status, JSON.stringify(first.body)).toBe(201);
+      // SEC-241: cadastrar não reserva o convite; só o e-mail confirmado reserva.
+      const line = async () => (await ctx.db.select().from(testGuests).where(eq(testGuests.emailKey, `maria${tag}@gmail.com`)))[0]!;
+      expect((await line()).claimedByUserId).toBeNull();
+      const code = ctx.mail.lastCode(`maria${tag}+webag@gmail.com`);
+      await ctx.http.post('/v1/auth/email/verify').set(bearer(first.body.tokens.accessToken as string)).send({ code }).expect(204);
+      expect((await line()).claimedByUserId).toBe(first.body.user.id);
       expect((await register(`m.aria${tag}@gmail.com`, uniquePhone())).body.code).toBe('NOT_INVITED');
-      const [claimed] = await ctx.db.select().from(testGuests).where(eq(testGuests.emailKey, `maria${tag}@gmail.com`));
-      expect(claimed!.claimedByUserId).toBe(first.body.user.id);
-
-      const phone = uniquePhone();
-      await invite({ phone }).expect(201);
-      expect((await register(`cel-${tag}@teste.webag.local`, phone)).status).toBe(201);
-      expect((await register(`cel2-${tag}@teste.webag.local`, phone)).body.code).toBe('NOT_INVITED');
     });
 
     it('só convidado faz pedido: conta antiga fora da lista é 403, entra quando é convidada e perde ao ser tirada', async () => {

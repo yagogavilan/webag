@@ -98,10 +98,11 @@ export class CodeService {
   /**
    * Confere e consome o código. Erros: 400 CODE_INVALID (errado, usado, invalidado, finalidade errada) ou
    * CODE_EXPIRED (vencido). A tentativa errada é gravada mesmo quando o erro é lançado.
+   * Devolve o e-mail para onde o código foi enviado: quem vai marcar um e-mail como confirmado compara com o da conta (SEC-241).
    */
-  async verify(userId: string, purpose: CodePurpose, code: string): Promise<void> {
+  async verify(userId: string, purpose: CodePurpose, code: string): Promise<string> {
     const maxAttempts = await this.params.getNumber('otp_tentativas');
-    type Result = 'ok' | 'invalid' | 'expired';
+    type Result = 'invalid' | 'expired' | { destination: string };
     const result: Result = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .select()
@@ -115,7 +116,7 @@ export class CodeService {
       if (row.attempts >= maxAttempts) return 'invalid';
       if (safeEqual(row.codeHash, this.hash(userId, purpose, code))) {
         await tx.update(authCodes).set({ consumedAt: new Date() }).where(eq(authCodes.id, row.id));
-        return 'ok';
+        return { destination: row.destinationEmail };
       }
       const attempts = row.attempts + 1;
       await tx
@@ -126,5 +127,6 @@ export class CodeService {
     });
     if (result === 'expired') throw new AppError(400, 'CODE_EXPIRED', 'Código vencido', { detail: 'Peça um novo código.' });
     if (result === 'invalid') throw new AppError(400, 'CODE_INVALID', 'Código incorreto', { detail: 'Confira o código ou peça um novo.' });
+    return result.destination;
   }
 }
