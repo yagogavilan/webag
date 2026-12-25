@@ -36,6 +36,7 @@ Acréscimo com revisões: leva A ~+5, leva B ~+5.
 | Entrega pela loja | **Não existe no código:** o papel da loja termina em `ready_for_collection` (DEC-036, `orders/domain/state.ts`). Em pedido direto, a loja passa a marcar `out_for_delivery` e `delivered`, e `readyForCollection` não cria corrida. Gravar no pedido quem entrega (`delivery_by: store \| webag`) para não quebrar a logística da Webag depois | 1/1,5/2,5 | 1,6 |
 | Comissão simulada | Calcular e gravar a comissão real no pedido; painel, financeiro e relatórios mostram "simulada, não cobrada" | 0,5/0,8/1,5 | 0,9 |
 | Lojista vê quem ativou; limite por dia, semana e mês por loja | Lista só com primeiro nome e bairro; aviso no opt-in; 3 limites por loja no admin. Substitui "só contagem" (RN-T16, PO atualiza) | 0,5/0,8/1,5 | 0,9 |
+| DEC-149: tela do admin "Notificações das lojas" | Habilitar por loja, limites dia/semana/mês com padrão global, uso de cada janela, total de inscritos, histórico auditado de envios e de mudanças de limite | 0,8/1,2/2 | 1,3 |
 
 Pagamento registrado pela loja (PRD 402 C4 a C6): como ninguém recebe dinheiro, o PO pode cortar (~0,9 UT).
 
@@ -160,6 +161,7 @@ Criação direta (estoque baixado, sem tentativa, sem ledger, sacola vazia); rep
 - Envio: **reusar `push_campaigns`** (coluna `store_id`, segmento `store_followers`, janela 9h a 20h, recuperação SEC-165), criado pelo painel do lojista. O aviso (título 60, texto até 300, 1 imagem opcional, sem link nem telefone, 30 dias na página da loja; RN-T14) é registro próprio (`store_news`), e o push leva só título e um trecho; filtro de termos da moderação, denúncia e remoção (WB-416).
 - **BullMQ: não.** Não é dependência da API hoje; a varredura com `FOR UPDATE SKIP LOCKED` atende centenas de inscritos (DT-079). Reavaliar acima de alguns milhares ou com 2 réplicas.
 - Limites (RN-T15, parâmetros): 2 avisos por loja em 7 dias; 1 push de loja por cliente por dia e 5 por semana, contados à parte do teto da Webag (`push_mkt_max_semana`). Os tetos da loja são por dia, semana e mês, definidos pelo admin por loja (DEC-148); os valores da RN-T15 servem de padrão. A loja vê a lista de quem ativou só com primeiro nome e bairro (nunca telefone, e-mail ou endereço), e o opt-in avisa disso; sem exportação. Passa pelo Security. Flag `novidades_loja`.
+- DEC-149: tabela `store_news_settings(store_id, enabled, max_day, max_week, max_month, updated_by, updated_at)`; sem linha vale o padrão global. O envio confere habilitação e as 3 janelas (America/Sao_Paulo) sob trava por loja, na criação e de novo no disparo. Toda mudança vai para o `audit_log` com antes e depois. Loja desabilitada: `[PO definir]` se ainda publica na própria página.
 - Sem push configurado, a postagem também aparece na página da loja (não depende do FCM).
 
 ## (f) Checklist de go-live do teste fechado
@@ -194,14 +196,14 @@ UT com os acréscimos do PRD (§0.1) e da DEC-148 (§0.2).
 | 2 | Grade, atalhos na home, banner, favoritas | 3,2 |
 | Revisões 0 a 2 | TL, Security, QA | ~5,5 |
 | **Leva A** | | **~30** |
-| 3 (leva B) | Página de promoção, novidades por loja, moderação, painel do teste, revisões | ~19 |
-| **Total** | O 30 / M 46 / P 79 `[HIPÓTESE, não calibrada]` | **~49** |
+| 3 (leva B) | Página de promoção, novidades por loja (com a tela da DEC-149), moderação, painel do teste, revisões | ~20 |
+| **Total** | O 31 / M 47 / P 81 `[HIPÓTESE, não calibrada]` | **~50** |
 
 A DEC-148 pede leva A e B antes de publicar. Se precisar encurtar (decisão do fundador): (1) push de novidades (fica o sino e o aviso na página da loja); (2) página de promoção por regra em vez de itens escolhidos; (3) painel do teste (WB-405, usar a lista de pedidos). Não cortar: B1 a B4, WB-400 a 404 e 406, backup com restauração antes do 1º cliente, os dois modos de pagamento e "Atualize o app" no primeiro APK.
 
 ## Decisões pedidas
 
-**CEO:** base do trabalho (branch com R2 x `main`); sem BullMQ; o PM planejar ~49 UT; PO ajustar RN-T04, RN-T16 e a entrega conforme a DEC-148.
+**CEO:** base do trabalho (branch com R2 x `main`); sem BullMQ; o PM planejar ~50 UT; PO ajustar RN-T04, RN-T16 e a entrega conforme a DEC-148.
 
 **Fundador:** (1) ajustar o `CLAUDE.md` §7.2 ou registrar a exceção a ele: DEC-147/148 cobrem RN-04 e DEC-036, mas não essa regra; (2) confirmar onde viu o banner único.
 
