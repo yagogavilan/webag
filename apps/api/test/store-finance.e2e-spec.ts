@@ -34,7 +34,7 @@ describe('Financeiro do lojista: vendas, comissão, a receber e extrato (RN-10, 
     const a = await paidOrder(shop, 1);
     const b = await paidOrder(shop, 2);
     await ctx.db.update(orders).set({ status: 'delivered', deliveredAt: new Date() }).where(eq(orders.id, a)); // entregue agora: em carência
-    await ledger.recordRefund(ctx.db, { orderId: b, refundCents: 5_000, refundKey: `t:${b}`, reason: 'teste' });
+    await ctx.db.transaction((tx) => ledger.recordRefund(tx, { orderId: b, refundCents: 5_000, refundKey: `t:${b}`, reason: 'teste' }));
     const [orderA] = await ctx.db.select().from(orders).where(eq(orders.id, a));
     const [orderB] = await ctx.db.select().from(orders).where(eq(orders.id, b));
     const balancesA = await ledger.balances(a);
