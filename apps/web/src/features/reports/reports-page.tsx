@@ -16,6 +16,7 @@ import { PERIOD_LABEL, periodOf, type PeriodId } from '@/lib/api/finance';
 import { formatCents, formatDateTime } from '@/lib/format';
 import { tid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
+import { TestSummary } from './test-summary';
 
 const T = (id: string) => tid('relatorios', id);
 type Preset = PeriodId | 'custom';
@@ -160,6 +161,7 @@ export function ReportsPage() {
         </section>
       ) : null}
       {exportError ? <Banner tone="danger" testId={T('export-error')}>{exportError}</Banner> : null}
+      {validPeriod ? <TestSummary from={period.from} to={period.to} /> : null}
 
       {!validPeriod ? <p className={k.muted}>Escolha o período para ver os números.</p> : query.isPending ? (
         <SkeletonRows rows={3} height={96} label="Carregando relatório" />
