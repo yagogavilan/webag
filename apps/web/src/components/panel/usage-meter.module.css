@@ -1,0 +1,6 @@
+/* Medidor "X de Y usados": a barra é proporcional ao USADO (vazia = nada usado). Só tokens. */
+.meter { display: flex; flex-direction: column; gap: var(--wb-space-1); min-width: 0; }
+.value { margin: 0; font-variant-numeric: tabular-nums; }
+.track { display: block; height: 8px; border-radius: 4px; background: var(--wb-color-surface-sunken); border: var(--wb-border-width-hairline) solid var(--wb-color-border-subtle); overflow: hidden; }
+.fill { display: block; height: 100%; background: var(--wb-color-brand-600); }
+.full { background: var(--wb-color-feedback-danger-border); }

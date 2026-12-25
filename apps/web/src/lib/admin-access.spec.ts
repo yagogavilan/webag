@@ -3,13 +3,13 @@ import { bottomNav, canEdit, canOpenStoreDocuments, canView, safeNext, visibleNa
 
 describe('matriz de menu do admin (onda-1b §AD0)', () => {
   it('super admin vê tudo e edita o que é editável', () => {
-    expect(visibleNav('super_admin').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'convidados', 'disputas', 'estornos', 'moderacao', 'denuncias', 'ajuda', 'financeiro', 'comissoes', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'push', 'regioes', 'categorias', 'parametros_entrega', 'parametros', 'manutencao', 'versao_app', 'flags', 'termos', 'titulares', 'auditoria', 'admins']);
+    expect(visibleNav('super_admin').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'convidados', 'disputas', 'estornos', 'moderacao', 'denuncias', 'ajuda', 'financeiro', 'comissoes', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'notificacoes', 'push', 'regioes', 'categorias', 'parametros_entrega', 'parametros', 'manutencao', 'versao_app', 'flags', 'termos', 'titulares', 'auditoria', 'admins']);
     expect(canEdit('super_admin', 'parametros')).toBe(true);
     expect(canEdit('super_admin', 'auditoria')).toBe(false);
   });
 
   it('operação edita regiões e categorias, só lê termos e não vê parâmetros, flags nem admins', () => {
-    expect(visibleNav('operations').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'convidados', 'disputas', 'moderacao', 'denuncias', 'ajuda', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'push', 'regioes', 'categorias', 'termos']);
+    expect(visibleNav('operations').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'convidados', 'disputas', 'moderacao', 'denuncias', 'ajuda', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'notificacoes', 'push', 'regioes', 'categorias', 'termos']);
     expect(canEdit('operations', 'regioes')).toBe(true);
     expect(canView('operations', 'termos')).toBe(true);
     expect(canEdit('operations', 'termos')).toBe(false);
@@ -31,6 +31,14 @@ describe('matriz de menu do admin (onda-1b §AD0)', () => {
     expect(canView('operations', 'titulares')).toBe(false);
     expect(canView('super_admin', 'titulares')).toBe(true);
     expect(canView('support', 'relatorios')).toBe(false);
+  });
+
+  it('notificações das lojas (DEC-149): só o super admin edita; Operação vê; financeiro e suporte não', () => {
+    expect(canEdit('super_admin', 'notificacoes')).toBe(true);
+    expect(canView('operations', 'notificacoes')).toBe(true);
+    expect(canEdit('operations', 'notificacoes')).toBe(false);
+    expect(canView('finance', 'notificacoes')).toBe(false);
+    expect(canView('support', 'notificacoes')).toBe(false);
   });
 
   it('sem perfil não vê nada', () => {

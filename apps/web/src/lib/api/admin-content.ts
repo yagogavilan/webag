@@ -4,7 +4,7 @@ import { apiRequest } from './client';
 /** Moderação de denúncias (DN2, WB-124) e conteúdo da ajuda (AJ3, WB-034). */
 export type { ContentReportCase, ContentReportOutcome, ContentReportQueue, HelpContacts, HelpFaq };
 const A = 'admin' as const;
-export type ReportTarget = 'review' | 'product' | 'store';
+export type ReportTarget = 'review' | 'product' | 'store' | 'store_notice';
 export type RemoveReasonCode = 'offense' | 'personal_data' | 'illegal' | 'spam';
 
 export const contentApi = {

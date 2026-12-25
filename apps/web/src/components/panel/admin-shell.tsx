@@ -50,6 +50,7 @@ const ICONS: Record<AdminSection, SolarName> = {
   financeiro: 'wallet',
   versao_app: 'phone',
   convidados: 'mail',
+  notificacoes: 'bell',
 };
 
 const TEST_IDS: FrameTestIds = {

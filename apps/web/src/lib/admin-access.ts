@@ -4,7 +4,7 @@ import type { AdminProfile } from './session-types';
  * Matriz de menu e edição do admin (onda-1b-contas.md §AD0, alinhada a `permissions.ts` da API).
  * Só decide o que desenhar; quem barra de verdade é a API (403).
  */
-export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao' | 'financeiro' | 'versao_app' | 'convidados';
+export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao' | 'financeiro' | 'versao_app' | 'convidados' | 'notificacoes';
 
 const ALL_PROFILES: readonly AdminProfile[] = ['super_admin', 'operations', 'finance', 'support'];
 
@@ -45,6 +45,8 @@ const VIEW: Record<AdminSection, readonly AdminProfile[]> = {
   versao_app: ['super_admin'],
   // SEC-234: lista de convidados do teste fechado (`users:block`).
   convidados: ['super_admin', 'operations'],
+  // v1.2 (DEC-149): Operação vê, só o super admin liga, desliga e altera limites.
+  notificacoes: ['super_admin', 'operations'],
 };
 
 const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
@@ -80,6 +82,7 @@ const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
   financeiro: [],
   versao_app: ['super_admin'],
   convidados: ['super_admin', 'operations'],
+  notificacoes: ['super_admin'],
 };
 
 export function canView(profile: AdminProfile | null, section: AdminSection): boolean {
@@ -149,6 +152,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'trocas', label: 'Relatório de trocas', href: '/admin/trocas', group: 'money' },
   { section: 'banners', label: 'Banners e destaques', href: '/admin/banners', group: 'marketing' },
   { section: 'cupons', label: 'Cupons da plataforma', href: '/admin/cupons', group: 'marketing' },
+  { section: 'notificacoes', label: 'Notificações das lojas', shortLabel: 'Notificações', href: '/admin/notificacoes', group: 'marketing' },
   { section: 'push', label: 'Push segmentado', href: '/admin/push', group: 'marketing' },
   { section: 'regioes', label: 'Regiões', href: '/admin/regioes', group: 'area' },
   { section: 'categorias', label: 'Categorias', href: '/admin/categorias', group: 'area' },
