@@ -1,6 +1,6 @@
 # ADR-021: modo direto (pedido sem pagamento no app) e comissão simulada
 
-- **Status:** Proposta (implementada na leva A da v1.2; aguarda revisão do tech-lead e do security)
+- **Status:** Aceita (2026-12-25; revisão do tech-lead em `../reviews/v1-2-leva-a-2026-12-25.md` e do security no threat model §21)
 - **Data:** 2026-12-25
 - **Autor:** backend-dev
 - **Revisores:** tech-lead, security-engineer (pedido sem cobrança, antiabuso, dado pessoal)
