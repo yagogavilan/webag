@@ -1,5 +1,6 @@
 #!/bin/sh
-# Sobe o nginx de produção (mesmos modelos e snippets) num contêiner descartável e confere o Permissions-Policy por host e caminho (B3 / WB-421).
+# Sobe o nginx de produção (mesmos modelos e snippets) num contêiner descartável e confere o Permissions-Policy por host e caminho (B3 / WB-421),
+# os limites por IP (BUG-059) e as recusas do host de arquivos (revisão v1.2 §9.7-1).
 # Precisa de Docker, openssl e curl no host; não usa o .env nem toca no compose. Uso: sh infra/scripts/check-nginx-headers.sh
 set -eu
 INFRA=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,4 +50,32 @@ check www.test /admin '()'
 check www.test /lojista '()'
 check api.test /health '()'
 check api.test /admin '()'
+
+# BUG-059 e revisão v1.2 §9.7-1. Sem api/web/storage no ar, o que passa pelo nginx vira 502; 429/403/404 são recusas do próprio nginx.
+codes() { # host caminho quantidade: dispara em paralelo e imprime um código por linha
+  curl -sk --noproxy '*' -Z --parallel-max 100 -o /dev/null -w '%{http_code}\n' --resolve "$1:$PORT:127.0.0.1" "https://$1:$PORT$2?[1-$3]" 2>/dev/null || true
+}
+expect() { # descrição condição
+  if eval "$2"; then echo "ok    $1"; else echo "FALHA $1"; fail=1; fi
+}
+# A zona dos estáticos é uma só por IP (vale para os 3 hosts): a pausa esvazia o que a rodada anterior consumiu.
+for host in admin.test lojista.test www.test; do
+  got=$(codes "$host" /_next/static/chunks/a.js 600)
+  expect "$host: 600 estáticos de um IP sem 429" '[ "$(printf "%s\n" "$got" | grep -c .)" -eq 600 ] && ! printf "%s\n" "$got" | grep -q "^429"'
+  sleep 5
+done
+got=$(codes admin.test /api/session/admin 400)
+expect "admin.test: rajada em /api/session continua limitada (429)" 'printf "%s\n" "$got" | grep -q "^429"'
+one() { # método host caminho
+  curl -sk --noproxy '*' --path-as-is -o /dev/null -w '%{http_code}' -X "$1" --resolve "$2:$PORT:127.0.0.1" "https://$2:$PORT$3"
+}
+sleep 5
+got=$(one GET admin.test '/api/proxy/admin/x%2f..%2f..%2f..%2f..%2f_next/static/a.js')
+expect "caminho disfarçado de estático é recusado (404, veio $got)" '[ "$got" = 404 ]'
+for q in delete uploads; do
+  got=$(one POST files.test "/webag-public?$q")
+  expect "files.test: POST ?$q recusado (403, veio $got)" '[ "$got" = 403 ]'
+done
+got=$(one POST files.test /webag-public)
+expect "files.test: POST sem query segue para o armazenamento (veio $got)" '[ "$got" != 403 ]'
 exit $fail

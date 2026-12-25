@@ -20,6 +20,9 @@ map $http_upgrade $connection_upgrade {
 limit_req_zone $binary_remote_addr zone=webag_api:10m   rate=30r/s;
 limit_req_zone $binary_remote_addr zone=webag_panel:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=webag_files:10m rate=30r/s;
+# BUG-059: estáticos dos painéis e do site (snippets/panel-static.conf), fora do limite das páginas e das rotas de login/dados.
+limit_req_zone $binary_remote_addr zone=webag_static:10m rate=200r/s;
+limit_conn_zone $binary_remote_addr zone=webag_static_conn:10m;
 limit_req_status 429;
 limit_conn_zone $binary_remote_addr zone=webag_conn:10m;
 limit_conn_status 429;
@@ -29,6 +32,13 @@ map $http_origin $webag_files_cors_origin {
     default "";
     "https://${ADMIN_HOST}"   $http_origin;
     "https://${LOJISTA_HOST}" $http_origin;
+}
+
+# SEC (revisão v1.2 §9.7-1): no host de arquivos, o POST assinado do navegador vai sem query; POST com query (`?delete`, `?uploads`) é
+# operação da API S3 e é recusado já na borda (DEC-168).
+map "$request_method:$args" $webag_files_post_query {
+    default     0;
+    "~^POST:."  1;
 }
 
 # B3 / WB-421: o nginx troca o Permissions-Policy do Next, então a liberação da geolocalização tem de estar AQUI. Só a própria origem, só em

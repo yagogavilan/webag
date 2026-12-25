@@ -93,8 +93,9 @@ server {
     include /etc/nginx/snippets/security-headers.conf;
 
     client_max_body_size 2m;
-    limit_req zone=webag_panel burst=40 nodelay;
+    limit_req zone=webag_panel burst=80 nodelay;
     limit_conn webag_conn 50;
+    include /etc/nginx/snippets/panel-static.conf;
 
     location = / {
         return 302 /admin;
@@ -125,8 +126,9 @@ server {
     include /etc/nginx/snippets/security-headers.conf;
 
     client_max_body_size 2m;
-    limit_req zone=webag_panel burst=40 nodelay;
+    limit_req zone=webag_panel burst=80 nodelay;
     limit_conn webag_conn 50;
+    include /etc/nginx/snippets/panel-static.conf;
 
     location = / {
         return 302 /lojista;
@@ -158,8 +160,9 @@ server {
     include /etc/nginx/snippets/security-headers.conf;
 
     client_max_body_size 2m;
-    limit_req zone=webag_panel burst=40 nodelay;
+    limit_req zone=webag_panel burst=80 nodelay;
     limit_conn webag_conn 50;
+    include /etc/nginx/snippets/panel-static.conf;
 
     location ^~ /admin {
         return 404;
@@ -197,6 +200,9 @@ server {
     location / {
         limit_except GET HEAD POST OPTIONS {
             deny all;
+        }
+        if ($webag_files_post_query) {
+            return 403;
         }
 
         include /etc/nginx/snippets/security-headers.conf;
