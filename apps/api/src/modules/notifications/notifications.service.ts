@@ -67,7 +67,7 @@ export class NotificationsService implements OnModuleInit {
     const userIds = await this.storeUserIds(e.storeId);
     if (userIds.length === 0) return;
     const panelUrl = `${this.config.get('LOJISTA_WEB_URL', { infer: true }).replace(/\/$/, '')}/lojista/pedidos/${order.id}`;
-    const email = storeOrderEmail({ kind, number: order.number, mode: order.mode, storeName, items, acceptBy: order.acceptDeadlineAt, now: new Date(), panelUrl });
+    const email = storeOrderEmail({ kind, number: order.number, mode: order.mode, storeName, items, acceptBy: order.acceptDeadlineAt, now: new Date(), panelUrl, direct: order.settlement === 'direct' });
     await this.deliver(userIds, { email });
   }
 

@@ -64,7 +64,7 @@ export class ReportsService {
     const filter = this.orderFilter(f);
     const res = await this.db.execute<{
       reached: number; cancelled: number; refused: number; gmv: number; gmv_done: number; delivered: number;
-      commission: number; service_fee: number; delivery_fee: number; platform_discount: number; application_fee: number;
+      commission: number; service_fee: number; delivery_fee: number; platform_discount: number; application_fee: number; simulated_orders: number; simulated_commission: number;
     }>(sql`
       select count(*)::int as reached,
         count(*) filter (where o.status = 'cancelled')::int as cancelled,
@@ -72,11 +72,14 @@ export class ReportsService {
         coalesce(sum(o.total_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as gmv,
         coalesce(sum(o.total_cents) filter (where o.status = 'delivered'), 0)::int as gmv_done,
         count(*) filter (where o.status = 'delivered')::int as delivered,
-        coalesce(sum(o.commission_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as commission,
-        coalesce(sum(o.service_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as service_fee,
-        coalesce(sum(o.delivery_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as delivery_fee,
-        coalesce(sum(o.platform_discount_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as platform_discount,
-        coalesce(sum(o.application_fee_cents) filter (where o.status not in ('cancelled', 'refused', 'expired')), 0)::int as application_fee
+        -- ADR-021: receita só de pedido com pagamento no app; a comissão dos pedidos diretos é SIMULADA e fica em coluna própria (entregues, menos devoluções).
+        coalesce(sum(o.commission_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as commission,
+        coalesce(sum(o.service_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as service_fee,
+        coalesce(sum(o.delivery_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as delivery_fee,
+        coalesce(sum(o.platform_discount_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as platform_discount,
+        coalesce(sum(o.application_fee_cents) filter (where o.settlement = 'in_app' and o.status not in ('cancelled', 'refused', 'expired')), 0)::int as application_fee,
+        count(*) filter (where o.settlement = 'direct' and o.status = 'delivered')::int as simulated_orders,
+        coalesce(sum(o.commission_cents - o.commission_returned_cents) filter (where o.settlement = 'direct' and o.status = 'delivered'), 0)::int as simulated_commission
       from orders o join stores s on s.id = o.store_id
       where o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}`);
     const r = res.rows[0]!;
@@ -104,6 +107,7 @@ export class ReportsService {
       newCustomers: customers.rows[0]?.n ?? 0,
       cancelledOrders: r.cancelled + r.refused,
       cancellationRatePct: reached === 0 ? 0 : Math.round(((r.cancelled + r.refused) * 1000) / reached) / 10,
+      simulated: { orders: r.simulated_orders, commissionCents: r.simulated_commission },
       revenue: { commissionCents: r.commission, serviceFeeCents: r.service_fee, deliveryFeeCents: r.delivery_fee, platformDiscountCents: r.platform_discount, applicationFeeCents: r.application_fee },
     };
   }
@@ -169,6 +173,7 @@ export class ReportsService {
       revenue: {
         // Dos pedidos (snapshot) e do LEDGER para o mesmo filtro: precisam fechar (WB-114 C2).
         orders: { commission: money(current.revenue.commissionCents), serviceFee: money(current.revenue.serviceFeeCents), deliveryFee: money(current.revenue.deliveryFeeCents), platformDiscount: money(current.revenue.platformDiscountCents), applicationFee: money(current.revenue.applicationFeeCents) },
+        simulated: { orders: current.simulated.orders, commission: money(current.simulated.commissionCents) },
         ledger: { commission: money(ledger.commissionCents), serviceFee: money(ledger.serviceFeeCents), deliveryFee: money(ledger.deliveryFeeCents), platformPromoExpense: money(ledger.promoCents) },
       },
       series,
@@ -219,16 +224,53 @@ export class ReportsService {
     return res.rows.map((r) => ({ actor: r.actor, reason: r.reason ?? 'Sem motivo informado', orders: r.n, value: money(r.total) }));
   }
 
+  // ------------------------------------------------------------------ comissão por loja (WB-417 C3)
+
+  /** Pedidos ENTREGUES por loja, com a comissão simulada (menos devoluções) e a real em colunas separadas; nenhum total soma as duas. */
+  async commissions(f: ReportFilters) {
+    this.validate(f);
+    const range = this.range(f);
+    const filter = this.financeFilter(f);
+    const res = await this.db.execute<{ store_id: string; store_name: string | null; settlement: 'in_app' | 'direct'; orders: number; sales: number; commission: number }>(sql`
+      select s.id as store_id, s.name as store_name, o.settlement, count(*)::int as orders,
+             coalesce(sum(o.subtotal_cents - o.store_coupon_cents), 0)::int as sales,
+             coalesce(sum(o.commission_cents - o.commission_returned_cents), 0)::int as commission
+        from orders o join stores s on s.id = o.store_id
+       where o.status = 'delivered' and o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}
+       group by s.id, s.name, o.settlement
+       order by s.name, s.id`);
+    const empty = () => ({ orders: 0, sales: 0, commission: 0 });
+    const stores = new Map<string, { storeName: string; direct: ReturnType<typeof empty>; in_app: ReturnType<typeof empty> }>();
+    const totals = { direct: empty(), in_app: empty() };
+    for (const row of res.rows) {
+      const store = stores.get(row.store_id) ?? { storeName: row.store_name ?? '', direct: empty(), in_app: empty() };
+      stores.set(row.store_id, store);
+      for (const bucket of [store[row.settlement], totals[row.settlement]]) {
+        bucket.orders += row.orders;
+        bucket.sales += row.sales;
+        bucket.commission += row.commission;
+      }
+    }
+    const view = (b: ReturnType<typeof empty>) => ({ orders: b.orders, sales: money(b.sales), commission: money(b.commission) });
+    return {
+      period: { from: f.from, to: f.to },
+      data: [...stores].map(([storeId, s]) => ({ storeId, storeName: s.storeName, simulated: view(s.direct), real: view(s.in_app) })),
+      totals: { simulated: view(totals.direct), real: view(totals.in_app) },
+    };
+  }
+
   // ------------------------------------------------------------------ lista (o "Ver os N pedidos deste filtro")
 
   private async orderRows(f: ReportFilters, status: string | undefined, cursor: { at: string; id: string } | null, limit: number) {
     const range = this.range(f);
     const filter = this.orderFilter(f);
     return this.db.execute<{
-      id: string; number: string; store_id: string; store_name: string | null; status: string; mode: string; total: number; subtotal: number; delivery_fee: number; service_fee: number; discount: number; commission: number; paid_at: Date; delivered_at: Date | null; cancelled_by: string | null; cancel_reason: string | null;
+      id: string; number: string; store_id: string; store_name: string | null; status: string; mode: string; total: number; subtotal: number; delivery_fee: number; service_fee: number; discount: number; commission: number; settlement: string; paid_at: Date; delivered_at: Date | null; cancelled_by: string | null; cancel_reason: string | null;
     }>(sql`
       select o.id, o.number, o.store_id, s.name as store_name, o.status, o.mode, o.total_cents as total, o.subtotal_cents as subtotal, o.delivery_fee_cents as delivery_fee, o.service_fee_cents as service_fee,
-        o.discount_cents as discount, o.commission_cents as commission, o.paid_at, o.delivered_at, o.cancelled_by, o.cancel_reason
+        o.discount_cents as discount, o.settlement,
+        case when o.settlement = 'in_app' then o.commission_cents when o.status in ('cancelled', 'refused') then 0 else o.commission_cents - o.commission_returned_cents end as commission,
+        o.paid_at, o.delivered_at, o.cancelled_by, o.cancel_reason
       from orders o join stores s on s.id = o.store_id
       where o.paid_at >= ${range.start.toISOString()}::timestamptz and o.paid_at < ${range.end.toISOString()}::timestamptz ${filter}
         ${status ? sql`and o.status = ${status}` : sql``}
@@ -243,7 +285,7 @@ export class ReportsService {
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
-      data: page.map((r) => ({ id: r.id, number: r.number, store: { id: r.store_id, name: r.store_name }, status: r.status, mode: r.mode, total: money(r.total), commission: money(r.commission), paidAt: new Date(r.paid_at).toISOString(), deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null, cancelledBy: r.cancelled_by, cancelReason: r.cancel_reason })),
+      data: page.map((r) => ({ id: r.id, number: r.number, store: { id: r.store_id, name: r.store_name }, status: r.status, mode: r.mode, total: money(r.total), commission: money(r.commission), commissionSimulated: r.settlement === 'direct', paidAt: new Date(r.paid_at).toISOString(), deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null, cancelledBy: r.cancelled_by, cancelReason: r.cancel_reason })),
       nextCursor: rows.length > limit && last ? encodeCursor({ at: new Date(last.paid_at).toISOString(), id: last.id }) : null,
     };
   }
@@ -254,8 +296,8 @@ export class ReportsService {
     const rows = (await this.orderRows(f, f.status, null, CSV_MAX_ROWS + 1)).rows;
     if (rows.length > CSV_MAX_ROWS) throw errors.unprocessable('EXPORT_TOO_LARGE', 'A exportação é grande demais', { detail: `Mais de ${CSV_MAX_ROWS} pedidos neste filtro. Reduza o período ou filtre por loja.` });
     const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-    const header = ['pedido', 'loja', 'status', 'modo', 'pago_em', 'entregue_em', 'subtotal', 'taxa_entrega', 'taxa_servico', 'desconto', 'total', 'comissao', 'cancelado_por', 'motivo'];
-    const lines = rows.map((r) => [csvCell(r.number), csvCell(r.store_name ?? ''), csvCell(r.status), csvCell(r.mode), new Date(r.paid_at).toISOString(), r.delivered_at ? new Date(r.delivered_at).toISOString() : '', reais(r.subtotal), reais(r.delivery_fee), reais(r.service_fee), reais(r.discount), reais(r.total), reais(r.commission), csvCell(r.cancelled_by ?? ''), csvCell(r.cancel_reason ?? '')].join(';'));
+    const header = ['pedido', 'loja', 'status', 'modo', 'pago_em', 'entregue_em', 'subtotal', 'taxa_entrega', 'taxa_servico', 'desconto', 'total', 'comissao', 'comissao_tipo', 'cancelado_por', 'motivo'];
+    const lines = rows.map((r) => [csvCell(r.number), csvCell(r.store_name ?? ''), csvCell(r.status), csvCell(r.mode), new Date(r.paid_at).toISOString(), r.delivered_at ? new Date(r.delivered_at).toISOString() : '', reais(r.subtotal), reais(r.delivery_fee), reais(r.service_fee), reais(r.discount), reais(r.total), reais(r.commission), r.settlement === 'direct' ? 'simulada' : 'real', csvCell(r.cancelled_by ?? ''), csvCell(r.cancel_reason ?? '')].join(';'));
     return { csv: `${String.fromCharCode(0xfeff)}${[header.join(';'), ...lines].join('\r\n')}\r\n`, rows: rows.length };
   }
 
@@ -311,12 +353,15 @@ export class ReportsService {
     const [counted] = (await this.db.execute<{ n: number }>(sql`select count(*)::int as n from orders o join stores s on s.id = o.store_id where ${where}`)).rows;
     if ((counted?.n ?? 0) > CSV_MAX_ROWS) this.tooLarge(counted!.n);
     const res = await this.db.execute<{
-      number: string; store_name: string | null; status: string; paid_at: Date | string; subtotal: number; store_coupon: number; platform_discount: number; commission: number; delivery_fee: number; service_fee: number; application_fee: number; total: number;
+      number: string; store_name: string | null; status: string; paid_at: Date | string; subtotal: number; store_coupon: number; platform_discount: number; commission: number; delivery_fee: number; service_fee: number; application_fee: number; total: number; settlement: string;
       provider_fee: number; merchant_net: number; refunded: number;
     }>(sql`
-      select o.number, s.name as store_name, o.status, o.paid_at, o.subtotal_cents as subtotal, o.store_coupon_cents as store_coupon, o.platform_discount_cents as platform_discount, o.commission_cents as commission,
+      select o.number, s.name as store_name, o.status, o.paid_at, o.subtotal_cents as subtotal, o.store_coupon_cents as store_coupon, o.platform_discount_cents as platform_discount, o.settlement,
+             case when o.settlement = 'in_app' then o.commission_cents when o.status in ('cancelled', 'refused') then 0 else o.commission_cents - o.commission_returned_cents end as commission,
              o.delivery_fee_cents as delivery_fee, o.service_fee_cents as service_fee, o.application_fee_cents as application_fee, o.total_cents as total,
-             l.provider_fee, l.merchant_net, l.refunded
+             l.provider_fee, l.refunded,
+             -- Pedido direto não tem razão: o resultado SIMULADO da loja é total menos comissão simulada.
+             case when o.settlement = 'in_app' then l.merchant_net when o.status in ('cancelled', 'refused') then 0 else o.total_cents - o.commission_cents + o.commission_returned_cents end as merchant_net
       from orders o
       join stores s on s.id = o.store_id
       left join lateral (
@@ -328,9 +373,9 @@ export class ReportsService {
       where ${where}
       order by o.paid_at, o.id limit ${CSV_MAX_ROWS}`);
     const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-    const header = ['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago'];
+    const header = ['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago', 'comissao_tipo'];
     const lines = res.rows.map((r) =>
-      [csvCell(r.number), csvCell(r.store_name ?? ''), new Date(r.paid_at).toISOString(), csvCell(r.status), reais(r.subtotal), reais(r.store_coupon), reais(r.platform_discount), reais(r.commission), reais(r.delivery_fee), reais(r.service_fee), reais(r.application_fee), reais(r.provider_fee), reais(r.merchant_net), reais(r.refunded), reais(r.total)].join(';'),
+      [csvCell(r.number), csvCell(r.store_name ?? ''), new Date(r.paid_at).toISOString(), csvCell(r.status), reais(r.subtotal), reais(r.store_coupon), reais(r.platform_discount), reais(r.commission), reais(r.delivery_fee), reais(r.service_fee), reais(r.application_fee), reais(r.provider_fee), reais(r.merchant_net), reais(r.refunded), reais(r.total), r.settlement === 'direct' ? 'simulada' : 'real'].join(';'),
     );
     return { csv: `${CSV_BOM}${[header.join(';'), ...lines].join('\r\n')}\r\n`, rows: res.rows.length };
   }

@@ -5,6 +5,7 @@ export { StoreSettingsService } from './store-settings.service.js';
 export { type Actor } from './store-settings.service.js';
 export { presentStore, uuidParam } from './stores.controllers.js';
 export { isStoreVisible } from './domain/visibility.js';
+export { paymentReady } from './payment-ready.sql.js';
 export { isOpenNow, type WeeklyHours } from './domain/hours.js';
 export { deliveryFee, type Tier } from './domain/delivery.js';
 export { GEOCODING_PROVIDER, type GeocodingProvider, type CepResult, type CepInfo, type GeoPoint } from './geocoding.js';

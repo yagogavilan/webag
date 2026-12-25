@@ -139,8 +139,8 @@ export const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
     SMTP_FROM: z.string().default('Webag <nao-responda@webag.local>'),
 
-    // --- Pagamentos (ADR-002) ---
-    PAYMENT_PROVIDER: z.enum(['fake', 'mercadopago']).default('fake'),
+    // --- Pagamentos (ADR-002; ADR-021: `none` = sem provedor, só o modo direto à loja, sem nenhuma credencial) ---
+    PAYMENT_PROVIDER: z.enum(['fake', 'mercadopago', 'none']).default('fake'),
     FAKE_PAYMENT_WEBHOOK_SECRET: z.string().min(16).default(DEV_FAKE_WEBHOOK_SECRET),
     MP_ACCESS_TOKEN: z.string().optional(),
     MP_WEBHOOK_SECRET: z.string().optional(),

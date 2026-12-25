@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Principal, RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db, type DbOrTx, type Tx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
-import { AuditService, LegalService, ParametersService, sanitizeForAudit } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, LegalService, ParametersService, sanitizeForAudit } from '../admin/index.js';
 import { isUniqueViolation } from '../admin/util.js';
 import { categories, cities } from '../admin/db/schema.js';
 import { storeMembers, users } from '../identity/db/schema.js';
@@ -24,6 +24,7 @@ import {
 } from './db/schema.js';
 import { isValidDocument, maskDocument, normalizeDocument } from './domain/document.js';
 import { canTransitionStore, isEditableByMerchant, type StoreActor } from './domain/state.js';
+import { isInRegion } from './domain/region.js';
 import { isStoreVisible } from './domain/visibility.js';
 import { GEOCODING_PROVIDER, type GeocodingProvider } from './geocoding.js';
 import type { ProfileInput } from './stores.schemas.js';
@@ -53,7 +54,20 @@ export class StoresService {
     private readonly audit: AuditService,
     private readonly media: MediaService,
     private readonly commission: CommissionService,
+    private readonly flags: FeatureFlagsService,
   ) {}
+
+  /** ADR-021: a conta de recebimento só é exigida com pagamento no app. */
+  paymentAccountRequired(): Promise<boolean> {
+    return this.flags.paymentInApp();
+  }
+
+  /** WB-421 C4: ponto informado à mão precisa cair na região atendida (`regiao_atendida_raio_km`). */
+  async assertInRegion(point: { lat: number; lng: number }, field: string): Promise<void> {
+    if (isInRegion(point, await this.params.getNumber('regiao_atendida_raio_km'))) return;
+    const message = 'Esse ponto fica fora da região atendida. Confira os números e o sinal de menos.';
+    throw errors.unprocessable('POINT_OUT_OF_REGION', 'Ponto fora da região atendida', { detail: message, errors: [{ field, message }] });
+  }
 
   // ----------------------------------------------------------------- leitura
 
@@ -67,6 +81,7 @@ export class StoresService {
    * o lojista (HIP-004). A tarifa real vem do provedor e é a do extrato; aqui é só o aviso "cerca de" antes da venda.
    */
   async providerFeeView(): Promise<{ pixPct: number; cardPct: number }> {
+    if (!(await this.flags.paymentInApp())) return { pixPct: 0, cardPct: 0 }; // sem pagamento no app não há tarifa de provedor
     const [pixPct, cardPct] = await Promise.all([this.params.getNumber('taxa_provedor_pix_pct'), this.params.getNumber('taxa_provedor_cartao_pct')]);
     return { pixPct, cardPct };
   }
@@ -81,7 +96,7 @@ export class StoresService {
       this.db.select({ id: paymentAccounts.id }).from(paymentAccounts).where(and(eq(paymentAccounts.storeId, store.id), eq(paymentAccounts.status, 'active'))).limit(1),
       this.db.select({ id: products.id }).from(products).where(and(eq(products.storeId, store.id), eq(products.status, 'active'), sql`${products.moderationStatus} not in ('removed', 'paused')`)).limit(1),
     ]);
-    return isStoreVisible({ status: store.status, paymentAccountActive: account.length > 0, activeProducts: product.length });
+    return isStoreVisible({ status: store.status, paymentAccountActive: account.length > 0, activeProducts: product.length, paymentAccountRequired: await this.flags.paymentInApp() });
   }
 
   async getStore(storeId: string, executor: DbOrTx = this.db): Promise<Store> {
@@ -233,9 +248,16 @@ export class StoresService {
       const city = looked?.city ?? address.city;
       const state = looked?.state ?? address.state ?? 'SP';
       const street = address.street ?? looked?.street;
-      const lat = address.lat ?? looked?.lat ?? undefined; // sem geocodificador a coordenada vem nula: o lojista ajusta o pino no mapa
-      const lng = address.lng ?? looked?.lng ?? undefined;
-      if (!city || !street || lat === undefined || lng === undefined) {
+      // WB-421 / B1: sem geocodificador a coordenada vem nula. Vale o ponto do aparelho do lojista ("Usar minha localização"); sem ele, o ponto já
+      // gravado para o MESMO CEP e número; sem nenhum, o cadastro segue sem ponto e o admin informa antes de aprovar (DEC-157).
+      const manual = address.lat !== undefined && address.lng !== undefined ? { lat: address.lat, lng: address.lng } : null;
+      const found = looked?.lat != null && looked.lng != null ? { lat: looked.lat, lng: looked.lng } : null;
+      if (manual && !found) await this.assertInRegion(manual, 'address.lat');
+      const kept = store.addressCep === cep && store.addressNumber === address.number && store.lat !== null && store.lng !== null ? { lat: store.lat, lng: store.lng } : null;
+      const point = manual ?? found ?? kept;
+      const source = manual ? ('merchant' as const) : found ? ('geocoder' as const) : kept ? store.locationSource : null;
+      // Loja já aprovada nunca fica sem ponto (sumiria da busca sem ninguém saber).
+      if (!city || !street || (!point && store.status === 'approved')) {
         if (!looked && !address.city) throw errors.unprocessable('CEP_NOT_FOUND', 'CEP não encontrado', { errors: [{ field: 'address.cep', message: 'Não encontramos esse CEP. Confira ou preencha o endereço à mão.' }] });
         throw errors.unprocessable('CEP_LOOKUP_INCOMPLETE', 'Complete o endereço', { errors: [{ field: 'address.street', message: 'Informe rua, cidade e ajuste o pino no mapa.' }] });
       }
@@ -249,8 +271,9 @@ export class StoresService {
         addressCityId: cityRow.id,
         addressCityName: cityRow.name,
         addressState: state.toUpperCase(),
-        lat,
-        lng,
+        lat: point?.lat ?? null,
+        lng: point?.lng ?? null,
+        locationSource: source,
       });
     }
     for (const [field, assetId, purpose] of [
@@ -388,7 +411,8 @@ export class StoresService {
     if (!store.name) missing.push({ field: 'name', message: 'Informe o nome da loja.' });
     if (!store.mainCategoryId) missing.push({ field: 'mainCategoryId', message: 'Escolha a categoria principal.' });
     if (!store.whatsapp && !store.phone) missing.push({ field: 'whatsapp', message: 'Informe o WhatsApp ou o telefone.' });
-    if (!store.addressCep || store.lat === null || store.lng === null) missing.push({ field: 'address', message: 'Informe o endereço da loja.' });
+    // WB-421: a coordenada pode vir depois, pelo admin; a APROVAÇÃO é que a exige (DEC-157).
+    if (!store.addressCep) missing.push({ field: 'address', message: 'Informe o endereço da loja.' });
     if (store.documentType === 'cnpj' && (!store.legalName || !store.fiscalAcceptedAt)) missing.push({ field: 'legalName', message: 'Informe a razão social e aceite a responsabilidade fiscal.' });
     const docs = await this.db
       .select({ kind: storeDocuments.kind })
@@ -398,7 +422,7 @@ export class StoresService {
     for (const kind of REQUIRED_DOCUMENTS[store.documentType]) {
       if (!have.has(kind)) missing.push({ field: `documents.${kind}`, message: `Falta o documento: ${DOCUMENT_LABELS[kind]}.` });
     }
-    if (!(await this.paymentAccountStatus(store.id))) missing.push({ field: 'paymentAccount', message: 'Conecte a conta de recebimento.' });
+    if ((await this.flags.paymentInApp()) && !(await this.paymentAccountStatus(store.id))) missing.push({ field: 'paymentAccount', message: 'Conecte a conta de recebimento.' });
     const open = await this.db.select().from(storeReviewItems).where(and(eq(storeReviewItems.storeId, store.id), isNull(storeReviewItems.resolvedAt)));
     for (const item of open) missing.push({ field: `review.${item.item}`, message: `Corrija o item reprovado: ${item.item === 'store_data' ? 'dados da loja' : (DOCUMENT_LABELS[item.item as StoreDocumentKind] ?? item.item)}.` });
     return missing;

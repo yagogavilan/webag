@@ -1,5 +1,26 @@
 import type { PaymentMethod, PaymentStatus } from './db/schema.js';
 
+export type PaymentProviderName = 'fake' | 'mercadopago' | 'none';
+
+/**
+ * Escolha da implementação por `PAYMENT_PROVIDER` (ADR-021). `switch` exaustivo de propósito: um valor novo sem implementação não compila, e
+ * NUNCA cai em silêncio no provedor `fake` (o "else fake" antigo aprovaria pagamento de mentira em produção).
+ */
+export function selectByPaymentProvider<T>(name: PaymentProviderName, implementations: { fake: T; mercadopago: T; none: T }): T {
+  switch (name) {
+    case 'fake':
+      return implementations.fake;
+    case 'mercadopago':
+      return implementations.mercadopago;
+    case 'none':
+      return implementations.none;
+    default: {
+      const unknown: never = name;
+      throw new Error(`PAYMENT_PROVIDER desconhecido: ${String(unknown)}`);
+    }
+  }
+}
+
 /** Contrato único dos provedores (WB-150 C6): o domínio do pedido não sabe se o provedor é o `fake` ou o Mercado Pago. */
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
@@ -70,7 +91,7 @@ export interface ProviderContext {
 }
 
 export interface PaymentProvider {
-  readonly name: 'fake' | 'mercadopago';
+  readonly name: PaymentProviderName;
   createPayment(input: CreateProviderPaymentInput): Promise<ProviderPayment>;
   getPayment(providerPaymentId: string, context: ProviderContext): Promise<ProviderPayment | null>;
   refund(

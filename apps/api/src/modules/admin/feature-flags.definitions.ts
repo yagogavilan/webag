@@ -5,7 +5,11 @@ export interface FlagDefinition {
   description: string;
 }
 
+export const PAYMENT_IN_APP_FLAG = 'pagamento_no_app';
+
 export const FEATURE_FLAG_DEFINITIONS: readonly FlagDefinition[] = [
+  /** ADR-021 / DEC-147: desligada = o pedido é concluído sem pagamento no app ("pagar na entrega/retirada, direto à loja"). Efetiva só com provedor configurado. */
+  { key: PAYMENT_IN_APP_FLAG, default: true, description: 'Pagamento no app. Desligado: o cliente paga direto à loja e a comissão é simulada (teste)' },
   { key: 'cartao', default: true, description: 'Pagamento com cartão de crédito' },
   { key: 'pix', default: true, description: 'Pagamento com PIX' },
   { key: 'retirada', default: true, description: 'Retirada na loja' },

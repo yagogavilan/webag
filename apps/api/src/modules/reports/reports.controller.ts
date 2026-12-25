@@ -20,7 +20,20 @@ const base = {
 const filters = z.strictObject(base);
 const listQuery = z.strictObject({ ...base, status: z.enum(ORDER_STATUSES).optional(), cursor: z.string().max(300).optional(), limit: limitQuery });
 const financeQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), cityId: z.uuid().optional(), storeId: z.uuid().optional() });
+const commissionQuery = z.strictObject({ from: z.iso.date(), to: z.iso.date(), storeId: z.uuid().optional() });
 const csvQuery = z.strictObject({ ...base, status: z.enum(ORDER_STATUSES).optional() });
+
+/** WB-417 C3: comissão por loja, simulada e real separadas (financeiro e super admin). */
+@Controller('v1/admin/finance')
+export class CommissionReportController {
+  constructor(private readonly reports: ReportsService) {}
+
+  @AdminOnly('reports:finance')
+  @Get('commissions')
+  commissions(@Query(new ZodPipe(commissionQuery)) query: z.infer<typeof commissionQuery>) {
+    return this.reports.commissions(query);
+  }
+}
 
 /** WB-122: relatórios operacionais (super admin, operação e financeiro; suporte não vê). */
 @Controller('v1/admin/reports')

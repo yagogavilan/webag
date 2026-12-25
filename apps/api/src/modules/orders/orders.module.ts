@@ -10,7 +10,8 @@ import { MediaModule } from '../media/index.js';
 import { PaymentsModule } from '../payments/index.js';
 import { IdentityModule } from '../identity/index.js';
 import { StoresModule } from '../stores/index.js';
-import { AdminOrdersController } from './admin-orders.controller.js';
+import { AdminDirectOrdersController, AdminOrdersController } from './admin-orders.controller.js';
+import { DirectStandingService } from './direct-standing.service.js';
 import { AdminOrdersReadService } from './admin-orders-read.service.js';
 import { OrderEventBus } from './order-events.bus.js';
 import { CardIntentService } from './card-intent.service.js';
@@ -23,8 +24,8 @@ import { OrdersService } from './orders.service.js';
 
 @Module({
   imports: [AdminModule, IdentityModule, CampaignsModule, CartModule, CatalogModule, FinanceModule, IdempotencyModule, LogisticsModule, MediaModule, PaymentsModule, StoresModule],
-  controllers: [OrdersController, CardIntentController, StoreOrdersController, AdminOrdersController],
-  providers: [OrdersService, LateDeliveryService, StoreOrdersService, StoreIndicatorsService, OrderEventBus, CardIntentService, AdminOrdersReadService],
+  controllers: [OrdersController, CardIntentController, StoreOrdersController, AdminOrdersController, AdminDirectOrdersController],
+  providers: [OrdersService, LateDeliveryService, StoreOrdersService, StoreIndicatorsService, OrderEventBus, CardIntentService, AdminOrdersReadService, DirectStandingService],
   exports: [OrdersService, LateDeliveryService, StoreOrdersService, StoreIndicatorsService, OrderEventBus],
 })
 export class OrdersModule {}

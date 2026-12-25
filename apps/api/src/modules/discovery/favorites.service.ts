@@ -9,6 +9,8 @@ import { MediaService } from '../media/index.js';
 import { mediaAssets } from '../media/db/schema.js';
 import { stores } from '../stores/db/schema.js';
 import { favorites } from './db/schema.js';
+import { FeatureFlagsService } from '../admin/index.js';
+import { paymentReady } from '../stores/index.js';
 
 export const MAX_FAVORITES = 200;
 
@@ -26,6 +28,7 @@ export class FavoritesService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly media: MediaService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   /** Loja visível (RN-03); senão 404, sem distinguir "não existe" de "não pode ver". */
@@ -33,7 +36,7 @@ export class FavoritesService {
     const [row] = await this.db
       .select({ id: stores.id })
       .from(stores)
-      .where(and(eq(stores.id, storeId), eq(stores.status, 'approved'), sql`exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active')`));
+      .where(and(eq(stores.id, storeId), eq(stores.status, 'approved'), paymentReady(sql`${stores.id}`, await this.flags.paymentInApp())));
     if (!row) throw errors.notFound('Loja não encontrada.');
   }
 
@@ -97,8 +100,9 @@ export class FavoritesService {
     const page = rows.slice(0, limit);
     const storeIds = page.flatMap((f) => (f.storeId ? [f.storeId] : []));
     const productIds = page.flatMap((f) => (f.productId ? [f.productId] : []));
+    const inApp = await this.flags.paymentInApp();
     const [storeRows, productRows] = await Promise.all([
-      storeIds.length ? this.db.select({ store: stores, logo: mediaAssets, visible: sql<boolean>`(${stores.status} = 'approved' and exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active'))` }).from(stores).leftJoin(mediaAssets, eq(mediaAssets.id, stores.logoAssetId)).where(inArray(stores.id, storeIds)) : [],
+      storeIds.length ? this.db.select({ store: stores, logo: mediaAssets, visible: sql<boolean>`(${stores.status} = 'approved' and ${paymentReady(sql`${stores.id}`, inApp)})` }).from(stores).leftJoin(mediaAssets, eq(mediaAssets.id, stores.logoAssetId)).where(inArray(stores.id, storeIds)) : [],
       productIds.length ? this.db.select({ product: products, storeName: stores.name, storeStatus: stores.status }).from(products).innerJoin(stores, eq(stores.id, products.storeId)).where(inArray(products.id, productIds)) : [],
     ]);
     const covers = new Map<string, Record<string, string>>();

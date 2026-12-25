@@ -15,6 +15,8 @@ export interface DeliveryMessageData {
   customerPhone: string | null;
   volumes: number;
   note: string | null;
+  /** ADR-021: pedido sem pagamento no app (hoje não gera corrida; se gerar, o motoboy não pode ler "pago no app"). */
+  direct?: boolean;
 }
 
 const clean = (text: string | null | undefined): string => (text ?? '').replace(/[\r\n]+/g, ' ').trim();
@@ -34,7 +36,7 @@ export function buildCourierMessage(d: DeliveryMessageData): string {
           `COLETA: ${clean(d.storeName)}, ${clean(d.pickupAddress)}. Contato da loja: ${clean(d.storePhone) || 'sem telefone'}`,
           `ENTREGA: ${clean(d.dropoffAddress)}. Cliente: ${clean(d.customerFirstName)}, ${clean(d.customerPhone) || 'sem telefone'}`,
           `Volumes: ${d.volumes}.${d.note ? ` Obs.: ${clean(d.note).slice(0, 100)}` : ''}${d.kind === 'exchange_return' ? ' Troca: peça nova.' : ''}`,
-          'Pagamento: pago no app. Não cobrar do cliente.',
+          d.direct ? 'Pagamento: pedido de teste, nada foi pago no app. Não cobrar do cliente.' : 'Pagamento: pago no app. Não cobrar do cliente.',
           'Ao entregar, peça o código de 4 dígitos ao cliente.',
         ];
   return [...lines, 'Responda OK para confirmar.'].join('\n');

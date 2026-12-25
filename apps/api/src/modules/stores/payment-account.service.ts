@@ -34,7 +34,7 @@ export interface ConnectedAccount {
 
 /** Autorização OAuth do provedor (WB-155). O `fake` simula; o adaptador do Mercado Pago entra com as credenciais do fundador. */
 export interface PaymentOAuthProvider {
-  readonly name: 'fake' | 'mercadopago';
+  readonly name: 'fake' | 'mercadopago' | 'none';
   /** URL de autorização. `redirect_uri` vem de configuração, nunca da requisição (SEC-045). */
   authorizationUrl(state: string, codeChallenge?: string): string;
   exchange(code: string, context: { storeId: string; storeDocument: string }, codeVerifier?: string): Promise<ConnectedAccount>;
@@ -129,6 +129,24 @@ export class MercadoPagoOAuthProvider implements PaymentOAuthProvider {
     const tokens = await new OAuth(new MercadoPagoConfig({ accessToken: platformToken, options: { timeout: 8_000, maxRetries: 0 } })).refresh({ body: { client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken } });
     if (!tokens.access_token || !tokens.refresh_token) throw new Error('resposta de renovação incompleta');
     return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: new Date(Date.now() + (tokens.expires_in ?? 15_552_000) * 1000) };
+  }
+}
+
+/** `PAYMENT_PROVIDER=none` (ADR-021): não há conta a conectar; toda chamada responde 503 sem sair da API. */
+@Injectable()
+export class DisabledPaymentOAuthProvider implements PaymentOAuthProvider {
+  readonly name = 'none' as const;
+  private unavailable(): never {
+    throw new AppError(503, 'PAYMENT_PROVIDER_NOT_CONFIGURED', 'Pagamento no app desligado', { detail: 'Nesta fase não é preciso conectar conta de recebimento.' });
+  }
+  authorizationUrl(): string {
+    return this.unavailable();
+  }
+  exchange(): Promise<ConnectedAccount> {
+    return Promise.resolve().then(() => this.unavailable());
+  }
+  refresh(): Promise<{ accessToken: string; refreshToken: string; expiresAt: Date }> {
+    return Promise.resolve().then(() => this.unavailable());
   }
 }
 

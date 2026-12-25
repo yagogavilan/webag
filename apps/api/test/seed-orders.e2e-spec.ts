@@ -36,7 +36,7 @@ describe('Seed de pedidos de demonstração (só dev e staging)', () => {
     const ledger = ctx.app.get(LedgerService);
     for (const row of rows.filter((r) => r.paidAt)) {
       expect((await ledger.verifyOrder(row.id)).ok, row.number).toBe(true);
-      expect(row.commissionCents, row.number).toBe(Math.round(row.subtotalCents * 0.15)); // 15% padrão
+      expect(row.commissionCents, row.number).toBe(Math.round(row.subtotalCents * 0.1)); // 10% padrão (DEC-154)
     }
     expect(await ctx.db.select().from(exchangeRequests).where(like(exchangeRequests.number, 'TR-DM%'))).not.toHaveLength(0);
   });

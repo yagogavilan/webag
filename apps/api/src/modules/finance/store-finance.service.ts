@@ -11,7 +11,7 @@ const money = (amount: number) => ({ amount, currency: 'BRL' as const });
 export const dayStart = (day: string): Date => new Date(`${day}T00:00:00-03:00`);
 export const dayAfter = (day: string): Date => new Date(dayStart(day).getTime() + 86_400_000);
 
-export type PayoutStatus = 'pending' | 'in_grace' | 'released';
+export type PayoutStatus = 'pending' | 'in_grace' | 'released' | 'direct';
 export interface StatementLine {
   orderId: string;
   number: string;
@@ -23,6 +23,10 @@ export interface StatementLine {
   refunds: ReturnType<typeof money>;
   net: ReturnType<typeof money>;
   payoutStatus: PayoutStatus;
+  settlement: 'in_app' | 'direct';
+  /** ADR-021: comissão calculada e NÃO cobrada (pedido sem pagamento no app). */
+  commissionSimulated: boolean;
+  deliveryFee: ReturnType<typeof money>;
 }
 
 /**
@@ -101,7 +105,7 @@ export class StoreFinanceService {
     const start = dayStart(from).toISOString();
     const end = dayAfter(to).toISOString();
     const carencia = await this.params.getNumber('repasse_carencia_dias');
-    const [sales, ledger, receivable] = await Promise.all([
+    const [sales, ledger, receivable, simulated] = await Promise.all([
       this.sales(storeId, from, to),
       // I6: UMA definição de "líquido da loja" (a mesma do extrato e do a receber): tudo que o ledger lançou em `merchant_payable`
       // dos pedidos PAGOS no período (por data de pagamento, qualquer estado atual, inclusive cancelado), de qualquer tipo de lançamento.
@@ -122,6 +126,7 @@ export class StoreFinanceService {
                coalesce(sum(n.net), 0)::int as total, count(*)::int as orders
         from net n join orders o on o.id = n.order_id
         where n.net <> 0 group by 1`),
+      this.simulated(storeId, start, end),
     ]);
     const receivableRows = receivable.rows as { bucket: PayoutStatus; total: number; orders: number }[];
     const sum = (kind: string, account: string, direction: 'debit' | 'credit'): number =>
@@ -137,6 +142,7 @@ export class StoreFinanceService {
     return {
       period: { from, to },
       sales,
+      simulated,
       commission: { charged: money(commissionCharged), returned: money(commissionReturned), net: money(commissionCharged - commissionReturned) },
       providerFees: money(providerFees),
       refunds: money(refunded),
@@ -150,6 +156,24 @@ export class StoreFinanceService {
         released: { orders: bucket('released')?.orders ?? 0, amount: money(bucket('released')?.total ?? 0) },
       },
     };
+  }
+
+  /**
+   * ADR-021 / RN-T04: pedidos sem pagamento no app ENTREGUES no período. Vem do snapshot do pedido (não há razão: é dinheiro que ninguém
+   * cobrou) e nunca se soma à comissão, ao líquido nem ao a receber.
+   */
+  private async simulated(storeId: string, start: string, end: string) {
+    const res = await this.db.execute<{ orders: number; gross: number; delivery_fee: number; commission: number; result: number }>(sql`
+      select count(*)::int as orders,
+             coalesce(sum(o.subtotal_cents - o.store_coupon_cents), 0)::int as gross,
+             coalesce(sum(o.delivery_fee_cents), 0)::int as delivery_fee,
+             coalesce(sum(o.commission_cents - o.commission_returned_cents), 0)::int as commission,
+             coalesce(sum(o.total_cents - o.commission_cents + o.commission_returned_cents), 0)::int as result
+        from orders o
+       where o.store_id = ${storeId}::uuid and o.settlement = 'direct' and o.status = 'delivered'
+         and o.paid_at >= ${start}::timestamptz and o.paid_at < ${end}::timestamptz`);
+    const row = res.rows[0]!;
+    return { orders: row.orders, gross: money(row.gross), deliveryFee: money(row.delivery_fee), commission: money(row.commission), result: money(row.result) };
   }
 
   /** Extrato por pedido (mais recentes primeiro), com paginação por cursor. */
@@ -194,17 +218,24 @@ export class StoreFinanceService {
     return page.map((o) => {
       const l = byOrder.get(o.id);
       const payoutStatus: PayoutStatus = o.status !== 'delivered' || !o.deliveredAt ? 'pending' : Date.now() - o.deliveredAt.getTime() < graceMs ? 'in_grace' : 'released';
+      const direct = o.settlement === 'direct';
+      // Pedido direto cancelado ou recusado não aconteceu: comissão e resultado zerados.
+      const dead = o.status === 'cancelled' || o.status === 'refused';
+      const simulatedCommission = dead ? 0 : o.commissionCents - o.commissionReturnedCents;
       return {
         orderId: o.id,
         number: o.number,
         paidAt: o.paidAt!.toISOString(),
         orderStatus: o.status,
         gross: money(o.subtotalCents - o.storeCouponCents),
-        commission: money(o.commissionCents),
+        commission: money(direct ? simulatedCommission : o.commissionCents),
         providerFee: money(l?.provider_fee ?? 0),
         refunds: money(l?.refunded ?? 0),
-        net: money(l?.net ?? 0),
-        payoutStatus,
+        net: money(direct ? (dead ? 0 : o.totalCents - simulatedCommission) : (l?.net ?? 0)),
+        payoutStatus: direct ? ('direct' as const) : payoutStatus,
+        settlement: o.settlement,
+        commissionSimulated: direct,
+        deliveryFee: money(o.deliveryFeeCents),
       };
     });
   }

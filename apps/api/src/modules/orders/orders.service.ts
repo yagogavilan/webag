@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { Principal, RequestContext } from '../../platform/auth/decorators.js';
+import { sha256Hex } from '../../platform/crypto/crypto.js';
 import { capOldest } from '../../platform/bounded.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
@@ -28,7 +29,7 @@ import { orderCancelRequests, orderEvents, orderItems, orders } from './db/schem
 import { DAY_MS, windowDays } from '../exchanges/domain/eligibility.js';
 import { etaOfOrder } from './domain/eta-view.js';
 import { lateStateOf } from './domain/late.js';
-import { canTransition, customerActions, PAID_STATUSES, refundDueOnCancel, type CustomerAction, type OrderActor, type OrderStatus } from './domain/state.js';
+import { ACTIVE_STATUSES, canTransition, customerActions, PAID_STATUSES, refundDueOnCancel, type CustomerAction, type OrderActor, type OrderStatus } from './domain/state.js';
 import { OrderEventBus, type OrderEvent } from './order-events.bus.js';
 import { generateOrderNumber, generatePickupCode } from './order-number.js';
 
@@ -39,7 +40,8 @@ export interface CreateOrderInput {
   mode: 'delivery' | 'pickup';
   addressId?: string | undefined;
   cartRevision: number;
-  paymentMethod: 'pix' | 'card';
+  /** `on_delivery` = pagar na entrega/retirada direto à loja (ADR-021), só com `pagamento_no_app` desligado. */
+  paymentMethod: 'pix' | 'card' | 'on_delivery';
   /** SEC-147, obrigatório: total que o cliente viu; se divergir, o servidor responde `CART_CHANGED` (frete ou desconto mudaram). */
   expectedTotalCents: number;
   card?: { token: string; installments: number; paymentMethodId?: string | undefined; issuerId?: string | undefined } | undefined;
@@ -104,6 +106,8 @@ interface CloseOrderOptions {
   ctx?: RequestContext;
   /** WB-253: cancelamento do cliente por atraso da entrega vale em qualquer estado pago antes da saída (a regra é o atraso, não a tabela). */
   skipTransitionCheck?: boolean;
+  /** RN-T09: registra o não comparecimento (só em pedido direto). */
+  noShow?: 'pickup_expired' | 'nobody_home';
 }
 
 interface PendingRefund {
@@ -188,8 +192,16 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     await this.maintenance.assertNewOrdersAllowed(); // WB-121: modo manutenção recusa pedido NOVO (a repetição de um pedido já criado volta pela idempotência, antes daqui)
     if (input.mode === 'delivery' && !input.addressId) throw errors.unprocessable('ADDRESS_REQUIRED', 'Escolha o endereço de entrega');
     if (input.paymentMethod === 'card' && !input.card) throw errors.validation([{ field: 'card', message: 'Informe o cartão.' }]);
+    const direct = input.paymentMethod === 'on_delivery';
+    const inApp = await this.flags.paymentInApp();
+    if (direct === inApp) {
+      throw errors.conflict('PAYMENT_UNAVAILABLE', 'Forma de pagamento indisponível', inApp ? 'Escolha PIX ou cartão.' : 'Nesta fase você paga na entrega ou na retirada, direto à loja.');
+    }
+    // WB-400 C6 / WB-404: sem cobrança, o e-mail confirmado é o piso contra pedido de conta descartável.
+    if (direct && !principal.emailVerified) throw errors.unprocessable('EMAIL_UNVERIFIED', 'Confirme seu e-mail', { detail: 'Falta confirmar seu e-mail para fazer o pedido.' });
     const { view, quote } = await this.cart.quote(principal, { mode: input.mode, addressId: input.addressId });
     if (!quote) throw errors.unprocessable('EMPTY_CART', 'Sacola vazia');
+    if (quote.inApp === direct) throw errors.conflict('CART_CHANGED', 'O modo de pagamento mudou', 'Confira a sacola de novo.', { changes: [], cart: view });
 
     // ---- conferência (RN-05): nada é cobrado sem o cliente ter visto o valor
     const changes = quote.changes.map((c) => checkoutChange(c));
@@ -212,7 +224,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
         throw errors.conflict('ETA_CHANGED', 'O horário mudou', 'O horário de chegada ficou mais tarde. Confira o novo horário antes de pagar.', { eta: { fromAt: new Date(now.getTime() + quote.eta.fromMin * 60_000).toISOString(), toAt: new Date(nowEnd).toISOString() } });
       }
     }
-    if (this.payments.provider.requiresPayerDocument?.(input.paymentMethod) && !input.payerDocument) {
+    if (input.paymentMethod !== 'on_delivery' && this.payments.provider.requiresPayerDocument?.(input.paymentMethod) && !input.payerDocument) {
       throw errors.unprocessable('PAYER_DOCUMENT_REQUIRED', 'Informe o CPF', { detail: 'O pagamento exige o CPF do pagador.' });
     }
 
@@ -221,20 +233,26 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     if (finance.totalCents !== quote.result.totalCents) throw new Error(`total do pedido (${finance.totalCents}) diferente da sacola (${quote.result.totalCents})`);
 
     const pixMinutes = await this.params.getNumber('pix_expiracao_min');
-    const paymentExpiresAt = new Date(Date.now() + (input.paymentMethod === 'pix' ? pixMinutes : CARD_PAYMENT_WINDOW_MIN) * 60_000);
+    // Pedido direto não espera pagamento: não há o que expirar.
+    const paymentExpiresAt = direct ? null : new Date(Date.now() + (input.paymentMethod === 'pix' ? pixMinutes : CARD_PAYMENT_WINDOW_MIN) * 60_000);
     // v1.1 R2 (SEC-225/226): identificadores do antifraude em HMAC (conta e e-mail normalizado, TODOS os aparelhos das sessões, CEP + número sem complemento, documento informado).
     // Calculados FORA da transação (leitura das sessões); só os HMACs entram na transação.
     const identifiers = quote.campaign
       ? this.fraud.identifiersOf({ userId: principal.userId, email: principal.email, deviceIds: await this.fraud.deviceIdsOf(principal.userId, request?.deviceId ?? null), address: input.mode === 'delivery' && quote.address ? { cep: quote.address.cep, number: quote.address.number } : null, payerDocument: input.payerDocument ?? null })
       : [];
-    const order = await this.insertOrder(principal, input, quote, finance, paymentExpiresAt, identifiers);
+    const { order, event } = await this.insertOrder(principal, input, quote, finance, paymentExpiresAt, identifiers, request?.deviceId ?? null);
+    // ADR-021: o pedido direto já nasceu `received` (estoque baixado, sacola vazia) na transação; nenhum provedor é chamado.
+    if (event) {
+      await this.bus.emit(event);
+      return order.id;
+    }
 
     // ---- pagamento no provedor (fora da transação)
     let attempt: PaymentAttempt;
     try {
       attempt = await this.payments.createPayment({
         externalReference: order.id,
-        method: input.paymentMethod,
+        method: input.paymentMethod as 'pix' | 'card',
         amountCents: order.totalCents,
         storeId: order.storeId,
         applicationFeeCents: order.applicationFeeCents,
@@ -289,6 +307,38 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     }
   }
 
+  private directLimitError(maxCents: number): AppError {
+    const reais = (maxCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    return errors.unprocessable('DIRECT_ORDER_LIMIT', 'Pedido acima do limite', { detail: `No período de teste o pedido vai até ${reais}.` });
+  }
+
+  /**
+   * WB-404 / RN-T08 e T09: antiabuso do pedido sem cobrança, sob travas em ordem fixa (conta, endereço e aparelho): 2 pedidos simultâneos
+   * para a última vaga, só 1 passa. Bloqueio por não comparecimento em 30 dias; teto de abertos por conta, endereço e aparelho; teto de valor.
+   */
+  private async assertDirectLimits(tx: Tx, userId: string, addressKey: string | null, deviceHash: string | null, totalCents: number): Promise<void> {
+    const keys = [`order-create:${userId}`, ...(addressKey ? [`direct-addr:${addressKey}`] : []), ...(deviceHash ? [`direct-dev:${deviceHash}`] : [])].sort();
+    for (const key of keys) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+    const [blockAt, maxOpen, maxCents] = await Promise.all([this.params.getNumber('nao_comparecimento_bloqueio'), this.params.getNumber('pedidos_abertos_sem_pagamento_max'), this.params.getNumber('pedido_sem_pagamento_max_cents')]);
+    if (totalCents > maxCents) throw this.directLimitError(maxCents);
+    if ((await this.noShowCount(userId, tx)) >= blockAt) throw errors.unprocessable('ORDERS_BLOCKED', 'Pedidos bloqueados', { detail: 'Fale com o suporte para voltar a pedir.' });
+    const open = and(eq(orders.settlement, 'direct'), inArray(orders.status, [...ACTIVE_STATUSES]));
+    const scopes = [eq(orders.userId, userId), ...(addressKey ? [eq(orders.directAddressKey, addressKey)] : []), ...(deviceHash ? [eq(orders.directDeviceHash, deviceHash)] : [])];
+    for (const scope of scopes) {
+      const [row] = await tx.select({ n: count() }).from(orders).where(and(scope, open));
+      if ((row?.n ?? 0) < maxOpen) continue;
+      // Só o pedido do PRÓPRIO cliente vai no erro (o limite por endereço ou aparelho não revela pedido de outra conta).
+      const [mine] = await tx.select({ id: orders.id }).from(orders).where(and(eq(orders.userId, userId), open)).orderBy(desc(orders.createdAt)).limit(1);
+      throw new AppError(409, 'OPEN_ORDER_LIMIT', 'Você já tem pedidos em andamento', { detail: 'Conclua ou cancele um para pedir de novo.', ...(mine ? { extensions: { orderId: mine.id } } : {}) });
+    }
+  }
+
+  /** Não comparecimentos que ainda contam (últimos 30 dias, não desfeitos pelo admin). */
+  async noShowCount(userId: string, exec: Db | Tx = this.db): Promise<number> {
+    const [row] = await exec.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), isNull(orders.noShowWaivedAt), sql`${orders.noShowAt} > now() - interval '30 days'`));
+    return row?.n ?? 0;
+  }
+
   private async assertBlockers(quote: NonNullable<Awaited<ReturnType<CartService['quote']>>['quote']>): Promise<void> {
     const blockers = quote.blockers;
     if (blockers.includes('STORE_CLOSED')) throw errors.conflict('STORE_CLOSED', 'Loja fechada', 'A loja está fechada agora.', { opensAt: quote.opening.opensAt });
@@ -302,8 +352,10 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       ['NEEDS_ADDRESS', 'ADDRESS_REQUIRED', 'Escolha o endereço de entrega'],
       ['PICKUP_UNAVAILABLE', 'PICKUP_UNAVAILABLE', 'Retirada indisponível'],
       ['ABOVE_MAX_ORDER', 'ABOVE_MAX_ORDER', 'Pedido acima do limite'],
+      ['DELIVERY_UNAVAILABLE', 'DELIVERY_UNAVAILABLE', 'Esta loja não entrega'],
     ];
     for (const [blocker, code, title] of map) if (blockers.includes(blocker as never)) throw errors.unprocessable(code, title);
+    if (blockers.includes('ABOVE_TEST_LIMIT')) throw this.directLimitError(await this.params.getNumber('pedido_sem_pagamento_max_cents'));
     if (blockers.includes('NEW_STORE_LIMIT')) {
       const limit = await this.exposure.forStore(quote.store.id);
       const reais = ((limit.maxOrderCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -326,29 +378,37 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       if (coupon.scope === 'platform' || coupon.kind === 'free_shipping') platform = result.discountCents;
       else storeCoupon = result.discountCents;
     }
-    return computeOrderFinance({
+    const finance = computeOrderFinance({
       items: quote.priced.map((i) => ({ subtotalCents: i.quantity * i.unitPriceCents, pctBp: i.commissionPctBp })),
       storeCouponCents: storeCoupon,
       platformDiscountCents: platform,
       deliveryFeeCents: delivery,
       serviceFeeCents: result.serviceFeeCents,
     });
+    // RN-T04: no modo direto a comissão é calculada igual (e congelada), mas não há split nem receita: nada vai ao provedor nem ao ledger.
+    return quote.inApp ? finance : { ...finance, applicationFeeCents: 0, platformRevenueCents: 0 };
   }
 
-  private async insertOrder(principal: Principal, input: CreateOrderInput, quote: NonNullable<Awaited<ReturnType<CartService['quote']>>['quote']>, finance: OrderFinance, paymentExpiresAt: Date, identifiers: FraudIdentifier[]): Promise<OrderRow> {
+  private async insertOrder(principal: Principal, input: CreateOrderInput, quote: NonNullable<Awaited<ReturnType<CartService['quote']>>['quote']>, finance: OrderFinance, paymentExpiresAt: Date | null, identifiers: FraudIdentifier[], deviceId: string | null): Promise<{ order: OrderRow; event: OrderEvent | null }> {
+    const direct = !quote.inApp;
+    const directAddressKey = direct && input.mode === 'delivery' && quote.address ? `${quote.address.cep}|${quote.address.number.trim().toLowerCase().replace(/\s+/g, '')}`.slice(0, 40) : null;
+    const directDeviceHash = direct && deviceId ? sha256Hex(`direct-order:${deviceId}`) : null;
     const lines = quote.priced.map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         return await this.db.transaction(async (tx) => {
           // R5 (DT-100): a trava da campanha serializa os pedidos dela; 3 s de espera no máximo, depois 503 `SERVICE_BUSY` (nada reservado, nada cobrado).
           if (quote.campaign) await tx.execute(sql`set local lock_timeout = '3s'`);
-          await this.assertAccountLimits(tx, principal, input.paymentMethod);
+          if (input.paymentMethod === 'on_delivery') await this.assertDirectLimits(tx, principal.userId, directAddressKey, directDeviceHash, finance.totalCents);
+          else await this.assertAccountLimits(tx, principal, input.paymentMethod);
           const [cart] = await tx.select().from(carts).where(eq(carts.id, quote.cartId)).for('update');
           if (!cart || cart.revision !== input.cartRevision) throw errors.conflict('CART_CHANGED', 'Sua sacola mudou', 'Confira os valores antes de pagar.');
           // I5 / SEC-148: a revisão é "consumida" na mesma transação do pedido; a criação concorrente (outra chave, outro aparelho)
           // enxerga a revisão nova sob a trava e recebe CART_CHANGED, em vez de gerar 2 pedidos e 2 cobranças.
           await tx.update(carts).set({ revision: sql`${carts.revision} + 1`, updatedAt: new Date() }).where(eq(carts.id, quote.cartId));
           const pickupDigits = input.mode === 'pickup' ? await this.params.getNumber('codigo_retirada_digitos') : 4;
+          // Código que o cliente informa para receber: retirada sempre; entrega só quando é a própria loja que leva.
+          const needsCode = input.mode === 'pickup' || direct;
           const payerDocumentHash = input.payerDocument ? this.cart.payerDocumentHash(input.payerDocument) : null;
           if (quote.coupon && quote.campaign) {
             // B1: passo 3 da ordem global de travas (ANTES do estoque): advisory por HMAC da chave atual, em ordem fixa, só na primeira compra. A campanha trava DEPOIS do estoque e do pedido.
@@ -395,7 +455,11 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
               etaFromAt: input.mode === 'delivery' && quote.eta ? new Date(Date.now() + quote.eta.fromMin * 60_000) : null,
               etaToAt: input.mode === 'delivery' && quote.eta ? new Date(Date.now() + quote.eta.toMin * 60_000) : null,
               pickup: input.mode === 'pickup' ? { address: settings.pickupUseStoreAddress ? storeAddressLine(store) : (settings.pickupAddress ?? storeAddressLine(store)), instructions: settings.pickupInstructions, prepMinMinutes: settings.pickupPrepMinMinutes, prepMaxMinutes: settings.pickupPrepMaxMinutes } : null,
-              pickupCode: input.mode === 'pickup' ? generatePickupCode(pickupDigits) : null,
+              pickupCode: needsCode ? generatePickupCode(pickupDigits) : null,
+              settlement: direct ? 'direct' : 'in_app',
+              deliveryBy: direct ? 'store' : 'webag',
+              directAddressKey,
+              directDeviceHash,
               payerDocumentHash,
               couponId: quote.coupon?.id ?? null,
               couponCode: quote.coupon?.code ?? null,
@@ -439,7 +503,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
               commissionPctBp: i.commissionPctBp,
             })),
           );
-          await tx.insert(orderEvents).values({ orderId: row.id, fromStatus: null, toStatus: 'awaiting_payment', actor: 'customer', actorUserId: principal.userId });
+          if (!direct) await tx.insert(orderEvents).values({ orderId: row.id, fromStatus: null, toStatus: 'awaiting_payment', actor: 'customer', actorUserId: principal.userId });
           if (quote.coupon) await tx.insert(couponRedemptions).values({ couponId: quote.coupon.id, userId: principal.userId, orderId: row.id, discountCents: quote.result.discountCents });
           if (quote.coupon && quote.campaign) {
             // Passos 5 a 8 da ordem global: campanha, adesão, dia e mês, reserva e diário, na MESMA transação do pedido (C-CUP-02). Falhou: nada fica reservado.
@@ -457,7 +521,14 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
               totalCents: finance.totalCents,
             });
           }
-          return row;
+          if (!direct) return { order: row, event: null };
+          // ADR-021: sem pagamento a esperar, o pedido é recebido na MESMA transação (nenhum "aguardando pagamento" visível) e a sacola esvazia.
+          const now = await this.confirmReceived(tx, row);
+          await tx.insert(orderEvents).values({ orderId: row.id, fromStatus: null, toStatus: 'received', actor: 'customer', actorUserId: principal.userId, reason: 'Pedido feito: pagar direto à loja' });
+          await tx.delete(cartItems).where(eq(cartItems.cartId, quote.cartId));
+          await tx.update(carts).set({ storeId: null, couponId: null, revision: sql`${carts.revision} + 1`, updatedAt: now }).where(eq(carts.id, quote.cartId));
+          // `from: awaiting_payment` é o sinal de "pedido novo" para push, e-mail e tempo real (o mesmo do pedido pago).
+          return { order: row, event: this.eventOf(row, 'received', 'system', null, now) };
         });
       } catch (error) {
         // Colisão do código curto (raríssima): tenta outro número.
@@ -512,7 +583,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     actorUserId: string | null,
     opts: CloseOrderOptions = {},
   ): Promise<{ event: OrderEvent; refund: PendingRefund | null }> {
-    if (!opts.skipTransitionCheck && !canTransition(order.status, to, actor, order.mode)) throw errors.conflict('INVALID_TRANSITION', 'Transição não permitida', `O pedido não pode ir de ${order.status} para ${to}.`);
+    if (!opts.skipTransitionCheck && !canTransition(order.status, to, actor, order.mode, order.deliveryBy)) throw errors.conflict('INVALID_TRANSITION', 'Transição não permitida', `O pedido não pode ir de ${order.status} para ${to}.`);
     const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
     const reserved = items.filter((i) => i.stockState === 'reserved').map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
     const sold = items.filter((i) => i.stockState === 'sold').map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
@@ -549,14 +620,24 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     const now = new Date();
     await tx
       .update(orders)
-      .set({ status: to, stockState: 'released', updatedAt: now, ...(to === 'cancelled' || to === 'refused' ? { cancelledAt: now, cancelledBy: actor, cancelReason: reason?.slice(0, 200) ?? null } : {}) })
+      .set({ status: to, stockState: 'released', updatedAt: now, ...(to === 'cancelled' || to === 'refused' ? { cancelledAt: now, cancelledBy: actor, cancelReason: reason?.slice(0, 200) ?? null } : {}), ...(opts.noShow && order.settlement === 'direct' ? { noShowAt: now, noShowReason: opts.noShow } : {}) })
       .where(eq(orders.id, order.id));
+    await this.supersedeLateRequest(tx, order, now);
     await tx.insert(orderEvents).values({ orderId: order.id, fromStatus: order.status, toStatus: to, actor, actorUserId, reason: reason?.slice(0, 200) ?? null });
     return { event: this.eventOf(order, to, actor, reason, now), refund };
   }
 
   private eventOf(order: OrderRow, to: OrderStatus, actor: OrderActor, reason: string | null, at: Date): OrderEvent {
-    return { orderId: order.id, number: order.number, userId: order.userId, storeId: order.storeId, from: order.status, to, actor, reason, at };
+    return { orderId: order.id, number: order.number, userId: order.userId, storeId: order.storeId, from: order.status, to, actor, reason, at, ...(order.settlement === 'direct' ? { direct: true } : {}) };
+  }
+
+  /** Entrega da loja não tem corrida para encerrar o pedido de cancelamento por atraso: ele perde o objeto quando o pedido sai de "a caminho". */
+  private async supersedeLateRequest(tx: Tx, order: OrderRow, now: Date): Promise<void> {
+    if (order.deliveryBy !== 'store' || order.status !== 'out_for_delivery') return;
+    await tx
+      .update(orderCancelRequests)
+      .set({ status: 'superseded', decidedAt: now, decidedBy: 'system', decisionNote: 'Encerrado: o pedido já mudou de estado antes da resposta' })
+      .where(and(eq(orderCancelRequests.orderId, order.id), eq(orderCancelRequests.kind, 'late'), eq(orderCancelRequests.status, 'pending')));
   }
 
   /** Conclui o estorno agendado (fora da transação). Se o provedor recusar, o pagamentos registra backoff e alerta (SEC-130) e a conciliação refaz. */
@@ -610,7 +691,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).for('update');
       if (!order) throw errors.notFound('Pedido não encontrado.');
       if (order.status === 'cancelled' && order.cancelledBy === 'customer') return;
-      if (!canTransition(order.status, 'cancelled', 'customer', order.mode)) {
+      if (!canTransition(order.status, 'cancelled', 'customer', order.mode, order.deliveryBy)) {
         throw errors.conflict('ORDER_NOT_CANCELLABLE', 'O pedido não pode mais ser cancelado', 'Peça o cancelamento à loja ou fale com o suporte.');
       }
       done = await this.closeOrder(tx, order, 'cancelled', 'customer', reason, userId);
@@ -627,7 +708,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
    */
   async advance(tx: Tx, order: OrderRow, to: OrderStatus, actor: OrderActor, actorUserId: string | null, reason: string | null = null, deliveredAt?: Date): Promise<OrderEvent | null> {
     if (order.status === to) return null;
-    if (!canTransition(order.status, to, actor, order.mode)) {
+    if (!canTransition(order.status, to, actor, order.mode, order.deliveryBy)) {
       throw errors.conflict('INVALID_TRANSITION', 'Transição não permitida', `O pedido está em "${order.status}" e não pode ir para "${to}".`, { currentStatus: order.status });
     }
     const now = new Date();
@@ -636,6 +717,8 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       .set({ status: to, updatedAt: now, ...(to === 'accepted' ? { acceptedAt: now, acceptDeadlineAt: null } : {}), ...(to === 'delivered' ? { deliveredAt: deliveredAt ?? now } : {}) })
       .where(eq(orders.id, order.id));
     await tx.insert(orderEvents).values({ orderId: order.id, fromStatus: order.status, toStatus: to, actor, actorUserId, reason: reason?.slice(0, 200) ?? null });
+    await this.supersedeLateRequest(tx, order, now);
+    if (to === 'out_for_delivery' && order.deliveryBy === 'store') await this.refreshEtaOnDispatch(tx, order);
     // A-02: o pedido de cancelamento "em separação" só vale enquanto o pedido está em separação; ao sair, deixa de ficar pendente (a loja não responde mais a ele).
     if (order.status === 'in_preparation') {
       await tx
@@ -674,7 +757,11 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     }
   }
 
-  private async markPaid(tx: Tx, order: OrderRow, attempt: PaymentAttempt, remote: ProviderPayment | null): Promise<OrderEvent> {
+  /**
+   * O pedido chega à loja (`received`): o estoque reservado vira baixa, começa o prazo de aceite e a faixa de chegada se reancora. É o que o
+   * pagamento aprovado faz e, no modo direto, o que a própria criação faz. Devolve o instante gravado em `paidAt`.
+   */
+  private async confirmReceived(tx: Tx, order: OrderRow): Promise<Date> {
     const items = await tx.select().from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.stockState, 'reserved')));
     await this.inventory.commitSale(tx, items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })));
     await tx.update(orderItems).set({ stockState: 'sold' }).where(and(eq(orderItems.orderId, order.id), eq(orderItems.stockState, 'reserved')));
@@ -693,6 +780,11 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
         updatedAt: now,
       })
       .where(eq(orders.id, order.id));
+    return now;
+  }
+
+  private async markPaid(tx: Tx, order: OrderRow, attempt: PaymentAttempt, remote: ProviderPayment | null): Promise<OrderEvent> {
+    const now = await this.confirmReceived(tx, order);
     // Comissão congelada no pagamento (RN-10): o `finance` do pedido é a base do lançamento.
     await this.ledger.recordSale(tx, { orderId: order.id, storeId: order.storeId, attemptId: attempt.id, finance: order.finance as unknown as OrderFinance });
     if (remote?.providerFeeCents !== undefined && remote.providerFeeCents > 0) await this.ledger.recordProviderFee(tx, { orderId: order.id, storeId: order.storeId, attemptId: attempt.id, feeCents: remote.providerFeeCents });
@@ -795,7 +887,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     let done: { event: OrderEvent } | null = null;
     await this.db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
-      if (!order || !canTransition(order.status, 'cancelled', 'admin', order.mode)) return;
+      if (!order || !canTransition(order.status, 'cancelled', 'admin', order.mode, order.deliveryBy)) return;
       done = await this.closeOrder(tx, order, 'cancelled', 'admin', `Estorno total: ${reason}`, ctx.principal?.userId ?? null, { refund: false, ctx });
       await this.audit.record(tx, ctx, { action: 'order.cancel_by_full_refund', targetType: 'order', targetId: order.id, before: { status: order.status }, after: { status: 'cancelled' }, reason });
     });
@@ -814,7 +906,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       if (!order) throw errors.notFound('Pedido não encontrado.');
       attemptId = order.paymentAttemptId;
       if (order.status === 'cancelled' && order.cancelledBy === 'admin') return; // repetição
-      if (!canTransition(order.status, 'cancelled', 'admin', order.mode)) {
+      if (!canTransition(order.status, 'cancelled', 'admin', order.mode, order.deliveryBy)) {
         throw errors.conflict('ORDER_NOT_CANCELLABLE', 'O pedido não pode ser cancelado', `O pedido está em "${order.status}".`, { currentStatus: order.status });
       }
       const isSuper = ctx.principal?.adminProfile === 'super_admin';
@@ -876,6 +968,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
           customerPhone: customer?.phone ?? null,
           volumes: input.volumes ?? 1,
           note: input.note ?? null,
+          ...(order.settlement === 'direct' ? { direct: true } : {}),
         },
       },
       { ip: null, userAgent: null, requestId: null, deviceId: null, principal: null },
@@ -999,6 +1092,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     const orphans = await this.expireOrphans(now);
     const acceptTimeouts = await this.timeoutAccept(now);
     const pickupExpired = await this.expirePickups(now);
+    await this.concludeStoreDeliveries(now);
     await this.alertStaleCancelRequests(now);
     await this.remindAccept(now);
     await this.remindPickups(now);
@@ -1042,7 +1136,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     const since = new Date(now.getTime() - 30 * 86_400_000);
     const res = await this.db.execute<{ store_id: string; total: number; by_store: number }>(sql`
       select o.store_id, count(*)::int as total,
-             count(*) filter (where o.status = 'refused' or (o.status = 'cancelled' and (o.cancelled_by = 'store' or (o.cancelled_by = 'system' and o.cancel_reason = ${STORE_TIMEOUT_REASON}))))::int as by_store
+             count(*) filter (where o.no_show_at is null and (o.status = 'refused' or (o.status = 'cancelled' and (o.cancelled_by = 'store' or (o.cancelled_by = 'system' and o.cancel_reason = ${STORE_TIMEOUT_REASON})))))::int as by_store
         from orders o
        where o.created_at >= ${since.toISOString()}::timestamptz and (o.paid_at is not null or o.status in ('refused'))
          and not (o.status = 'cancelled' and o.cancelled_by = 'customer')
@@ -1120,13 +1214,45 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       await this.db.transaction(async (tx) => {
         const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
         if (!order || order.status !== 'ready_for_pickup') return;
-        done = await this.closeOrder(tx, order, 'cancelled', 'system', `Retirada não realizada em ${hours} h`, null);
+        done = await this.closeOrder(tx, order, 'cancelled', 'system', `Retirada não realizada em ${hours} h`, null, { noShow: 'pickup_expired' });
       });
       if (!done) continue;
       const result = done as { event: OrderEvent; refund: PendingRefund | null };
       n++;
       await this.finishRefund(result.refund);
       await this.bus.emit(result.event);
+    }
+    return n;
+  }
+
+  /**
+   * RN-18 para a entrega da própria loja (sem corrida): "a caminho" há `auto_conclusao_entrega_h` sem a loja concluir vira entregue pelo
+   * sistema, salvo se o cliente avisou que não recebeu.
+   */
+  private async concludeStoreDeliveries(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - (await this.params.getNumber('auto_conclusao_entrega_h')) * 3_600_000);
+    const due = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.status, 'out_for_delivery'),
+          eq(orders.deliveryBy, 'store'),
+          isNull(orders.notReceivedAt),
+          sql`(select max(e.at) from order_events e where e.order_id = ${orders.id} and e.to_status = 'out_for_delivery') <= ${cutoff.toISOString()}::timestamptz`,
+        ),
+      )
+      .limit(50);
+    let n = 0;
+    for (const { id } of due) {
+      let event: OrderEvent | null = null;
+      await this.db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
+        if (order?.status === 'out_for_delivery' && !order.notReceivedAt) event = await this.advance(tx, order, 'delivered', 'system', null, 'Conclusão automática');
+      });
+      if (!event) continue;
+      n += 1;
+      await this.bus.emit(event);
     }
     return n;
   }
@@ -1224,7 +1350,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       couponCode: order.couponCode,
       delivery: order.mode === 'delivery' && order.address ? { address: order.address, etaMinMinutes: order.etaMinMinutes, etaMaxMinutes: order.etaMaxMinutes, eta: etaOfOrder(order) } : null,
       pickup: order.mode === 'pickup' && order.pickup ? { ...order.pickup, code: paid ? order.pickupCode : null } : null,
-      payment: { method: order.paymentMethod, status: publicPaymentStatus(attempt?.status) },
+      payment: { method: order.paymentMethod, status: order.settlement === 'direct' ? ('not_applicable' as const) : publicPaymentStatus(attempt?.status) },
       exchangePolicy: { voluntaryDays: order.exchangeVoluntaryDays, collectionFeeCents: order.exchangeCollectionFeeCents, version: order.exchangePolicyVersion },
       timeline: events.map((e) => ({ status: e.toStatus, at: e.at.toISOString(), actor: e.actor, reason: e.reason })),
       allowedActions: (await this.allowedActionsOf(order)).filter((a) => a !== 'request_cancel' || cancelRequest?.status !== 'pending'),
@@ -1239,7 +1365,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       /** B.1: prazos finais da troca já na entrada do pedido ("Troca até 25/11"); nulos fora do prazo ou sem entrega. */
       exchange: this.exchangeWindowOf(order),
       cancellation: cancelled && order.cancelledAt && order.cancelledBy ? { by: order.cancelledBy, reason: order.cancelReason, at: order.cancelledAt.toISOString() } : null,
-      tracking: order.mode === 'delivery' ? await this.trackingOf(order) : null,
+      tracking: order.mode !== 'delivery' ? null : order.deliveryBy === 'store' ? storeTracking(order, events) : await this.trackingOf(order),
     };
   }
 
@@ -1361,7 +1487,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
   async listForCustomer(userId: string, query: { scope?: 'active' | 'past' | undefined; cursor?: string | undefined; limit?: unknown }): Promise<Page<Awaited<ReturnType<OrdersService['summariesOf']>>[number]>> {
     const limit = parseLimit(query.limit);
     const cursor = decodeCursor<{ at: string; id: string }>(query.cursor);
-    const active: OrderStatus[] = ['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup'];
+    const active = [...ACTIVE_STATUSES];
     const rows = await this.db
       .select()
       .from(orders)
@@ -1414,6 +1540,22 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
 /** Estados internos (`creating`, `divergent`) aparecem como `pending` (contrato). */
 export const publicPaymentStatus = (status: PaymentStatus | undefined): 'pending' | 'pending_3ds' | 'approved' | 'declined' | 'expired' | 'cancelled' | 'refunded' =>
   status === undefined || status === 'creating' || status === 'divergent' ? 'pending' : status;
+
+/**
+ * Acompanhamento da entrega feita pela própria loja (ADR-021): mesmo formato do da Webag (o app já mostra o código), sem motoboy. Só a partir
+ * de "saiu para entrega"; o código aparece apenas enquanto está a caminho.
+ */
+function storeTracking(order: OrderRow, events: (typeof orderEvents.$inferSelect)[]) {
+  if (order.status !== 'out_for_delivery' && order.status !== 'delivered') return null;
+  return {
+    status: order.status,
+    courierFirstName: null,
+    attempts: 1,
+    failReason: null,
+    deliveryCode: order.status === 'out_for_delivery' ? order.pickupCode : null,
+    timeline: events.filter((e) => e.toStatus === 'out_for_delivery' || e.toStatus === 'delivered').map((e) => ({ status: e.toStatus, at: e.at.toISOString() })),
+  };
+}
 
 const storeAddressLine = (store: { addressStreet?: string | null; addressNumber?: string | null; addressNeighborhood?: string | null; addressCityName?: string | null }): string =>
   [store.addressStreet, store.addressNumber, store.addressNeighborhood, store.addressCityName].filter(Boolean).join(', ');

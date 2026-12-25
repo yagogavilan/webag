@@ -4,7 +4,7 @@ import type { Principal, RequestContext } from '../../platform/auth/decorators.j
 import { DRIZZLE, type Db, type DbOrTx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AddressesService } from '../addresses/index.js';
-import { ParametersService } from '../admin/index.js';
+import { FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { productImages, products, productVariants } from '../catalog/db/schema.js';
 import { effectivePrice } from '../catalog/domain/price.js';
 import { storeMembers } from '../identity/db/schema.js';
@@ -19,6 +19,7 @@ import { CouponEvaluationService, FraudService, type EvaluationResult } from '..
 import { rejectCoupon, type CouponRejection } from './domain/coupon.js';
 import { serviceFeeCents, summarize } from './domain/pricing.js';
 import { computeEta, DeliveryFeesService, presentEta, type DeliveryFeeSnapshot, type EtaEstimate, type EtaView } from '../logistics/index.js';
+import { paymentReady } from '../stores/index.js';
 
 /** Endereço do pedido para comparar entre contas (SEC-060/SEC-170): só CEP e número contam; o complemento é ignorado (trocá-lo não é outro endereço). */
 export interface PurchaseAddressHint {
@@ -62,7 +63,7 @@ export type Notice =
   | { code: 'MERGE_KEPT_ACCOUNT_CART'; message: string }
   | { code: 'MERGE_ITEM_SKIPPED'; message: string; variantId: string };
 
-export type Blocker = 'EMPTY' | 'ITEM_UNAVAILABLE' | 'STORE_UNAVAILABLE' | 'STORE_CLOSED' | 'BELOW_MINIMUM' | 'OUT_OF_RANGE' | 'LOGISTICS_CLOSED' | 'NEEDS_ADDRESS' | 'PICKUP_UNAVAILABLE' | 'ABOVE_MAX_ORDER' | 'NEW_STORE_LIMIT';
+export type Blocker = 'EMPTY' | 'ITEM_UNAVAILABLE' | 'STORE_UNAVAILABLE' | 'STORE_CLOSED' | 'BELOW_MINIMUM' | 'OUT_OF_RANGE' | 'LOGISTICS_CLOSED' | 'NEEDS_ADDRESS' | 'PICKUP_UNAVAILABLE' | 'ABOVE_MAX_ORDER' | 'NEW_STORE_LIMIT' | 'DELIVERY_UNAVAILABLE' | 'ABOVE_TEST_LIMIT';
 
 /** Produto comprável agora (RN-03): ativo, não pausado/removido pela moderação, variação ativa. */
 const isBuyable = (product: typeof products.$inferSelect, variant: typeof productVariants.$inferSelect): boolean =>
@@ -87,6 +88,7 @@ export class CartService {
     private readonly fees: DeliveryFeesService,
     private readonly campaignEval: CouponEvaluationService,
     private readonly fraud: FraudService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   // ------------------------------------------------------------------ leitura
@@ -107,7 +109,14 @@ export class CartService {
     return true;
   }
 
-  private emptyView(cartId: string | null, revision: number, notices: Notice[]) {
+  /** ADR-021: formas de concluir o pedido agora. O app obedece a esta lista, nunca a uma constante. */
+  private async paymentOptions(inApp: boolean): Promise<('pix' | 'card' | 'on_delivery')[]> {
+    if (!inApp) return ['on_delivery'];
+    const [pix, card] = await Promise.all([this.flags.isEnabled('pix'), this.flags.isEnabled('cartao')]);
+    return [...(pix ? (['pix'] as const) : []), ...(card ? (['card'] as const) : [])];
+  }
+
+  private async emptyView(cartId: string | null, revision: number, notices: Notice[], inApp: boolean) {
     const zero = summarize({ subtotalCents: 0, deliveryFeeCents: 0, serviceFeeCents: 0, coupon: null, commissionPct: 0, minTotalCents: 0 });
     return {
       id: cartId,
@@ -119,6 +128,7 @@ export class CartService {
       summary: this.presentSummary(zero, { deliveryEstimated: false, missingForMinimumCents: null }),
       checkout: { canCheckout: false, blockers: ['EMPTY' as Blocker], opensAt: null },
       notices,
+      paymentOptions: await this.paymentOptions(inApp),
     };
   }
 
@@ -164,8 +174,9 @@ export class CartService {
     const userId = principal.userId;
     // Endereço de outra conta é 404 em qualquer estado da sacola (não revela existência, SEC-020).
     if (ctx.addressId) await this.addresses.get(userId, ctx.addressId);
+    const inApp = await this.flags.paymentInApp();
     const [cart] = await this.db.select().from(carts).where(eq(carts.userId, userId));
-    if (!cart?.storeId) return { view: this.emptyView(cart?.id ?? null, cart?.revision ?? 0, notices), quote: null };
+    if (!cart?.storeId) return { view: await this.emptyView(cart?.id ?? null, cart?.revision ?? 0, notices, inApp), quote: null };
 
     const rows = await this.db
       .select({ item: cartItems, variant: productVariants, product: products })
@@ -174,18 +185,18 @@ export class CartService {
       .innerJoin(products, eq(products.id, cartItems.productId))
       .where(eq(cartItems.cartId, cart.id))
       .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
-    if (rows.length === 0) return { view: this.emptyView(cart.id, cart.revision, notices), quote: null };
+    if (rows.length === 0) return { view: await this.emptyView(cart.id, cart.revision, notices, inApp), quote: null };
 
     const [storeRow] = await this.db
       .select({
         store: stores,
         settings: storeSettings,
-        visible: sql<boolean>`(${stores.status} = 'approved' and exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active'))`,
+        visible: sql<boolean>`(${stores.status} = 'approved' and ${paymentReady(sql`${stores.id}`, inApp)})`,
       })
       .from(stores)
       .innerJoin(storeSettings, eq(storeSettings.storeId, stores.id))
       .where(eq(stores.id, cart.storeId));
-    if (!storeRow) return { view: this.emptyView(cart.id, cart.revision, notices), quote: null };
+    if (!storeRow) return { view: await this.emptyView(cart.id, cart.revision, notices, inApp), quote: null };
     const { store, settings } = storeRow;
     const now = new Date();
     const maxQty = await this.params.getNumber('item_qtd_max');
@@ -240,7 +251,7 @@ export class CartService {
       const address = await this.addressFor(userId, ctx.addressId);
       deliveryAddress = address;
       // L.1 (DEC-036): a taxa vem da tabela do admin pelo DESTINO; mínimo, frete grátis e raio são globais.
-      const freeAbove = await this.params.getNumber('frete_gratis_acima_cents');
+      const freeAbove = inApp ? await this.params.getNumber('frete_gratis_acima_cents') : 0;
       delivery.feeFromCents = await this.fees.startingFeeFor(store.addressCityId ?? null);
       if (!address) {
         blockers.push('NEEDS_ADDRESS');
@@ -255,7 +266,7 @@ export class CartService {
         delivery.logisticsOpensAt = quote.reason === 'LOGISTICS_CLOSED' ? (quote.logisticsOpensAt?.toISOString() ?? null) : null;
         delivery.distanceM = quote.distanceM;
         // BUG-016: logística fechada/pausada é outro bloqueio (o app oferece só retirada e mostra "Entrega volta às HH:MM").
-        if (!quote.available) blockers.push(quote.reason === 'LOGISTICS_CLOSED' ? 'LOGISTICS_CLOSED' : 'OUT_OF_RANGE'); // sem tabela para o destino também some a entrega: o admin vê o alerta na prévia
+        if (!quote.available) blockers.push(quote.reason === 'LOGISTICS_CLOSED' || quote.reason === 'DELIVERY_UNAVAILABLE' ? quote.reason : 'OUT_OF_RANGE'); // sem tabela para o destino também some a entrega: o admin vê o alerta na prévia
         deliveryFee = quote.feeCents ?? 0;
         deliverySnapshot = quote.snapshot;
         if (quote.available) etaEstimate = quote.eta;
@@ -271,7 +282,8 @@ export class CartService {
       const [coupon] = await this.db.select().from(coupons).where(eq(coupons.id, couponId));
       // WB-254 C1: cupom de entrega grátis só vale em pedido de entrega (na retirada ele seria gasto sem desconto).
       const pickupFreeShipping = coupon?.kind === 'free_shipping' && ctx.mode === 'pickup';
-      const rejection = pickupFreeShipping ? 'COUPON_NOT_ALLOWED' as const : coupon ? await this.rejectionFor(principal, coupon, store.id, subtotal, now, deliveryAddress ? { cep: deliveryAddress.cep, number: deliveryAddress.number, complement: deliveryAddress.complement } : null) : 'COUPON_NOT_FOUND';
+      // RN-T06: no modo direto não há cupom nenhum (a Webag não tem como reembolsar a loja por fora).
+      const rejection = pickupFreeShipping || (!inApp && coupon) ? 'COUPON_NOT_ALLOWED' as const : coupon ? await this.rejectionFor(principal, coupon, store.id, subtotal, now, deliveryAddress ? { cep: deliveryAddress.cep, number: deliveryAddress.number, complement: deliveryAddress.complement } : null) : 'COUPON_NOT_FOUND';
       if (coupon) {
         couponView = { code: coupon.code, kind: coupon.kind, scope: coupon.scope, applied: rejection === null, rejection };
         if (rejection === null) appliedCoupon = coupon;
@@ -282,7 +294,8 @@ export class CartService {
     const priced = items.filter((i) => i.quantity > 0);
     const rates = await this.commissions.resolveForItems(store.id, priced.map((i) => categoryOf.get(i.productId) ?? null), now);
     const commissionCapCents = computeOrderFinance({ items: priced.map((i, index) => ({ subtotalCents: i.lineTotal.amount, pctBp: rates[index]!.pctBp })), storeCouponCents: 0, platformDiscountCents: 0, deliveryFeeCents: 0, serviceFeeCents: 0 }).commissionCents;
-    const serviceFee = serviceFeeCents(String(await this.params.get('taxa_servico_tipo')), await this.params.getNumber('taxa_servico_valor'), subtotal);
+    // RN-T04: sem taxa de serviço no modo direto (ninguém cobra).
+    const serviceFee = inApp ? serviceFeeCents(String(await this.params.get('taxa_servico_tipo')), await this.params.getNumber('taxa_servico_valor'), subtotal) : 0;
     const minTotalCents = await this.params.getNumber('cupom_total_minimo_cents');
     // v1.1 R2 (ADR-019 D5): cupom de CAMPANHA tem o desconto COMPOSTO no servidor (loja + Webag, tetos, autofinanciado tudo ou nada) pela função pura de `campaigns`. Subtotal, entrega e
     // taxa de serviço saem IGUAIS com e sem cupom (RN-C1, DEC-088); o cliente nunca envia desconto, fonte nem campanha.
@@ -337,6 +350,8 @@ export class CartService {
     const missing = subtotal < minOrderCents ? minOrderCents - subtotal : null;
     if (missing !== null && subtotal > 0) blockers.push('BELOW_MINIMUM');
     if (result.totalCents > (await this.params.getNumber('pedido_max_cents'))) blockers.push('ABOVE_MAX_ORDER');
+    const testMax = inApp ? null : await this.params.getNumber('pedido_sem_pagamento_max_cents');
+    if (testMax !== null && result.totalCents > testMax) blockers.push('ABOVE_TEST_LIMIT');
     // WB-225 / SEC-062: loja nova tem teto por pedido (R$ 500 por padrão) até completar o prazo ou os pedidos entregues.
     const exposure = await this.exposure.forStore(store.id, now);
     if (exposure.active && exposure.maxOrderCents !== null && result.totalCents > exposure.maxOrderCents) blockers.push('NEW_STORE_LIMIT');
@@ -365,12 +380,14 @@ export class CartService {
       coupon: couponView,
       delivery,
       summary: this.presentSummary(result, { deliveryEstimated, missingForMinimumCents: missing }),
-      checkout: { canCheckout: blockers.length === 0, blockers, opensAt: opening.opensAt, ...(exposure.active && exposure.maxOrderCents !== null ? { newStoreMaxOrder: money(exposure.maxOrderCents) } : {}) },
+      checkout: { canCheckout: blockers.length === 0, blockers, opensAt: opening.opensAt, ...(testMax !== null ? { testMaxOrder: money(testMax) } : {}), ...(exposure.active && exposure.maxOrderCents !== null ? { newStoreMaxOrder: money(exposure.maxOrderCents) } : {}) },
       notices,
+      paymentOptions: await this.paymentOptions(inApp),
     };
     const quote = {
       cartId: cart.id,
       cartRevision: cart.revision,
+      inApp,
       mode: ctx.mode,
       store,
       settings,
@@ -459,7 +476,7 @@ export class CartService {
         variant: productVariants,
         product: products,
         storeName: stores.name,
-        visible: sql<boolean>`(${stores.status} = 'approved' and exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active'))`,
+        visible: sql<boolean>`(${stores.status} = 'approved' and ${paymentReady(sql`${stores.id}`, await this.flags.paymentInApp())})`,
       })
       .from(productVariants)
       .innerJoin(products, eq(products.id, productVariants.productId))

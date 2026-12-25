@@ -29,7 +29,7 @@ export interface AdminOrderQuery {
   q?: string | undefined;
   status?: OrderStatus[] | undefined;
   mode?: 'delivery' | 'pickup' | undefined;
-  paymentMethod?: 'pix' | 'card' | undefined;
+  paymentMethod?: 'pix' | 'card' | 'on_delivery' | undefined;
   storeId?: string | undefined;
   userId?: string | undefined;
   city?: string | undefined;
@@ -149,7 +149,7 @@ export class AdminOrdersReadService {
 
     // O que ESTE perfil pode fazer (a rota confere de novo no servidor): cancelar = estado não terminal; estornar = pago, sem contestação e com saldo.
     const mayAct = adminHasPermission(profile, 'orders:refund');
-    const cancellable = canTransition(order.status, 'cancelled', 'admin', order.mode);
+    const cancellable = canTransition(order.status, 'cancelled', 'admin', order.mode, order.deliveryBy);
     const allowedActions: ('cancel' | 'refund')[] = [];
     if (mayAct && cancellable) allowedActions.push('cancel');
     if (mayAct && order.paidAt !== null && order.paymentAttemptId !== null && order.disputedAt === null && remainingCents > 0) allowedActions.push('refund');
@@ -170,6 +170,16 @@ export class AdminOrdersReadService {
       disputedAt: order.disputedAt?.toISOString() ?? null,
       notReceivedAt: order.notReceivedAt?.toISOString() ?? null,
       couponCode: order.couponCode,
+      // ADR-021: o que só existe no pedido sem pagamento no app (comissão simulada com a mesma regra de acesso da comissão).
+      direct:
+        order.settlement === 'direct'
+          ? {
+              deliveryBy: order.deliveryBy,
+              commissionSimulated: seesCommission ? money(order.commissionCents) : null,
+              commissionReturned: seesCommission ? money(order.commissionReturnedCents) : null,
+              noShow: order.noShowAt ? { reason: order.noShowReason!, at: order.noShowAt.toISOString(), waivedAt: order.noShowWaivedAt?.toISOString() ?? null } : null,
+            }
+          : null,
       customer: { id: order.userId, name: maskName(row.customerName), emailMasked: maskEmail(row.customerEmail), phoneMasked: maskPhone(row.customerPhone) },
       // Só bairro, cidade e UF: rua, número, CEP e complemento ficam fora do admin (o "Revelar" é fase 2).
       delivery: order.mode === 'delivery' ? { neighborhood: address?.neighborhood ?? null, city: address?.city ?? null, state: address?.state ?? null, logistics: delivery ? { deliveryId: delivery.id, status: delivery.status } : null } : null,
@@ -213,6 +223,7 @@ function presentRow(r: { order: typeof orders.$inferSelect; storeName: string | 
     status: o.status,
     mode: o.mode,
     paymentMethod: o.paymentMethod,
+    settlement: o.settlement,
     createdAt: o.createdAt.toISOString(),
     paidAt: o.paidAt?.toISOString() ?? null,
     store: { id: o.storeId, name: r.storeName ?? '', city: r.storeCity },

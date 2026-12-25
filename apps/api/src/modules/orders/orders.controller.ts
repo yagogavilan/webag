@@ -22,7 +22,7 @@ const createSchema = z
     mode: z.enum(['delivery', 'pickup']),
     addressId: z.uuid().optional(),
     cartRevision: z.number().int().min(0),
-    paymentMethod: z.enum(['pix', 'card']),
+    paymentMethod: z.enum(['pix', 'card', 'on_delivery']),
     /** SEC-147: obrigatório. O total que o cliente viu; se frete ou desconto mudaram, o pedido não sai sem ele ver o novo valor. */
     expectedTotalCents: z.number().int().min(0),
     card: z
@@ -38,7 +38,9 @@ const createSchema = z
     acceptedEtaToAt: z.iso.datetime({ offset: true }).optional(),
   })
   .refine((v) => v.paymentMethod !== 'card' || v.card !== undefined, { message: 'Informe o cartão.', path: ['card'] })
-  .refine((v) => v.paymentMethod !== 'pix' || v.card === undefined, { message: 'Cartão só com paymentMethod=card.', path: ['card'] });
+  .refine((v) => v.paymentMethod === 'card' || v.card === undefined, { message: 'Cartão só com paymentMethod=card.', path: ['card'] })
+  // RN-T02: sem pagamento no app não se pede (nem se guarda) CPF.
+  .refine((v) => v.paymentMethod !== 'on_delivery' || v.payerDocument === undefined, { message: 'Não envie CPF sem pagamento no app.', path: ['payerDocument'] });
 const intentSchema = z.strictObject({
   mode: z.enum(['delivery', 'pickup']),
   addressId: z.uuid().optional(),

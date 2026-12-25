@@ -18,7 +18,7 @@ const DEMO_STATES = [
   { status: 'refused', ageH: 8 },
 ] as const;
 const PAID = new Set(['received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'delivered']);
-const COMMISSION_BP = 1500; // padrão de 15% (DEC-039f)
+const COMMISSION_BP = 1000; // padrão de 10% (DEC-154)
 
 /**
  * SÓ desenvolvimento e staging (nunca produção: não há flag que libere). Idempotente: os números `WB-DMxxx` são fixos e pedido já

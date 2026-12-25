@@ -33,7 +33,13 @@ export const DISABLED_PARAMETERS: Readonly<Record<string, string>> = {
 };
 
 export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
-  { key: 'comissao_padrao_pct', type: 'decimal', default: 15, min: 0, max: 30, description: 'Comissão padrão sobre o subtotal de produtos (%)', ref: 'HIP-001' },
+  { key: 'comissao_padrao_pct', type: 'decimal', default: 10, min: 0, max: 30, description: 'Comissão padrão sobre o subtotal de produtos (%)', ref: 'DEC-154' },
+  // v1.2 (ADR-021): modo sem pagamento no app (`pagamento_no_app` desligada). Antiabuso do pedido sem cobrança.
+  int('pedidos_abertos_sem_pagamento_max', 3, 1, 10, 'Pedidos sem pagamento no app abertos ao mesmo tempo, por conta, por endereço e por aparelho', 'WB-404'),
+  int('pedido_sem_pagamento_max_cents', 100000, 1000, 200000, 'Valor máximo do pedido sem pagamento no app (centavos)', 'WB-404'),
+  int('nao_comparecimento_bloqueio', 2, 1, 5, 'Não comparecimentos em 30 dias que bloqueiam novos pedidos sem pagamento no app', 'RN-T09'),
+  int('banners_ativos_max', 6, 1, 10, 'Banners no ar ao mesmo tempo, por cidade', 'RN-T12'),
+  int('regiao_atendida_raio_km', 50, 5, 200, 'Raio em volta de Francisco Morato em que um ponto de loja informado à mão é aceito (km)', 'WB-421'),
   { key: 'taxa_provedor_pix_pct', type: 'decimal', default: 0.99, min: 0, max: 10, description: 'Tarifa estimada do provedor no PIX (%), só para o "Você recebe" do lojista; a tarifa real vem do provedor e é a que vale no extrato', ref: 'HIP-C02' },
   { key: 'taxa_provedor_cartao_pct', type: 'decimal', default: 4.98, min: 0, max: 15, description: 'Tarifa estimada do provedor no cartão (%), só para o "Você recebe" do lojista; a tarifa real vem do provedor e é a que vale no extrato', ref: 'HIP-C02' },
   { key: 'taxa_servico_tipo', type: 'enum', default: 'nenhuma', values: ['nenhuma', 'fixa', 'percentual'], description: 'Tipo da taxa de serviço ao cliente', ref: 'HIP-003' },

@@ -464,7 +464,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
         'ordersAnonymized',
         tx
           .update(t.orders)
-          .set({ address: sql`case when ${t.orders.address} is null then null else jsonb_strip_nulls(jsonb_build_object('city', ${t.orders.address}->'city', 'state', ${t.orders.address}->'state', 'cityId', ${t.orders.address}->'cityId')) end` })
+          // As chaves do antiabuso do modo direto (CEP|número e aparelho) também identificam a pessoa: saem junto.
+          .set({ address: sql`case when ${t.orders.address} is null then null else jsonb_strip_nulls(jsonb_build_object('city', ${t.orders.address}->'city', 'state', ${t.orders.address}->'state', 'cityId', ${t.orders.address}->'cityId')) end`, directAddressKey: null, directDeviceHash: null })
           .where(eq(t.orders.userId, userId))
           .returning({ id: t.orders.id }),
       );

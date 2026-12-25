@@ -4,6 +4,8 @@ export { devModulesFor } from './payments.dev.js';
 export { PaymentsService, ADMIN_REFUND_KEY_PREFIX, canTransition, type ManualRefundCap, type CreatePaymentInput, type PaymentAttempt, type PaymentListener } from './payments.service.js';
 export {
   PAYMENT_PROVIDER,
+  selectByPaymentProvider,
+  type PaymentProviderName,
   ProviderTimeoutError,
   type PaymentProvider,
   type ProviderPayment,

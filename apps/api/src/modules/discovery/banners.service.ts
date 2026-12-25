@@ -2,9 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { CacheService } from '../../platform/cache/cache.service.js';
-import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
+import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
-import { AuditService } from '../admin/index.js';
+import { AuditService, ParametersService } from '../admin/index.js';
 import { categories, cities } from '../admin/db/schema.js';
 import { products } from '../catalog/db/schema.js';
 import { MediaService, type MediaAsset } from '../media/index.js';
@@ -38,6 +38,7 @@ export class BannersService {
     private readonly cache: CacheService,
     private readonly media: MediaService,
     private readonly audit: AuditService,
+    private readonly params: ParametersService,
   ) {}
 
   present(banner: Banner, asset: MediaAsset | null) {
@@ -120,6 +121,26 @@ export class BannersService {
     return asset;
   }
 
+  /**
+   * RN-T12 / WB-411 C4: no máximo `banners_ativos_max` banners no ar ao mesmo tempo para uma cidade (os de todas as cidades contam em cada uma).
+   * Conta os ativos cujo período cruza o do banner; sob trava, duas publicações simultâneas não furam o limite.
+   */
+  private async assertRoom(tx: Tx, input: BannerInput, selfId: string | null): Promise<void> {
+    if (input.active === false) return;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('banners:active'))`);
+    const max = await this.params.getNumber('banners_ativos_max');
+    const res = await tx.execute<{ n: number }>(sql`
+      select coalesce(max(n), 0)::int as n from (
+        select c.city_id, count(b.id) as n
+          from (select ${input.cityId ?? null}::uuid as city_id
+                union select city_id from banners where ${input.cityId ?? null}::uuid is null) c
+          left join banners b on b.active and (b.city_id is null or b.city_id = c.city_id)
+               and b.starts_at < ${input.endsAt.toISOString()}::timestamptz and b.ends_at > greatest(${input.startsAt.toISOString()}::timestamptz, now())
+               and (${selfId}::uuid is null or b.id <> ${selfId}::uuid)
+         group by c.city_id) t`);
+    if ((res.rows[0]?.n ?? 0) >= max) throw errors.unprocessable('BANNER_LIMIT_REACHED', 'Limite de banners no ar', { detail: `Já há ${max} banners no ar neste período. Desative um antes de publicar outro.` });
+  }
+
   private values(input: BannerInput) {
     return {
       title: input.title,
@@ -138,6 +159,7 @@ export class BannersService {
   async create(input: BannerInput, ctx: RequestContext) {
     const asset = await this.validate(input);
     const banner = await this.db.transaction(async (tx) => {
+      await this.assertRoom(tx, input, null);
       const [row] = await tx.insert(banners).values({ ...this.values(input), createdBy: ctx.principal?.userId ?? null }).returning();
       if (!row) throw new Error('Banner não criado');
       await this.audit.record(tx, ctx, { action: 'banner.create', targetType: 'banner', targetId: row.id, after: { ...row } });
@@ -164,6 +186,7 @@ export class BannersService {
         active: patch.active ?? before.active,
       };
       const asset = await this.validate(merged);
+      await this.assertRoom(tx, merged, id);
       const [after] = await tx.update(banners).set({ ...this.values(merged), updatedAt: new Date() }).where(eq(banners.id, id)).returning();
       if (!after) throw new Error('Banner não atualizado');
       await this.audit.record(tx, ctx, { action: 'banner.update', targetType: 'banner', targetId: id, before: { ...before }, after: { ...after } });

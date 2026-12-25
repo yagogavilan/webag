@@ -470,6 +470,13 @@
       "when": 1795395386091,
       "tag": "0066_r2_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798181216080,
+      "tag": "0067_v12_direct_to_store",
+      "breakpoints": true
     }
   ]
 }

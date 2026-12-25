@@ -14,6 +14,8 @@ import { computeEta, DeliveryFeesService, LogisticsAvailabilityService, pickTier
 import { type WeeklyHours } from '../stores/index.js';
 import { hoursToday, isOpen, nextOpening, type OpeningInput } from '../stores/index.js';
 import { type GeoPoint, pointKey, pointSql } from './geo.js';
+import { FeatureFlagsService } from '../admin/index.js';
+import { paymentReady } from '../stores/index.js';
 
 export type DiscoveryMode = 'delivery' | 'pickup';
 
@@ -91,6 +93,7 @@ export class StoreFeedService {
     private readonly fees: DeliveryFeesService,
     private readonly availability: LogisticsAvailabilityService,
     private readonly config: ConfigService<Env, true>,
+    private readonly flags: FeatureFlagsService,
     storefront: StorefrontCacheService,
   ) {
     // DEC-113: loja suspensa/reprovada/pausada, conta de recebimento, cidade desativada ou produto retirado mudam quem entra no catálogo; ele é pequeno (1 consulta por modo).
@@ -100,10 +103,11 @@ export class StoreFeedService {
   }
 
   /** Catálogo de lojas visíveis (sem a posição do cliente), em memória do processo; ver `directory`. */
-  private readonly directories = new LocalTtlCache<Map<string, DirectoryStore>>(4);
+  private readonly directories = new LocalTtlCache<Map<string, DirectoryStore>>(8);
 
   async at(point: GeoPoint, mode: DiscoveryMode): Promise<FeedStore[]> {
-    return this.cache.wrap('feed', `${mode}:${pointKey(point)}`, FEED_TTL_SECONDS, () => this.compute(point, mode));
+    const inApp = await this.flags.paymentInApp();
+    return this.cache.wrap('feed', `${mode}:${inApp ? 'app' : 'direct'}:${pointKey(point)}`, FEED_TTL_SECONDS, () => this.compute(point, mode, inApp));
   }
 
   /**
@@ -112,11 +116,11 @@ export class StoreFeedService {
    * (single-flight: uma única requisição recalcula na virada). Antes, cada posição diferente do cliente refazia tudo isto (a home de 1.000 usuários
    * simultâneos nunca acertava o cache por posição).
    */
-  private directory(mode: DiscoveryMode): Promise<Map<string, DirectoryStore>> {
-    return this.directories.get(mode, this.config.get('FEED_DIRECTORY_TTL_SECONDS', { infer: true }) * 1000, () => this.loadDirectory(mode));
+  private directory(mode: DiscoveryMode, inApp: boolean): Promise<Map<string, DirectoryStore>> {
+    return this.directories.get(`${mode}:${inApp ? 'app' : 'direct'}`, this.config.get('FEED_DIRECTORY_TTL_SECONDS', { infer: true }) * 1000, () => this.loadDirectory(mode, inApp));
   }
 
-  private async loadDirectory(mode: DiscoveryMode): Promise<Map<string, DirectoryStore>> {
+  private async loadDirectory(mode: DiscoveryMode, inApp: boolean): Promise<Map<string, DirectoryStore>> {
     const result = await this.db.execute<StoreRow>(sql`
       select s.id, s.name, s.description, s.main_category_id, s.logo_asset_id, s.approved_at,
              s.address_city_id, ss.accepts_delivery,
@@ -132,7 +136,7 @@ export class StoreFeedService {
         ) r on true
        where s.status = 'approved'
          and s.location is not null
-         and exists (select 1 from payment_accounts pa where pa.store_id = s.id and pa.status = 'active')
+         and ${paymentReady(sql`s.id`, inApp)}
          and exists (select 1 from products p where p.store_id = s.id and p.status = 'active' and p.moderation_status in ('ok', 'review'))
          and ${mode === 'pickup' ? sql`ss.pickup_enabled` : sql`ss.accepts_delivery`}
        order by s.id
@@ -165,13 +169,13 @@ export class StoreFeedService {
     return directory;
   }
 
-  private async compute(point: GeoPoint, mode: DiscoveryMode): Promise<FeedStore[]> {
+  private async compute(point: GeoPoint, mode: DiscoveryMode, inApp: boolean): Promise<FeedStore[]> {
     const now = new Date();
     const maxKm = await this.params.getNumber(mode === 'pickup' ? 'retirada_distancia_max_km' : 'raio_max_km');
     const minRatings = await this.params.getNumber('avaliacao_min_exibicao');
     // Por posição só a distância: ST_DWithin sobre o GiST de `stores.location` (ADR-008) devolve as lojas do raio; o resto vem do catálogo em memória.
     const [directory, near] = await Promise.all([
-      this.directory(mode),
+      this.directory(mode, inApp),
       this.db.execute<{ id: string; distance_m: number }>(sql`
         select s.id, round(ST_Distance(s.location, ${pointSql(point)}))::int as distance_m
           from stores s

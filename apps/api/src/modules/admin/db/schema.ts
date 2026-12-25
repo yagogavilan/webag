@@ -186,3 +186,17 @@ export const auditLog = pgTable(
     index('audit_log_action_idx').on(t.action, t.at),
   ],
 );
+
+/** v1.2 (WB-406 C5): versão mínima do app e link de atualização, uma linha por plataforma. Sem linha = sem bloqueio. */
+export const appReleases = pgTable(
+  'app_releases',
+  {
+    platform: text({ enum: ['android', 'ios'] }).primaryKey(),
+    minVersion: varchar({ length: 20 }),
+    latestVersion: varchar({ length: 20 }),
+    downloadUrl: varchar({ length: 300 }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [check('app_releases_platform_chk', sql`${t.platform} in ('android', 'ios')`)],
+);

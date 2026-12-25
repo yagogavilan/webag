@@ -24,8 +24,6 @@ async function main(): Promise<void> {
       adminPassword: process.env.SEED_ADMIN_PASSWORD,
       log: (message) => console.log(`[seed] ${message}`),
     });
-    // HIP-C01 (DEC-039f): comissão padrão de 15% no seed do CLI (fora dos testes). Só troca o 10% de fábrica que ninguém editou.
-    await db.update(schema.parameters).set({ value: 15 }).where(and(eq(schema.parameters.key, 'comissao_padrao_pct'), eq(schema.parameters.value, 10), isNull(schema.parameters.updatedBy)));
     // Ondas 2 e seguintes: dados fictícios (lojas, clientes, pedidos). NUNCA em produção (DEC-030d, I10): não há flag que libere.
     const production = process.env.NODE_ENV === 'production';
     if (production) {

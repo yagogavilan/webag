@@ -18,13 +18,15 @@ const common = {
   freeShipping: bool.optional(),
   minRating: z.coerce.number().min(1).max(5).optional(),
   acceptsExchange: bool.optional(),
+  /** WB-408 C4: só lojas abertas agora. */
+  openNow: bool.optional(),
   cursor: z.string().max(200).optional(),
   limit: limitQuery,
 };
 const homeQuery = z.strictObject({ ...geoQuery, mode: z.enum(['delivery', 'pickup']).default('delivery') });
 const storesQuery = z.strictObject({ ...common, sort: z.enum(['relevance', 'distance', 'rating', 'fee', 'eta']).default('relevance') });
 const productsQuery = z
-  .strictObject({ ...common, minPriceCents: money.optional(), maxPriceCents: money.optional(), sort: z.enum(['relevance', 'price_asc', 'distance', 'rating', 'discount']).default('relevance') })
+  .strictObject({ ...common, promoOnly: bool.optional(), minDiscountPct: z.coerce.number().int().min(1).max(90).optional(), minPriceCents: money.optional(), maxPriceCents: money.optional(), sort: z.enum(['relevance', 'price_asc', 'distance', 'rating', 'discount']).default('relevance') })
   .refine((v) => v.minPriceCents === undefined || v.maxPriceCents === undefined || v.minPriceCents <= v.maxPriceCents, { message: 'O preço mínimo não pode passar do máximo.', path: ['minPriceCents'] });
 const suggestionsQuery = z.strictObject({ ...geoQuery, q: z.string().trim().max(80) });
 

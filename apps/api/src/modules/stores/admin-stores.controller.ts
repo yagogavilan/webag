@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AdminOnly, Ctx, CurrentPrincipal, RequireReauth, type Principal, type RequestContext } from '../../platform/auth/decorators.js';
 import { type Db, DRIZZLE } from '../../platform/database/database.module.js';
@@ -21,6 +21,7 @@ import { StoresService } from './stores.service.js';
 import { limitQuery } from '../../platform/http/pagination.js';
 
 type In<T extends z.ZodType> = z.infer<T>;
+const locationSchema = z.strictObject({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), reason: z.string().trim().min(5).max(300) });
 const listQuery = z.strictObject({ status: z.enum(STORE_STATUSES).optional(), cursor: z.string().max(300).optional(), limit: limitQuery });
 
 /** Fila de aprovação e decisões sobre lojas pelo admin (WB-103/104/218). A edição de dados e configuração é de `AdminStoreEditController` (R1.1, com motivo, versão e auditoria). Permissões na tabela única (SEC-021). */
@@ -67,6 +68,13 @@ export class AdminStoresController {
   @Post(':storeId/documents/:documentId/access')
   async documentAccess(@Ctx() ctx: RequestContext, @Param('storeId') storeId: string, @Param('documentId') documentId: string, @Body(new ZodPipe(documentAccessSchema)) body: In<typeof documentAccessSchema>) {
     return this.admin.documentAccessUrl(uuidParam(storeId), uuidParam(documentId), body.reason, ctx);
+  }
+
+  /** WB-421 C2 / DEC-157: ponto da loja informado pelo admin (sem geocodificador pago). */
+  @AdminOnly('stores:write')
+  @Put(':storeId/location')
+  location(@Ctx() ctx: RequestContext, @Param('storeId') storeId: string, @Body(new ZodPipe(locationSchema)) body: In<typeof locationSchema>) {
+    return this.admin.setLocation(uuidParam(storeId), body, ctx);
   }
 
   @AdminOnly('stores:decide')

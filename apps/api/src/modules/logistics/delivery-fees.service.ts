@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
-import { AuditService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { cities, neighborhoods } from '../admin/db/schema.js';
 import { DeliveryQuoteRegistry, StoresService } from '../stores/index.js';
 import { LogisticsAvailabilityService } from './logistics-availability.service.js';
@@ -35,7 +35,8 @@ export interface DeliveryFeeSnapshot {
 
 export interface DeliveryQuote {
   available: boolean;
-  reason: 'OUT_OF_RANGE' | 'NO_FEE_TABLE' | 'LOGISTICS_CLOSED' | null;
+  /** `DELIVERY_UNAVAILABLE` (ADR-021): no modo direto a entrega é da loja, e ela não entrega. */
+  reason: 'OUT_OF_RANGE' | 'NO_FEE_TABLE' | 'LOGISTICS_CLOSED' | 'DELIVERY_UNAVAILABLE' | null;
   /** BUG-016: quando `reason = LOGISTICS_CLOSED` por horário, a próxima abertura (pausa não tem previsão). */
   logisticsOpensAt?: Date | null;
   distanceM: number | null;
@@ -76,6 +77,7 @@ export class DeliveryFeesService implements OnModuleInit {
     private readonly stores: StoresService,
     private readonly registry: DeliveryQuoteRegistry,
     private readonly availability: LogisticsAvailabilityService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   /** A prévia do painel do lojista usa a MESMA conta (cidade da loja como destino aproximado, sem endereço). */
@@ -118,7 +120,9 @@ export class DeliveryFeesService implements OnModuleInit {
   }
 
   async quote(storeId: string, destination: Destination, subtotalCents: number, now = new Date()): Promise<DeliveryQuote> {
-    const [radiusKm, minOrderCents, freeAbove] = await Promise.all([this.params.getNumber('raio_max_km'), this.params.getNumber('pedido_minimo_cents'), this.params.getNumber('frete_gratis_acima_cents')]);
+    const [radiusKm, minOrderCents, freeAboveParam, inApp] = await Promise.all([this.params.getNumber('raio_max_km'), this.params.getNumber('pedido_minimo_cents'), this.params.getNumber('frete_gratis_acima_cents'), this.flags.paymentInApp()]);
+    // Frete grátis é subsídio da Webag; no modo direto a taxa é da loja e não há quem subsidie.
+    const freeAbove = inApp ? freeAboveParam : 0;
     const belowMinimum = subtotalCents < minOrderCents;
     const base = { minOrderCents, belowMinimum };
     const distance = await this.stores.distanceMeters(storeId, destination);
@@ -127,6 +131,7 @@ export class DeliveryFeesService implements OnModuleInit {
     if (distanceM > radiusKm * 1000) return { ...base, available: false, reason: 'OUT_OF_RANGE', distanceM, feeCents: null, freeShipping: false, etaMinutes: null, eta: null, snapshot: null };
     // DEC-053: estimativa acima do teto (`entrega_max_min`) = a loja não entrega para o endereço ("fora da área").
     const [etaConfig, settings] = await Promise.all([this.etaConfig(), this.stores.getSettings(storeId)]);
+    if (!inApp && !settings.acceptsDelivery) return { ...base, available: false, reason: 'DELIVERY_UNAVAILABLE', distanceM, feeCents: null, freeShipping: false, etaMinutes: null, eta: null, snapshot: null };
     const eta = computeEta(etaConfig, { distanceM, prepMin: settings.prepMinutes });
     if (!eta.withinCeiling) return { ...base, available: false, reason: 'OUT_OF_RANGE', distanceM, feeCents: null, freeShipping: false, etaMinutes: eta.estimateMin, eta, snapshot: null };
     // BUG-016 / DEC-039c: fora do horário da logística ou pausada (geral ou da cidade de destino), só retirada.

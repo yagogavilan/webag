@@ -27,11 +27,11 @@ const reais = (cents: number): string => (cents / 100).toFixed(2).replace('.', '
 /** Neutraliza fórmulas de planilha (`=`, `+`, `-`, `@`) como na exportação da auditoria. */
 const cell = (value: string): string => csvCell(value);
 const BOM = String.fromCharCode(0xfeff);
-const PAYOUT_LABEL = { pending: 'a receber', in_grace: 'em carencia', released: 'liberado' } as const;
+const PAYOUT_LABEL = { pending: 'a receber', in_grace: 'em carencia', released: 'liberado', direct: 'sem repasse (simulado)' } as const;
 
 function statementCsv(lines: StatementLine[]): string {
-  const header = ['pedido', 'pago_em', 'status_pedido', 'vendas', 'comissao', 'taxa_provedor', 'estornos', 'liquido', 'situacao'];
-  const rows = lines.map((l) => [cell(l.number), l.paidAt, l.orderStatus, reais(l.gross.amount), reais(l.commission.amount), reais(l.providerFee.amount), reais(l.refunds.amount), reais(l.net.amount), PAYOUT_LABEL[l.payoutStatus]].join(';'));
+  const header = ['pedido', 'pago_em', 'status_pedido', 'vendas', 'comissao', 'taxa_provedor', 'estornos', 'liquido', 'situacao', 'comissao_tipo'];
+  const rows = lines.map((l) => [cell(l.number), l.paidAt, l.orderStatus, reais(l.gross.amount), reais(l.commission.amount), reais(l.providerFee.amount), reais(l.refunds.amount), reais(l.net.amount), PAYOUT_LABEL[l.payoutStatus], l.commissionSimulated ? 'simulada' : 'real'].join(';'));
   return `${BOM}${[header.join(';'), ...rows].join('\r\n')}\r\n`;
 }
 

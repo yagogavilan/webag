@@ -27,7 +27,7 @@ export const dashboardDailyFacts = pgTable(
     /** Categoria principal da LOJA. O GMV por categoria de PRODUTO vem de `dashboard_item_facts`. */
     categoryId: uuid().notNull(),
     mode: text({ enum: ['delivery', 'pickup'] }).notNull(),
-    paymentMethod: text({ enum: ['pix', 'card'] }).notNull(),
+    paymentMethod: text({ enum: ['pix', 'card', 'on_delivery'] }).notNull(),
     campaignId: uuid().notNull(),
     distanceBand: smallint().notNull(),
     ordersReceived: integer().notNull().default(0),
@@ -57,7 +57,7 @@ export const dashboardDailyFacts = pgTable(
     primaryKey({ columns: [t.day, t.storeId, t.categoryId, t.mode, t.paymentMethod, t.campaignId, t.distanceBand] }),
     index('dashboard_daily_facts_city_idx').on(t.cityId, t.day),
     enumCheck('dashboard_daily_facts_mode_enum', t.mode, ['delivery', 'pickup']),
-    enumCheck('dashboard_daily_facts_payment_enum', t.paymentMethod, ['pix', 'card']),
+    enumCheck('dashboard_daily_facts_payment_enum', t.paymentMethod, ['pix', 'card', 'on_delivery']),
     index('dashboard_daily_facts_campaign_idx').on(t.campaignId, t.day).where(sql`${t.campaignId} <> '00000000-0000-0000-0000-000000000000'`),
     check('dashboard_daily_facts_nonneg', sql`${t.ordersReceived} >= 0 and ${t.ordersPaid} >= 0 and ${t.ordersDelivered} >= 0 and ${t.ordersCancelled} >= 0 and ${t.gmvCents} >= 0 and ${t.discountWebagCents} >= 0 and ${t.discountStoreCents} >= 0`),
   ],

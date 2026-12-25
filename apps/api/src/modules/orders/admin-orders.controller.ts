@@ -6,6 +6,7 @@ import { ZodPipe } from '../../platform/http/zod.pipe.js';
 import { RateLimit } from '../../platform/ratelimit/rate-limit.guard.js';
 import { parseIdempotencyKey } from '../idempotency/index.js';
 import { AdminOrdersReadService } from './admin-orders-read.service.js';
+import { DirectStandingService } from './direct-standing.service.js';
 import { ORDER_STATUSES } from './domain/state.js';
 import { LateDeliveryService } from './late-delivery.service.js';
 import { OrdersService } from './orders.service.js';
@@ -27,7 +28,7 @@ const listQuerySchema = z.strictObject({
   q: z.string().trim().min(2).max(100).optional(),
   status: statusList.optional(),
   mode: z.enum(['delivery', 'pickup']).optional(),
-  paymentMethod: z.enum(['pix', 'card']).optional(),
+  paymentMethod: z.enum(['pix', 'card', 'on_delivery']).optional(),
   storeId: z.uuid().optional(),
   userId: z.uuid().optional(),
   city: z.string().trim().min(2).max(80).optional(),
@@ -40,6 +41,30 @@ const listQuerySchema = z.strictObject({
 const cancelSchema = z.strictObject({ reason: z.string().trim().min(10).max(300), refund: z.boolean().default(true) });
 const lateRespondSchema = z.strictObject({ action: z.enum(['accept', 'arrive_soon']), note: z.string().trim().max(200).optional() });
 const returnSchema = z.strictObject({ reason: z.string().trim().min(10).max(300) });
+
+const unblockSchema = z.strictObject({ reason: z.string().trim().min(5).max(300) });
+
+/** WB-404: não comparecimentos e desbloqueio do cliente no modo direto (operação e super admin; suporte só lê, DEC-156). */
+@Controller('v1/admin/users/:userId/direct-orders')
+export class AdminDirectOrdersController {
+  constructor(private readonly standing: DirectStandingService) {}
+
+  @AdminOnly('users:read')
+  @Get()
+  get(@Param('userId') userId: string) {
+    if (!UUID.test(userId)) throw errors.notFound();
+    return this.standing.standing(userId);
+  }
+
+  @AdminOnly('users:block')
+  @HttpCode(200)
+  @RateLimit({ name: 'admin-direct-unblock', limit: 60, windowSeconds: 3600 })
+  @Post('unblock')
+  unblock(@Param('userId') userId: string, @Body(new ZodPipe(unblockSchema)) body: z.infer<typeof unblockSchema>, @Ctx() ctx: RequestContext) {
+    if (!UUID.test(userId)) throw errors.notFound();
+    return this.standing.unblock(userId, body.reason, ctx);
+  }
+}
 
 /** Pedidos no admin: lista e detalhe (B5, WB-108) e as ações de intervenção (SEC-039, WB-109). */
 @Controller('v1/admin/orders')

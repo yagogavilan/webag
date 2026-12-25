@@ -20,6 +20,8 @@ import { StoreSettingsService } from '../stores/index.js';
 import { hoursToday, isOpen, nextOpening, type OpeningInput } from '../stores/index.js';
 import { reviews } from './db/schema.js';
 import type { GeoPoint } from './geo.js';
+import { FeatureFlagsService } from '../admin/index.js';
+import { paymentReady } from '../stores/index.js';
 
 const LAST_UNITS_MAX = 3;
 const REVIEWS_PAGE = 10;
@@ -53,6 +55,7 @@ export class BrowseService {
     private readonly settings: StoreSettingsService,
     private readonly fees: DeliveryFeesService,
     private readonly config: ConfigService<Env, true>,
+    private readonly flags: FeatureFlagsService,
     storefront: StorefrontCacheService,
   ) {
     storefront.register((event) => this.invalidate(event));
@@ -112,7 +115,7 @@ export class BrowseService {
         and(
           eq(stores.id, storeId),
           eq(stores.status, 'approved'),
-          sql`exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active')`,
+          paymentReady(sql`${stores.id}`, await this.flags.paymentInApp()),
           sql`exists (select 1 from products p where p.store_id = ${stores.id} and p.status = 'active' and p.moderation_status in ('ok', 'review'))`,
         ),
       );
