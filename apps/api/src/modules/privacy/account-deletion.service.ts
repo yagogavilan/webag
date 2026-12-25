@@ -441,6 +441,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       await count('searchHistory', tx.delete(t.searchHistory).where(eq(t.searchHistory.userId, userId)).returning({ userId: t.searchHistory.userId }));
       await count('carts', tx.delete(t.carts).where(eq(t.carts.userId, userId)).returning({ id: t.carts.id }));
       await count('pushDevices', tx.delete(t.pushDevices).where(eq(t.pushDevices.userId, userId)).returning({ id: t.pushDevices.id }));
+      await count('testGuests', tx.delete(t.testGuests).where(eq(t.testGuests.claimedByUserId, userId)).returning({ id: t.testGuests.id }));
       await count('sessions', tx.delete(t.sessions).where(eq(t.sessions.userId, userId)).returning({ id: t.sessions.id }));
       await tx.delete(t.authCodes).where(eq(t.authCodes.userId, userId));
       await tx.delete(t.authTickets).where(eq(t.authTickets.userId, userId));
@@ -465,7 +466,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
         tx
           .update(t.orders)
           // As chaves do antiabuso do modo direto (CEP|número e aparelho) também identificam a pessoa: saem junto.
-          .set({ address: sql`case when ${t.orders.address} is null then null else jsonb_strip_nulls(jsonb_build_object('city', ${t.orders.address}->'city', 'state', ${t.orders.address}->'state', 'cityId', ${t.orders.address}->'cityId')) end`, directAddressKey: null, directDeviceHash: null })
+          .set({ address: sql`case when ${t.orders.address} is null then null else jsonb_strip_nulls(jsonb_build_object('city', ${t.orders.address}->'city', 'state', ${t.orders.address}->'state', 'cityId', ${t.orders.address}->'cityId')) end`, directAddressKey: null, directDeviceHash: null, noShowReviewNote: null })
           .where(eq(t.orders.userId, userId))
           .returning({ id: t.orders.id }),
       );

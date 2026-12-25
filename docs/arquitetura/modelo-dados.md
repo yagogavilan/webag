@@ -237,6 +237,17 @@ O razão financeiro (`ledger_*`) NÃO recebe lançamento da campanha (o desconto
 
 Reversão: `drizzle/down/0067.sql` (recusa se já houver pedido direto: aí só restaurando backup).
 
+## v1.2: correções de segurança do modo direto (migração 0068, SEC-234 a 240, DEC-159)
+
+| Objeto | O que é |
+|---|---|
+| `test_guests` | Lista de convidados do teste fechado: `name`, `email` (+ `email_key` normalizado, único), `phone` (único), `claimed_by_user_id` (cascade), `claimed_at`, `created_by`. Uma linha vale para uma conta. Flag `teste_fechado` (padrão ligada) |
+| `feature_flags.confirmed_provider` | SEC-237: `pagamento_no_app` só vale se confirmada para o `PAYMENT_PROVIDER` atual (o `fake`, que a produção recusa, dispensa) |
+| `orders.no_show_review_requested_at`, `no_show_review_note` | SEC-235: pedido de revisão da falta (LGPD art. 20); o texto é apagado na exclusão da conta |
+| `orders.direct_address_key`, `direct_device_hash` | Agora HMAC (`COUPON_FRAUD_HMAC_KEY`, separação de domínio), `varchar(64)`. O gatilho `orders_clear_antiabuse_keys` apaga as duas em estado final (SEC-240) |
+
+Regras: o bloqueio por não comparecimento é por (cliente, loja); `cliente_ausente_espera_min` (padrão 10). Reversão: `drizzle/down/0068.sql`.
+
 ## Mapa das migrações (0000 a 0053)
 Aplicadas em ordem por `pnpm db:migrate` (Drizzle). O arquivo `apps/api/drizzle/<n>_*.sql` é a verdade; esta tabela só orienta a leitura.
 

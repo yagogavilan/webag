@@ -5,34 +5,53 @@ import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AuditService, ParametersService } from '../admin/index.js';
 import { users } from '../identity/db/schema.js';
+import { stores } from '../stores/db/schema.js';
 import { orders } from './db/schema.js';
 import { ACTIVE_STATUSES } from './domain/state.js';
-import { OrdersService } from './orders.service.js';
 
-/** WB-404 C3 e C5 / RN-T09: não comparecimentos do cliente no modo direto e o desbloqueio pelo admin (com motivo, auditado). */
+const COUNTING_WINDOW_MS = 30 * 86_400_000;
+
+/**
+ * WB-404 C3 e C5 / RN-T09 / SEC-235: não comparecimentos do cliente no modo direto, o pedido de revisão dele e o desbloqueio pelo admin (com
+ * motivo, auditado). O bloqueio automático vale por loja.
+ */
 @Injectable()
 export class DirectStandingService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly params: ParametersService,
     private readonly audit: AuditService,
-    private readonly orders: OrdersService,
   ) {}
 
   async standing(userId: string) {
     const [user] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, userId));
     if (!user) throw errors.notFound('Usuário não encontrado.');
-    const [limit, counting, [open], rows] = await Promise.all([
+    const [limit, [open], rows] = await Promise.all([
       this.params.getNumber('nao_comparecimento_bloqueio'),
-      this.orders.noShowCount(userId),
       this.db.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.settlement, 'direct'), inArray(orders.status, [...ACTIVE_STATUSES]))),
-      this.db.select({ orderId: orders.id, number: orders.number, reason: orders.noShowReason, at: orders.noShowAt, waivedAt: orders.noShowWaivedAt }).from(orders).where(and(eq(orders.userId, userId), isNotNull(orders.noShowAt))).orderBy(desc(orders.noShowAt)).limit(50),
+      this.db
+        .select({ orderId: orders.id, number: orders.number, storeId: orders.storeId, storeName: stores.name, reason: orders.noShowReason, at: orders.noShowAt, waivedAt: orders.noShowWaivedAt, reviewRequestedAt: orders.noShowReviewRequestedAt, reviewNote: orders.noShowReviewNote })
+        .from(orders)
+        .innerJoin(stores, eq(stores.id, orders.storeId))
+        .where(and(eq(orders.userId, userId), isNotNull(orders.noShowAt)))
+        .orderBy(desc(orders.noShowAt))
+        .limit(50),
     ]);
+    const counting = new Map<string, { storeId: string; storeName: string; n: number }>();
+    const since = Date.now() - COUNTING_WINDOW_MS;
+    for (const row of rows) {
+      if (row.waivedAt || row.at!.getTime() <= since) continue;
+      const entry = counting.get(row.storeId) ?? { storeId: row.storeId, storeName: row.storeName ?? '', n: 0 };
+      entry.n += 1;
+      counting.set(row.storeId, entry);
+    }
+    const blockedStores = [...counting.values()].filter((s) => s.n >= limit).map(({ storeId, storeName }) => ({ storeId, storeName }));
     return {
-      blocked: counting >= limit,
+      blocked: blockedStores.length > 0,
+      blockedStores,
       limit,
       openOrders: open?.n ?? 0,
-      occurrences: rows.map((r) => ({ orderId: r.orderId, number: r.number, reason: r.reason!, at: r.at!.toISOString(), waivedAt: r.waivedAt?.toISOString() ?? null })),
+      occurrences: rows.map((r) => ({ orderId: r.orderId, number: r.number, storeId: r.storeId, storeName: r.storeName ?? '', reason: r.reason!, at: r.at!.toISOString(), waivedAt: r.waivedAt?.toISOString() ?? null, reviewRequestedAt: r.reviewRequestedAt?.toISOString() ?? null, reviewNote: r.reviewNote })),
     };
   }
 

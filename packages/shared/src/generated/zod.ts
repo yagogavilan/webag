@@ -17,9 +17,10 @@
  * "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
  * Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
  * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
+ * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.6.0
+ * OpenAPI spec version: 0.7.0
  */
 import * as zod from 'zod';
 
@@ -10787,7 +10788,7 @@ export const ConfirmReturnReceivedByStoreResponse = zod.object({
 
 
 /**
- * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso. Em `direct` não há estorno.
+ * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso ou se o cliente avisou que não recebeu; 409 `CUSTOMER_ABSENT_TOO_EARLY` (com `availableAt`) antes de `cliente_ausente_espera_min` (padrão 10) depois de "saiu para entrega". O cliente é avisado e pode pedir revisão. Em `direct` não há estorno.
  * @summary Loja cancela depois do aceite (RN-08)
  */
 export const CancelOrderByStoreParams = zod.object({
@@ -10997,6 +10998,13 @@ export const CreateOrderResponse = zod.object({
   "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
   "decisionNote": zod.string().nullable()
 }).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()]).optional().describe('BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.'),
+  "noShow": zod.union([zod.null(),zod.object({
+  "reason": zod.enum(['pickup_expired', 'nobody_home']),
+  "at": zod.iso.datetime({"offset":true}),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable().describe('A Webag desfez a falta'),
+  "canRequestReview": zod.boolean()
+})]).optional().describe('SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'),
   "delay": zod.union([zod.object({
   "respondWithinMin": zod.int().optional().describe('F5: prazo (min) em que a operação responde ao pedido de cancelamento em saída (`entrega_cancel_resposta_min`); sem resposta, aceita. Para a copy antes de pedir ("responde em até N min"). Campo novo opcional.'),
   "late": zod.boolean(),
@@ -11261,6 +11269,13 @@ export const GetOrderResponse = zod.object({
   "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
   "decisionNote": zod.string().nullable()
 }).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()]).optional().describe('BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.'),
+  "noShow": zod.union([zod.null(),zod.object({
+  "reason": zod.enum(['pickup_expired', 'nobody_home']),
+  "at": zod.iso.datetime({"offset":true}),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable().describe('A Webag desfez a falta'),
+  "canRequestReview": zod.boolean()
+})]).optional().describe('SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'),
   "delay": zod.union([zod.object({
   "respondWithinMin": zod.int().optional().describe('F5: prazo (min) em que a operação responde ao pedido de cancelamento em saída (`entrega_cancel_resposta_min`); sem resposta, aceita. Para a copy antes de pedir ("responde em até N min"). Campo novo opcional.'),
   "late": zod.boolean(),
@@ -11507,6 +11522,13 @@ export const CancelOrderLateResponse = zod.object({
   "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
   "decisionNote": zod.string().nullable()
 }).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()]).optional().describe('BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.'),
+  "noShow": zod.union([zod.null(),zod.object({
+  "reason": zod.enum(['pickup_expired', 'nobody_home']),
+  "at": zod.iso.datetime({"offset":true}),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable().describe('A Webag desfez a falta'),
+  "canRequestReview": zod.boolean()
+})]).optional().describe('SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'),
   "delay": zod.union([zod.object({
   "respondWithinMin": zod.int().optional().describe('F5: prazo (min) em que a operação responde ao pedido de cancelamento em saída (`entrega_cancel_resposta_min`); sem resposta, aceita. Para a copy antes de pedir ("responde em até N min"). Campo novo opcional.'),
   "late": zod.boolean(),
@@ -11979,6 +12001,13 @@ export const CancelOrderResponse = zod.object({
   "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
   "decisionNote": zod.string().nullable()
 }).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()]).optional().describe('BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.'),
+  "noShow": zod.union([zod.null(),zod.object({
+  "reason": zod.enum(['pickup_expired', 'nobody_home']),
+  "at": zod.iso.datetime({"offset":true}),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable().describe('A Webag desfez a falta'),
+  "canRequestReview": zod.boolean()
+})]).optional().describe('SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'),
   "delay": zod.union([zod.object({
   "respondWithinMin": zod.int().optional().describe('F5: prazo (min) em que a operação responde ao pedido de cancelamento em saída (`entrega_cancel_resposta_min`); sem resposta, aceita. Para a copy antes de pedir ("responde em até N min"). Campo novo opcional.'),
   "late": zod.boolean(),
@@ -20941,7 +20970,7 @@ export const ListAppReleasesResponse = zod.object({
 
 
 /**
- * 400 se `minVersion` for maior que `latestVersion` ou o link não for https.
+ * 400 se `minVersion` for maior que `latestVersion` ou o link não for https de um host da lista `APP_DOWNLOAD_HOSTS` (padrão: play.google.com, apps.apple.com, testflight.apple.com; comparação exata, sem porta nem usuário). Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete).
  * @summary Define versão mínima, última e link (super admin, auditado)
  */
 export const SetAppReleaseParams = zod.object({
@@ -20960,7 +20989,7 @@ export const setAppReleaseBodyReasonMax = 300;
 export const SetAppReleaseBody = zod.object({
   "minVersion": zod.string().regex(setAppReleaseBodyMinVersionRegExp).nullable(),
   "latestVersion": zod.string().regex(setAppReleaseBodyLatestVersionRegExp).nullable(),
-  "downloadUrl": zod.url().max(setAppReleaseBodyDownloadUrlMax).nullable().describe('Só https'),
+  "downloadUrl": zod.url().max(setAppReleaseBodyDownloadUrlMax).nullable().describe('Só https e só host permitido (SEC-236)'),
   "reason": zod.string().min(setAppReleaseBodyReasonMin).max(setAppReleaseBodyReasonMax)
 })
 
@@ -20978,7 +21007,8 @@ export const SetAppReleaseResponse = zod.object({
  * @summary Modo de pagamento efetivo e o que muda se ligar (WB-401 C5)
  */
 export const GetPaymentModeResponse = zod.object({
-  "inApp": zod.boolean().describe('Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado'),
+  "inApp": zod.boolean().describe('Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado E confirmada para este provedor'),
+  "confirmationRequired": zod.boolean().describe('SEC-237: há provedor e a flag está gravada ligada, mas ninguém a confirmou para ele. Ligar de novo em `PUT /v1/admin/feature-flags/pagamento_no_app`'),
   "flagEnabled": zod.boolean(),
   "provider": zod.enum(['none', 'fake', 'mercadopago']),
   "providerConfigured": zod.boolean(),
@@ -21027,15 +21057,23 @@ export const GetDirectOrderStandingParams = zod.object({
 })
 
 export const GetDirectOrderStandingResponse = zod.object({
-  "blocked": zod.boolean(),
-  "limit": zod.int().describe('`nao_comparecimento_bloqueio` (ocorrências em 30 dias)'),
+  "blocked": zod.boolean().describe('Há ao menos uma loja em que o cliente está bloqueado'),
+  "blockedStores": zod.array(zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string()
+})).describe('SEC-235: o bloqueio automático vale só na loja que registrou as faltas (bloquear a conta toda é `users:block`)'),
+  "limit": zod.int().describe('`nao_comparecimento_bloqueio` (ocorrências na mesma loja em 30 dias)'),
   "openOrders": zod.int(),
   "occurrences": zod.array(zod.object({
   "orderId": zod.uuid(),
   "number": zod.string(),
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
   "reason": zod.enum(['pickup_expired', 'nobody_home']),
   "at": zod.iso.datetime({"offset":true}),
-  "waivedAt": zod.iso.datetime({"offset":true}).nullable()
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable().describe('O cliente contestou (LGPD art. 20); decidir: desbloquear ou manter'),
+  "reviewNote": zod.string().nullable().describe('Texto do cliente (até 300 letras)')
 }))
 })
 
@@ -21057,15 +21095,23 @@ export const UnblockDirectOrdersBody = zod.object({
 })
 
 export const UnblockDirectOrdersResponse = zod.object({
-  "blocked": zod.boolean(),
-  "limit": zod.int().describe('`nao_comparecimento_bloqueio` (ocorrências em 30 dias)'),
+  "blocked": zod.boolean().describe('Há ao menos uma loja em que o cliente está bloqueado'),
+  "blockedStores": zod.array(zod.object({
+  "storeId": zod.uuid(),
+  "storeName": zod.string()
+})).describe('SEC-235: o bloqueio automático vale só na loja que registrou as faltas (bloquear a conta toda é `users:block`)'),
+  "limit": zod.int().describe('`nao_comparecimento_bloqueio` (ocorrências na mesma loja em 30 dias)'),
   "openOrders": zod.int(),
   "occurrences": zod.array(zod.object({
   "orderId": zod.uuid(),
   "number": zod.string(),
+  "storeId": zod.uuid(),
+  "storeName": zod.string(),
   "reason": zod.enum(['pickup_expired', 'nobody_home']),
   "at": zod.iso.datetime({"offset":true}),
-  "waivedAt": zod.iso.datetime({"offset":true}).nullable()
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable().describe('O cliente contestou (LGPD art. 20); decidir: desbloquear ou manter'),
+  "reviewNote": zod.string().nullable().describe('Texto do cliente (até 300 letras)')
 }))
 })
 
@@ -21136,3 +21182,298 @@ export const GetAdminCommissionReportResponse = zod.object({
 })
 })
 })
+
+
+/**
+ * Só o dono do pedido. Abre alerta para a operação; repetir não duplica. 409 `NO_SHOW_NOT_FOUND` sem falta em aberto. Limite de 10 por hora.
+ * @summary Cliente pede revisão da falta registrada (SEC-235, LGPD art. 20)
+ */
+export const RequestNoShowReviewParams = zod.object({
+  "orderId": zod.uuid()
+})
+
+export const requestNoShowReviewBodyMessageMax = 300;
+
+
+
+export const RequestNoShowReviewBody = zod.object({
+  "message": zod.string().max(requestNoShowReviewBodyMessageMax).optional()
+})
+
+
+export const requestNoShowReviewResponseCouponBreakdownOneTotalCentsMin = 0;
+
+export const requestNoShowReviewResponseCouponBreakdownOneStoreCentsMin = 0;
+
+export const requestNoShowReviewResponseCouponBreakdownOneWebagCentsMin = 0;
+
+
+
+export const RequestNoShowReviewResponse = zod.object({
+  "cancelRequest": zod.union([zod.object({
+  "id": zod.uuid(),
+  "status": zod.enum(['pending', 'approved', 'refused', 'superseded']).describe('`superseded` (SEC-175, só no cancelamento por atraso): o pedido ou a corrida mudou de estado (entregue, não entregue, cancelado) antes da resposta; nada foi aceito nem avisado. O app deve tratar como encerrado, sem mensagem de \'aceito\'.'),
+  "reason": zod.string().nullable(),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "respondBy": zod.iso.datetime({"offset":true}),
+  "arriveSoonMinutes": zod.int().optional().describe('Z.7 / D-15: só no pedido de cancelamento por atraso da corrida (`Delivery.lateCancelRequest`). Os minutos do botão "Chego em até N min" da Logística e da nota padrão da recusa (`Chegamos em até N minutos`): são o `entrega_cancel_resposta_min`, então o botão não mente se o parâmetro mudar. Campo novo, opcional'),
+  "decidedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
+  "decisionNote": zod.string().nullable()
+}).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()]).optional().describe('BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.'),
+  "noShow": zod.union([zod.null(),zod.object({
+  "reason": zod.enum(['pickup_expired', 'nobody_home']),
+  "at": zod.iso.datetime({"offset":true}),
+  "reviewRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "waivedAt": zod.iso.datetime({"offset":true}).nullable().describe('A Webag desfez a falta'),
+  "canRequestReview": zod.boolean()
+})]).optional().describe('SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'),
+  "delay": zod.union([zod.object({
+  "respondWithinMin": zod.int().optional().describe('F5: prazo (min) em que a operação responde ao pedido de cancelamento em saída (`entrega_cancel_resposta_min`); sem resposta, aceita. Para a copy antes de pedir ("responde em até N min"). Campo novo opcional.'),
+  "late": zod.boolean(),
+  "canCancelWithoutCost": zod.boolean(),
+  "cancelAvailableAt": zod.iso.datetime({"offset":true}),
+  "cancelMode": zod.union([zod.literal('immediate'),zod.literal('request'),zod.literal(null)]).nullable(),
+  "cancelRequest": zod.union([zod.object({
+  "id": zod.uuid(),
+  "status": zod.enum(['pending', 'approved', 'refused', 'superseded']).describe('`superseded` (SEC-175, só no cancelamento por atraso): o pedido ou a corrida mudou de estado (entregue, não entregue, cancelado) antes da resposta; nada foi aceito nem avisado. O app deve tratar como encerrado, sem mensagem de \'aceito\'.'),
+  "reason": zod.string().nullable(),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "respondBy": zod.iso.datetime({"offset":true}),
+  "arriveSoonMinutes": zod.int().optional().describe('Z.7 / D-15: só no pedido de cancelamento por atraso da corrida (`Delivery.lateCancelRequest`). Os minutos do botão "Chego em até N min" da Logística e da nota padrão da recusa (`Chegamos em até N minutos`): são o `entrega_cancel_resposta_min`, então o botão não mente se o parâmetro mudar. Campo novo, opcional'),
+  "decidedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "decidedBy": zod.union([zod.literal('store'),zod.literal('admin'),zod.literal('system'),zod.literal(null)]).nullable(),
+  "decisionNote": zod.string().nullable()
+}).describe('BUG-015: pedido de cancelamento com o pedido em separação. `respondBy` = até quando a loja decide; passado, o admin decide.'),zod.null()])
+}),zod.null()]).optional().describe('WB-253: atraso da entrega, calculado no servidor (aparece ao reconectar). Nulo na retirada, sem faixa gravada ou fora da entrega ativa. `late`: passou do fim da faixa (aviso neutro + 1 push). `canCancelWithoutCost`: passou do fim + `entrega_atraso_tolerancia_min` (botão "Cancelar sem custo"; em saída "Pedir cancelamento"). `cancelMode`: immediate | request. `cancelRequest`: o pedido à operação com o pedido em saída (a loja não participa).'),
+  "compensation": zod.union([zod.null(),zod.object({
+  "kind": zod.enum(['free_shipping', 'fixed']),
+  "valueCents": zod.int().nullable().describe('Só `fixed` (centavos); nulo em entrega grátis.'),
+  "code": zod.string().describe('Enviar em `PUT /v1/cart/coupon`; só o dono do pedido vê.'),
+  "validUntil": zod.iso.datetime({"offset":true}),
+  "status": zod.enum(['available', 'used', 'expired'])
+})]).optional().describe('F2: compensação por atraso concedida a este pedido entregue (RN-19 4c): o cupom pessoal já listado em `GET /v1/me/coupons` (origin `late_delivery`), para o bilhete "Entrega grátis no próximo pedido" na tela do pedido. Nulo se o pedido não foi entregue, é retirada ou não houve compensação (no prazo, dentro da tolerância, tipo `nenhuma` ou atraso por culpa do cliente). Campo novo opcional.'),
+  "refund": zod.union([zod.null(),zod.object({
+  "amountCents": zod.int().min(1).describe('Centavos'),
+  "method": zod.enum(['pix', 'card']),
+  "status": zod.enum(['processing', 'completed']),
+  "deadlineText": zod.string()
+})]).optional().describe('WB-259 (F3, DEC-065): o estorno deste pedido (cancelamento, recusa, atraso, troca): soma dos valores estornados ou em andamento, o meio de pagamento e o andamento. Nulo se o pedido não tem estorno (nada foi pago ou ainda não há estorno). `status`: `processing` (a Webag ainda concluindo com o provedor) | `completed` (concluído do lado da Webag; o prazo do banco continua valendo). `deadlineText`: prazo em TEXTO FIXO por meio, sem data prometida (RN-08; `[HIPÓTESE; HIP-P09; J16]`): o app pode usar este texto ou o seu. Estorno parcial: o valor é o parcial (nunca o total do pedido). Campo novo opcional.'),
+  "tracking": zod.union([zod.null(),zod.object({
+  "status": zod.enum(['ready_for_collection', 'awaiting_courier', 'courier_en_route', 'out_for_delivery', 'delivered', 'not_delivered', 'returned_to_store', 'cancelled']),
+  "courierFirstName": zod.string().nullable(),
+  "attempts": zod.int(),
+  "failReason": zod.string().nullable(),
+  "deliveryCode": zod.string().nullable().describe('Código de 4 dígitos que o cliente informa ao motoboy; só em saiu para entrega e não entregue.'),
+  "timeline": zod.array(zod.object({
+  "status": zod.enum(['ready_for_collection', 'awaiting_courier', 'courier_en_route', 'out_for_delivery', 'delivered', 'not_delivered', 'returned_to_store', 'cancelled']),
+  "at": zod.iso.datetime({"offset":true})
+}))
+})]).describe('Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto.'),
+  "id": zod.uuid(),
+  "number": zod.string().describe('Código curto legível para falar com a loja e o suporte'),
+  "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
+  "mode": zod.enum(['delivery', 'pickup']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "updatedAt": zod.iso.datetime({"offset":true}),
+  "store": zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "logo": zod.object({
+  "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL WebP; vazio se sem imagem')
+}),
+  "whatsapp": zod.string().nullable().describe('Para "Falar com a loja" (WB-029)')
+}),
+  "items": zod.array(zod.object({
+  "productId": zod.uuid(),
+  "variantId": zod.uuid(),
+  "name": zod.string(),
+  "attributes": zod.record(zod.string(), zod.string()),
+  "image": zod.object({
+  "urls": zod.record(zod.string(), zod.url()).describe('Largura em pixels para a URL WebP; vazio se sem imagem')
+}),
+  "quantity": zod.int(),
+  "unitPrice": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "lineTotal": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.')
+}).describe('Snapshot do item no momento do pedido (não muda se o produto mudar depois).')),
+  "summary": zod.object({
+  "subtotal": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "delivery": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "deliveryEstimated": zod.boolean().describe('\'a partir de\': sem endereço escolhido'),
+  "freeShipping": zod.boolean(),
+  "serviceFee": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "discount": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "total": zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),
+  "minimumTotalApplied": zod.boolean().describe('Cupom que zeraria o total: mostrar \'Valor mínimo cobrado\''),
+  "platformDiscountCapped": zod.boolean().describe('Desconto da plataforma cortado no teto da comissão'),
+  "missingForMinimum": zod.union([zod.object({
+  "amount": zod.int().describe('Centavos'),
+  "currency": zod.enum(['BRL'])
+}).describe('Valor monetário em centavos.'),zod.null()]).describe('\'Faltam R$ X para o pedido mínimo\''),
+  "lines": zod.array(zod.object({
+  "key": zod.enum(['subtotal', 'delivery', 'service_fee', 'coupon_discount', 'total']),
+  "label": zod.string(),
+  "amountCents": zod.int().describe('Com sinal: o desconto é negativo'),
+  "origin": zod.union([zod.enum(['webag', 'store', 'webag_and_store', 'delivery_webag']).describe('Rótulo ao cliente: "Desconto Webag", "Desconto da loja", "Desconto Webag e loja", "Desconto Webag (entrega)" (frete grátis). O texto sai do app a partir deste código; a promessa e o comportamento vêm da mesma configuração (RN-C7).'),zod.null()]).optional()
+})).optional().describe('v1.1 R2 (WB-347 C1, C3, C8, RN-C1): resumo discriminado na ordem da tela (produtos, entrega, taxa de serviço, desconto com origem, total). `subtotal`, `delivery` e `service_fee` têm o MESMO valor com e sem cupom; frete grátis aparece como `delivery` cheio MAIS `coupon_discount` negativo, nunca como \'Entrega: Grátis\'. Campo novo opcional (o app antigo usa os campos acima)')
+}).describe('Total = subtotal - cupom + frete + taxa de serviço (RN-05, RN-10), em centavos. É a MESMA conta que o pedido usa.'),
+  "couponCode": zod.string().nullable(),
+  "couponBreakdown": zod.union([zod.object({
+  "origin": zod.enum(['webag', 'store', 'webag_and_store', 'delivery_webag']).describe('Rótulo ao cliente: "Desconto Webag", "Desconto da loja", "Desconto Webag e loja", "Desconto Webag (entrega)" (frete grátis). O texto sai do app a partir deste código; a promessa e o comportamento vêm da mesma configuração (RN-C7).'),
+  "totalCents": zod.int().min(requestNoShowReviewResponseCouponBreakdownOneTotalCentsMin),
+  "storeCents": zod.int().min(requestNoShowReviewResponseCouponBreakdownOneStoreCentsMin),
+  "webagCents": zod.int().min(requestNoShowReviewResponseCouponBreakdownOneWebagCentsMin),
+  "appliesTo": zod.enum(['items', 'delivery']),
+  "label": zod.string().describe('Texto pt-BR da linha ("Desconto Webag (entrega)")')
+}).describe('Composição do desconto (WB-347 C1, C8). O desconto Webag é o `cupom_plataforma` (RN-10) e o da loja é o `cupom_loja`. Frete grátis: a entrega segue com o valor cheio em `summary.delivery` e o desconto aparece aqui e em `summary.lines` (RN-C1; a rubrica final depende do J22).'),zod.null()]).optional().describe('v1.1 R2 (WB-341 C6, WB-347 C1): composição do desconto GRAVADA no pedido (snapshot: campanha, fonte, parte da loja e da Webag no momento; mudar a campanha depois não altera o pedido). Nulo sem cupom. Campo novo opcional'),
+  "delivery": zod.union([zod.null(),zod.object({
+  "address": zod.object({
+  "id": zod.uuid(),
+  "label": zod.union([zod.literal('home'),zod.literal('work'),zod.literal('other'),zod.literal(null)]).nullable(),
+  "cep": zod.string().describe('8 dígitos, sem hífen'),
+  "street": zod.string(),
+  "number": zod.string().describe('"S/N" quando não há número'),
+  "complement": zod.string().nullable(),
+  "neighborhood": zod.string(),
+  "city": zod.string(),
+  "state": zod.string(),
+  "cityId": zod.uuid().nullable().describe('Região atendida resolvida na gravação'),
+  "lat": zod.number(),
+  "lng": zod.number(),
+  "pinVerified": zod.boolean().optional().describe('SEC-169 / DEC-067: o pino (`lat`/`lng`) foi conferido contra o CEP/município pelo geocodificador (`true`); `false` quando não há geocodificador (`GEOCODER_URL` vazio) ou o município do CEP não tem ponto de referência: o servidor só garantiu CEP existente e município/UF atendidos. A cotação não usa o indicador; a Logística pode mostrar "pino não conferido". Campo opcional (sempre enviado pelo servidor).'),
+  "isDefault": zod.boolean(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}),
+  "etaMinMinutes": zod.int(),
+  "etaMaxMinutes": zod.int(),
+  "eta": zod.union([zod.object({
+  "minMinutes": zod.int(),
+  "maxMinutes": zod.int(),
+  "fromAt": zod.iso.datetime({"offset":true}),
+  "toAt": zod.iso.datetime({"offset":true})
+}).describe('DEC-053: faixa de chegada (preparo da loja + despacho + deslocamento, com folga de +-15 min), SEMPRE como faixa e nunca como número único. `fromAt`/`toAt` são o horário de relógio (\'Chega entre 15:40 e 16:40\'); `minMinutes`/`maxMinutes`, os minutos a partir de agora. Passando do teto `entrega_max_min` (120) NO FIM DA FAIXA (DEC-054: estimativa + folga) a loja não entrega para o endereço: `available=false` e `eta=null` (\'fora da área\').'),zod.null()]).optional().describe('DEC-053: faixa gravada no pedido; a espera do PIX não conta (reancora no pagamento) e só fica mais cedo com o motoboy a caminho. Nulo em pedido anterior à regra.')
+})]),
+  "pickup": zod.union([zod.null(),zod.object({
+  "address": zod.string(),
+  "instructions": zod.string().nullable(),
+  "code": zod.string().nullable().describe('Código de 4 dígitos; só depois de pago'),
+  "prepMinMinutes": zod.int(),
+  "prepMaxMinutes": zod.int()
+})]),
+  "payment": zod.object({
+  "method": zod.enum(['pix', 'card', 'on_delivery']),
+  "status": zod.enum(['pending', 'pending_3ds', 'approved', 'declined', 'expired', 'cancelled', 'refunded', 'not_applicable']).describe('v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404)')
+}),
+  "exchangePolicy": zod.object({
+  "voluntaryDays": zod.int(),
+  "collectionFeeCents": zod.int(),
+  "version": zod.int()
+}).describe('Política vigente no pedido (snapshot, WB-059 C3)'),
+  "exchange": zod.object({
+  "canRequest": zod.boolean().optional(),
+  "withdrawalUntil": zod.iso.datetime({"offset":true}).nullish(),
+  "voluntaryUntil": zod.iso.datetime({"offset":true}).nullish(),
+  "defectUntil": zod.iso.datetime({"offset":true}).nullish()
+}).optional().describe('Prazos finais da troca já na entrada do pedido (B.1: \'Troca até 25/11\'); tudo nulo se não foi entregue'),
+  "timeline": zod.array(zod.object({
+  "status": zod.enum(['awaiting_payment', 'received', 'accepted', 'in_preparation', 'ready_for_collection', 'out_for_delivery', 'ready_for_pickup', 'delivered', 'cancelled', 'refused', 'expired']).describe('Estados do pedido (RN-07). Transições validadas no servidor; o histórico guarda ator e hora de cada uma.'),
+  "at": zod.iso.datetime({"offset":true}),
+  "actor": zod.enum(['customer', 'store', 'system', 'admin']),
+  "reason": zod.string().nullable()
+})),
+  "allowedActions": zod.array(zod.enum(['cancel', 'request_cancel', 'contact_store', 'rate', 'report_not_received', 'request_exchange'])),
+  "cancellation": zod.union([zod.null(),zod.object({
+  "by": zod.enum(['customer', 'store', 'system', 'admin']),
+  "reason": zod.string().nullable(),
+  "at": zod.iso.datetime({"offset":true})
+})])
+})
+
+
+/**
+ * Ligada pela flag `teste_fechado` (padrão ligada). Mais recentes primeiro.
+ * @summary Lista de convidados do teste fechado (SEC-234)
+ */
+export const listTestGuestsQueryCursorMax = 200;
+
+export const listTestGuestsQueryLimitDefault = 20;
+export const listTestGuestsQueryLimitMax = 50;
+
+
+
+export const ListTestGuestsQueryParams = zod.object({
+  "cursor": zod.string().max(listTestGuestsQueryCursorMax).optional().describe('Cursor opaco devolvido em `nextCursor`'),
+  "limit": zod.int().min(1).max(listTestGuestsQueryLimitMax).default(listTestGuestsQueryLimitDefault).describe('Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)')
+})
+
+export const ListTestGuestsResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "claimedByUserId": zod.uuid().nullable().describe('Conta que usou o convite'),
+  "claimedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "createdAt": zod.iso.datetime({"offset":true})
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+
+/**
+ * Uma linha vale para UMA conta. E-mail comparado sem `+tag` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED`.
+ * @summary Adiciona um convidado (e-mail e/ou celular)
+ */
+export const addTestGuestBodyNameMax = 80;
+
+export const addTestGuestBodyEmailMax = 254;
+
+
+
+export const AddTestGuestBody = zod.object({
+  "name": zod.string().min(1).max(addTestGuestBodyNameMax).optional(),
+  "email": zod.email().max(addTestGuestBodyEmailMax).optional(),
+  "phone": zod.string().optional().describe('DDD + 9 dígitos')
+}).describe('Informe `email`, `phone` ou os dois')
+
+export const AddTestGuestResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "claimedByUserId": zod.uuid().nullable().describe('Conta que usou o convite'),
+  "claimedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "createdAt": zod.iso.datetime({"offset":true})
+})
+
+
+/**
+ * @summary Tira da lista (a conta deixa de poder fazer pedido enquanto o teste for fechado)
+ */
+export const RemoveTestGuestParams = zod.object({
+  "guestId": zod.uuid()
+})
+
+export const RemoveTestGuestResponse = zod.void()

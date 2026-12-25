@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Webag API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Contrato da API do Webag (fonte da verdade, ver skill `contrato-api` e ADR-007).
     Recursos de negócio ficam sob `/v1`. Endpoints operacionais (`/health`) ficam fora do versionamento.
@@ -18,6 +18,7 @@ info:
     "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
     Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
     Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
+    Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
     Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
 servers:
   - url: http://localhost:3000
@@ -178,6 +179,11 @@ paths:
                 $ref: '#/components/schemas/AuthResult'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '403':
+          description: "`NOT_INVITED` (teste fechado, flag `teste_fechado`): o e-mail (ignorando `+tag` e pontos do Gmail) e o celular não estão na lista de convidados, ou o convite já foi usado por outra conta. Nada é criado."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -4187,6 +4193,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         '401':
           $ref: "#/components/responses/Unauthorized"
+        '403':
+          description: "`NOT_INVITED` (teste fechado): conta nova de funcionário fora da lista de convidados."
         '410':
           $ref: "#/components/responses/Gone"
         '422':
@@ -6338,7 +6346,7 @@ paths:
       tags: [orders]
       operationId: cancelOrderByStore
       summary: Loja cancela depois do aceite (RN-08)
-      description: "Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso. Em `direct` não há estorno."
+      description: "Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso ou se o cliente avisou que não recebeu; 409 `CUSTOMER_ABSENT_TOO_EARLY` (com `availableAt`) antes de `cliente_ausente_espera_min` (padrão 10) depois de \"saiu para entrega\". O cliente é avisado e pode pedir revisão. Em `direct` não há estorno."
       parameters:
         - { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6410,6 +6418,11 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: "`NOT_INVITED` (teste fechado): a conta não está na lista de convidados."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -10940,7 +10953,7 @@ paths:
       operationId: setAppRelease
       x-admin-permission: 'maintenance:write'
       summary: "Define versão mínima, última e link (super admin, auditado)"
-      description: "400 se `minVersion` for maior que `latestVersion` ou o link não for https."
+      description: "400 se `minVersion` for maior que `latestVersion` ou o link não for https de um host da lista `APP_DOWNLOAD_HOSTS` (padrão: play.google.com, apps.apple.com, testflight.apple.com; comparação exata, sem porta nem usuário). Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete)."
       parameters:
         - { name: platform, in: path, required: true, schema: { type: string, enum: [android, ios] } }
       requestBody:
@@ -11079,6 +11092,103 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /v1/orders/{orderId}/no-show-review:
+    post:
+      tags: [orders]
+      operationId: requestNoShowReview
+      summary: "Cliente pede revisão da falta registrada (SEC-235, LGPD art. 20)"
+      description: "Só o dono do pedido. Abre alerta para a operação; repetir não duplica. 409 `NO_SHOW_NOT_FOUND` sem falta em aberto. Limite de 10 por hora."
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                message: { type: string, maxLength: 300 }
+      responses:
+        '200':
+          description: O pedido atualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/admin/test-guests:
+    get:
+      tags: [admin-ops]
+      operationId: listTestGuests
+      x-admin-permission: 'users:block'
+      summary: "Lista de convidados do teste fechado (SEC-234)"
+      description: "Ligada pela flag `teste_fechado` (padrão ligada). Mais recentes primeiro."
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestGuestPage' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [admin-ops]
+      operationId: addTestGuest
+      x-admin-permission: 'users:block'
+      summary: "Adiciona um convidado (e-mail e/ou celular)"
+      description: "Uma linha vale para UMA conta. E-mail comparado sem `+tag` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddTestGuestRequest' }
+      responses:
+        '201':
+          description: Adicionado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestGuest' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/test-guests/{guestId}:
+    delete:
+      tags: [admin-ops]
+      operationId: removeTestGuest
+      x-admin-permission: 'users:block'
+      summary: "Tira da lista (a conta deixa de poder fazer pedido enquanto o teste for fechado)"
+      parameters:
+        - { name: guestId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -11895,13 +12005,14 @@ components:
       properties:
         minVersion: { type: [string, 'null'], pattern: '^\d{1,4}(\.\d{1,4}){0,2}$' }
         latestVersion: { type: [string, 'null'], pattern: '^\d{1,4}(\.\d{1,4}){0,2}$' }
-        downloadUrl: { type: [string, 'null'], format: uri, maxLength: 300, description: 'Só https' }
+        downloadUrl: { type: [string, 'null'], format: uri, maxLength: 300, description: 'Só https e só host permitido (SEC-236)' }
         reason: { type: string, minLength: 5, maxLength: 300 }
     PaymentModeView:
       type: object
-      required: [inApp, flagEnabled, provider, providerConfigured, storesWithoutPaymentAccount, openDirectOrders]
+      required: [inApp, flagEnabled, confirmationRequired, provider, providerConfigured, storesWithoutPaymentAccount, openDirectOrders]
       properties:
-        inApp: { type: boolean, description: 'Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado' }
+        inApp: { type: boolean, description: 'Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado E confirmada para este provedor' }
+        confirmationRequired: { type: boolean, description: 'SEC-237: há provedor e a flag está gravada ligada, mas ninguém a confirmou para ele. Ligar de novo em `PUT /v1/admin/feature-flags/pagamento_no_app`' }
         flagEnabled: { type: boolean }
         provider: { type: string, enum: [none, fake, mercadopago] }
         providerConfigured: { type: boolean }
@@ -11924,28 +12035,66 @@ components:
         lng: { type: number }
     DirectOrderStanding:
       type: object
-      required: [blocked, limit, openOrders, occurrences]
+      required: [blocked, blockedStores, limit, openOrders, occurrences]
       properties:
-        blocked: { type: boolean }
-        limit: { type: integer, description: '`nao_comparecimento_bloqueio` (ocorrências em 30 dias)' }
+        blocked: { type: boolean, description: 'Há ao menos uma loja em que o cliente está bloqueado' }
+        blockedStores:
+          type: array
+          description: 'SEC-235: o bloqueio automático vale só na loja que registrou as faltas (bloquear a conta toda é `users:block`)'
+          items:
+            type: object
+            required: [storeId, storeName]
+            properties:
+              storeId: { type: string, format: uuid }
+              storeName: { type: string }
+        limit: { type: integer, description: '`nao_comparecimento_bloqueio` (ocorrências na mesma loja em 30 dias)' }
         openOrders: { type: integer }
         occurrences:
           type: array
           items:
             type: object
-            required: [orderId, number, reason, at, waivedAt]
+            required: [orderId, number, storeId, storeName, reason, at, waivedAt, reviewRequestedAt, reviewNote]
             properties:
               orderId: { type: string, format: uuid }
               number: { type: string }
+              storeId: { type: string, format: uuid }
+              storeName: { type: string }
               reason: { type: string, enum: [pickup_expired, nobody_home] }
               at: { type: string, format: date-time }
               waivedAt: { type: [string, 'null'], format: date-time }
+              reviewRequestedAt: { type: [string, 'null'], format: date-time, description: 'O cliente contestou (LGPD art. 20); decidir: desbloquear ou manter' }
+              reviewNote: { type: [string, 'null'], description: 'Texto do cliente (até 300 letras)' }
     UnblockDirectOrdersRequest:
       type: object
       additionalProperties: false
       required: [reason]
       properties:
         reason: { type: string, minLength: 5, maxLength: 300 }
+    TestGuest:
+      type: object
+      required: [id, name, email, phone, claimedByUserId, claimedAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        claimedByUserId: { type: [string, 'null'], format: uuid, description: 'Conta que usou o convite' }
+        claimedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    TestGuestPage:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/TestGuest' } }
+        nextCursor: { type: [string, 'null'] }
+    AddTestGuestRequest:
+      type: object
+      additionalProperties: false
+      description: 'Informe `email`, `phone` ou os dois'
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, description: 'DDD + 9 dígitos' }
     CommissionTotals:
       type: object
       required: [orders, sales, commission]
@@ -15236,6 +15385,19 @@ components:
       required: [id, number, status, mode, createdAt, updatedAt, store, items, summary, couponCode, delivery, pickup, payment, exchangePolicy, timeline, allowedActions, cancellation, tracking]
       properties:
         cancelRequest: { oneOf: [{ $ref: '#/components/schemas/CancelRequest' }, { type: 'null' }], description: 'BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve.' }
+        noShow:
+          description: 'SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.'
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [reason, at, reviewRequestedAt, waivedAt, canRequestReview]
+              properties:
+                reason: { type: string, enum: [pickup_expired, nobody_home] }
+                at: { type: string, format: date-time }
+                reviewRequestedAt: { type: [string, 'null'], format: date-time }
+                waivedAt: { type: [string, 'null'], format: date-time, description: 'A Webag desfez a falta' }
+                canRequestReview: { type: boolean }
         delay:
           description: 'WB-253: atraso da entrega, calculado no servidor (aparece ao reconectar). Nulo na retirada, sem faixa gravada ou fora da entrega ativa. `late`: passou do fim da faixa (aviso neutro + 1 push). `canCancelWithoutCost`: passou do fim + `entrega_atraso_tolerancia_min` (botão "Cancelar sem custo"; em saída "Pedir cancelamento"). `cancelMode`: immediate | request. `cancelRequest`: o pedido à operação com o pedido em saída (a loja não participa).'
           oneOf:

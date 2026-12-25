@@ -68,7 +68,7 @@ export const orders = pgTable(
     /** Quem entrega (ADR-021): `store` = a própria loja, sem corrida da logística. */
     deliveryBy: text({ enum: ['webag', 'store'] }).notNull().default('webag'),
     /** Antiabuso do modo direto (WB-404): `CEP|número` normalizados da entrega e SHA-256 do aparelho; nulos fora dele. */
-    directAddressKey: varchar({ length: 40 }),
+    directAddressKey: varchar({ length: 64 }),
     directDeviceHash: varchar({ length: 64 }),
     /** Parte da comissão SIMULADA desfeita por devolução concluída (RN-T04). No modo com pagamento é o ledger que estorna. */
     commissionReturnedCents: integer().notNull().default(0),
@@ -77,6 +77,9 @@ export const orders = pgTable(
     noShowReason: text({ enum: ['pickup_expired', 'nobody_home'] }),
     noShowWaivedAt: timestamp({ withTimezone: true }),
     noShowWaivedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** SEC-235 (LGPD art. 20): o cliente pediu a revisão da falta registrada (o admin decide desfazer ou manter). */
+    noShowReviewRequestedAt: timestamp({ withTimezone: true }),
+    noShowReviewNote: varchar({ length: 300 }),
     exchangeVoluntaryDays: integer().notNull().default(0),
     exchangeCollectionFeeCents: integer().notNull().default(0),
     exchangePolicyVersion: integer().notNull().default(1),

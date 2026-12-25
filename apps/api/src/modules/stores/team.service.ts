@@ -9,7 +9,7 @@ import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { MailService } from '../../platform/mail/mail.service.js';
 import { staffInviteEmail } from '../../platform/mail/templates.js';
-import { ParametersService } from '../admin/index.js';
+import { ParametersService, TestAccessService } from '../admin/index.js';
 import { invitations, storeMembers, userRoles, users } from '../identity/db/schema.js';
 import { PasswordService, SessionService } from '../identity/index.js';
 import { storeActivity, type stores } from './db/schema.js';
@@ -27,6 +27,7 @@ export class TeamService {
     private readonly sessions: SessionService,
     private readonly passwords: PasswordService,
     private readonly params: ParametersService,
+    private readonly testAccess: TestAccessService,
   ) {}
 
   private validatePermissions(permissions: string[]): string[] {
@@ -95,6 +96,7 @@ export class TeamService {
 
   /** Convite aceito: conta nova nasce com e-mail confirmado (o clique prova a posse, R-09e); conta existente confirma a senha. */
   async accept(input: { token: string; password: string }, ctx: RequestContext) {
+    const closed = await this.testAccess.closed(); // SEC-234: conta nova de funcionário também precisa estar na lista
     const gone = () => errors.gone('INVITATION_INVALID', 'Convite inválido', 'Peça um novo convite.');
     return this.db.transaction(async (tx) => {
       const [invite] = await tx.select().from(invitations).where(eq(invitations.tokenHash, sha256Hex(input.token))).for('update');
@@ -115,6 +117,7 @@ export class TeamService {
           .values({ email: invite.email, name: invite.name, passwordHash: await this.passwords.hash(input.password), emailVerifiedAt: new Date(), passwordChangedAt: new Date() })
           .returning({ id: users.id });
         if (!created) throw new Error('Falha ao criar a conta');
+        await this.testAccess.claimAtSignup(tx, closed, { id: created.id, email: invite.email, phone: null });
         await tx.insert(userRoles).values({ userId: created.id, role: 'customer' });
         userId = created.id;
       }

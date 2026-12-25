@@ -44,6 +44,8 @@ export class PaymentModeService implements OnModuleInit {
     return {
       inApp,
       flagEnabled,
+      /** SEC-237: há provedor e a flag está gravada ligada, mas ninguém a confirmou para este provedor; o super admin precisa ligar de novo. */
+      confirmationRequired: flagEnabled && !inApp && this.flags.paymentProviderConfigured,
       provider: this.config.get('PAYMENT_PROVIDER', { infer: true }),
       providerConfigured: this.flags.paymentProviderConfigured,
       storesWithoutPaymentAccount,

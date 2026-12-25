@@ -252,7 +252,8 @@ export class StoresService {
       // gravado para o MESMO CEP e número; sem nenhum, o cadastro segue sem ponto e o admin informa antes de aprovar (DEC-157).
       const manual = address.lat !== undefined && address.lng !== undefined ? { lat: address.lat, lng: address.lng } : null;
       const found = looked?.lat != null && looked.lng != null ? { lat: looked.lat, lng: looked.lng } : null;
-      if (manual && !found) await this.assertInRegion(manual, 'address.lat');
+      // SEC-238: o ponto informado à mão é conferido SEMPRE, mesmo quando o geocodificador responde (o ponto do lojista é o que vale).
+      if (manual) await this.assertInRegion(manual, 'address.lat');
       const kept = store.addressCep === cep && store.addressNumber === address.number && store.lat !== null && store.lng !== null ? { lat: store.lat, lng: store.lng } : null;
       const point = manual ?? found ?? kept;
       const source = manual ? ('merchant' as const) : found ? ('geocoder' as const) : kept ? store.locationSource : null;
@@ -365,6 +366,10 @@ export class StoresService {
       addressCep: store.addressCep,
       addressNumber: store.addressNumber,
       addressCityName: store.addressCityName,
+      // SEC-238: o ponto decide quem vê a loja e o raio de entrega; a mudança fica na trilha (antes e depois).
+      lat: store.lat,
+      lng: store.lng,
+      locationSource: store.locationSource,
       document: maskDocument(store.documentNumber),
     };
   }

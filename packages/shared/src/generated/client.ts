@@ -17,9 +17,10 @@
  * "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
  * Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
  * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
+ * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.6.0
+ * OpenAPI spec version: 0.7.0
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -829,7 +830,7 @@ export interface SetAppReleaseRequest {
      */
   latestVersion: string | null;
   /**
-     * Só https
+     * Só https e só host permitido (SEC-236)
      * @maxLength 300
      * @nullable
      */
@@ -851,8 +852,10 @@ export const PaymentModeViewProvider = {
 } as const;
 
 export interface PaymentModeView {
-  /** Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado */
+  /** Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado E confirmada para este provedor */
   inApp: boolean;
+  /** SEC-237: há provedor e a flag está gravada ligada, mas ninguém a confirmou para ele. Ligar de novo em `PUT /v1/admin/feature-flags/pagamento_no_app` */
+  confirmationRequired: boolean;
   flagEnabled: boolean;
   provider: PaymentModeViewProvider;
   providerConfigured: boolean;
@@ -886,6 +889,11 @@ export interface StoreLocation {
   lng: number;
 }
 
+export type DirectOrderStandingBlockedStoresItem = {
+  storeId: string;
+  storeName: string;
+};
+
 export type DirectOrderStandingOccurrencesItemReason = typeof DirectOrderStandingOccurrencesItemReason[keyof typeof DirectOrderStandingOccurrencesItemReason];
 
 
@@ -897,15 +905,30 @@ export const DirectOrderStandingOccurrencesItemReason = {
 export type DirectOrderStandingOccurrencesItem = {
   orderId: string;
   number: string;
+  storeId: string;
+  storeName: string;
   reason: DirectOrderStandingOccurrencesItemReason;
   at: string;
   /** @nullable */
   waivedAt: string | null;
+  /**
+     * O cliente contestou (LGPD art. 20); decidir: desbloquear ou manter
+     * @nullable
+     */
+  reviewRequestedAt: string | null;
+  /**
+     * Texto do cliente (até 300 letras)
+     * @nullable
+     */
+  reviewNote: string | null;
 };
 
 export interface DirectOrderStanding {
+  /** Há ao menos uma loja em que o cliente está bloqueado */
   blocked: boolean;
-  /** `nao_comparecimento_bloqueio` (ocorrências em 30 dias) */
+  /** SEC-235: o bloqueio automático vale só na loja que registrou as faltas (bloquear a conta toda é `users:block`) */
+  blockedStores: DirectOrderStandingBlockedStoresItem[];
+  /** `nao_comparecimento_bloqueio` (ocorrências na mesma loja em 30 dias) */
   limit: number;
   openOrders: number;
   occurrences: DirectOrderStandingOccurrencesItem[];
@@ -917,6 +940,45 @@ export interface UnblockDirectOrdersRequest {
      * @maxLength 300
      */
   reason: string;
+}
+
+export interface TestGuest {
+  id: string;
+  /** @nullable */
+  name: string | null;
+  /** @nullable */
+  email: string | null;
+  /** @nullable */
+  phone: string | null;
+  /**
+     * Conta que usou o convite
+     * @nullable
+     */
+  claimedByUserId: string | null;
+  /** @nullable */
+  claimedAt: string | null;
+  createdAt: string;
+}
+
+export interface TestGuestPage {
+  data: TestGuest[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+/**
+ * Informe `email`, `phone` ou os dois
+ */
+export interface AddTestGuestRequest {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** DDD + 9 dígitos */
+  phone?: string;
 }
 
 export interface CommissionTotals {
@@ -5615,6 +5677,30 @@ export interface OrderPayment {
   updatedAt: string;
 }
 
+export type OrderNoShowReason = typeof OrderNoShowReason[keyof typeof OrderNoShowReason];
+
+
+export const OrderNoShowReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+/**
+ * SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.
+ */
+export type OrderNoShow = {
+  reason: OrderNoShowReason;
+  at: string;
+  /** @nullable */
+  reviewRequestedAt: string | null;
+  /**
+     * A Webag desfez a falta
+     * @nullable
+     */
+  waivedAt: string | null;
+  canRequestReview: boolean;
+} | null;
+
 /**
  * @nullable
  */
@@ -5852,6 +5938,8 @@ export type OrderCancellation = {
 export interface Order {
   /** BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve. */
   cancelRequest?: CancelRequest | null;
+  /** SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta. */
+  noShow?: OrderNoShow;
   /** WB-253: atraso da entrega, calculado no servidor (aparece ao reconectar). Nulo na retirada, sem faixa gravada ou fora da entrega ativa. `late`: passou do fim da faixa (aviso neutro + 1 push). `canCancelWithoutCost`: passou do fim + `entrega_atraso_tolerancia_min` (botão "Cancelar sem custo"; em saída "Pedir cancelamento"). `cancelMode`: immediate | request. `cancelRequest`: o pedido à operação com o pedido em saída (a loja não participa). */
   delay?: OrderDelay;
   /** F2: compensação por atraso concedida a este pedido entregue (RN-19 4c): o cupom pessoal já listado em `GET /v1/me/coupons` (origin `late_delivery`), para o bilhete "Entrega grátis no próximo pedido" na tela do pedido. Nulo se o pedido não foi entregue, é retirada ou não houve compensação (no prazo, dentro da tolerância, tipo `nenhuma` ou atraso por culpa do cliente). Campo novo opcional. */
@@ -13826,6 +13914,25 @@ export type GetAdminCommissionReportParams = {
   storeId?: string;
 };
 
+export type RequestNoShowReviewBody = {
+  /** @maxLength 300 */
+  message?: string;
+};
+
+export type ListTestGuestsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
@@ -13936,6 +14043,11 @@ export type registerResponse400 = {
   status: 400
 }
 
+export type registerResponse403 = {
+  data: Problem
+  status: 403
+}
+
 export type registerResponse409 = {
   data: ConflictResponse
   status: 409
@@ -13954,7 +14066,7 @@ export type registerResponse429 = {
 export type registerResponseSuccess = (registerResponse201) & {
   headers: Headers;
 };
-export type registerResponseError = (registerResponse400 | registerResponse409 | registerResponse422 | registerResponse429) & {
+export type registerResponseError = (registerResponse400 | registerResponse403 | registerResponse409 | registerResponse422 | registerResponse429) & {
   headers: Headers;
 };
 
@@ -22363,6 +22475,11 @@ export type acceptStoreInvitationResponse401 = {
   status: 401
 }
 
+export type acceptStoreInvitationResponse403 = {
+  data: void
+  status: 403
+}
+
 export type acceptStoreInvitationResponse410 = {
   data: GoneResponse
   status: 410
@@ -22381,7 +22498,7 @@ export type acceptStoreInvitationResponse429 = {
 export type acceptStoreInvitationResponseSuccess = (acceptStoreInvitationResponse200) & {
   headers: Headers;
 };
-export type acceptStoreInvitationResponseError = (acceptStoreInvitationResponse400 | acceptStoreInvitationResponse401 | acceptStoreInvitationResponse410 | acceptStoreInvitationResponse422 | acceptStoreInvitationResponse429) & {
+export type acceptStoreInvitationResponseError = (acceptStoreInvitationResponse400 | acceptStoreInvitationResponse401 | acceptStoreInvitationResponse403 | acceptStoreInvitationResponse410 | acceptStoreInvitationResponse422 | acceptStoreInvitationResponse429) & {
   headers: Headers;
 };
 
@@ -27382,7 +27499,7 @@ export const getCancelOrderByStoreUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso. Em `direct` não há estorno.
+ * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso ou se o cliente avisou que não recebeu; 409 `CUSTOMER_ABSENT_TOO_EARLY` (com `availableAt`) antes de `cliente_ausente_espera_min` (padrão 10) depois de "saiu para entrega". O cliente é avisado e pode pedir revisão. Em `direct` não há estorno.
  * @summary Loja cancela depois do aceite (RN-08)
  */
 export const cancelOrderByStore = async (storeId: string,
@@ -27420,6 +27537,11 @@ export type createOrderResponse401 = {
   status: 401
 }
 
+export type createOrderResponse403 = {
+  data: Problem
+  status: 403
+}
+
 export type createOrderResponse404 = {
   data: NotFoundResponse
   status: 404
@@ -27448,7 +27570,7 @@ export type createOrderResponse503 = {
 export type createOrderResponseSuccess = (createOrderResponse200 | createOrderResponse201) & {
   headers: Headers;
 };
-export type createOrderResponseError = (createOrderResponse400 | createOrderResponse401 | createOrderResponse404 | createOrderResponse409 | createOrderResponse422 | createOrderResponse429 | createOrderResponse503) & {
+export type createOrderResponseError = (createOrderResponse400 | createOrderResponse401 | createOrderResponse403 | createOrderResponse404 | createOrderResponse409 | createOrderResponse422 | createOrderResponse429 | createOrderResponse503) & {
   headers: Headers;
 };
 
@@ -38419,7 +38541,7 @@ export const getSetAppReleaseUrl = (platform: 'android' | 'ios',) => {
 }
 
 /**
- * 400 se `minVersion` for maior que `latestVersion` ou o link não for https.
+ * 400 se `minVersion` for maior que `latestVersion` ou o link não for https de um host da lista `APP_DOWNLOAD_HOSTS` (padrão: play.google.com, apps.apple.com, testflight.apple.com; comparação exata, sem porta nem usuário). Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete).
  * @summary Define versão mínima, última e link (super admin, auditado)
  */
 export const setAppRelease = async (platform: 'android' | 'ios',
@@ -38716,6 +38838,244 @@ export const getAdminCommissionReport = async (params: GetAdminCommissionReportP
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export type requestNoShowReviewResponse200 = {
+  data: Order
+  status: 200
+}
+
+export type requestNoShowReviewResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type requestNoShowReviewResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type requestNoShowReviewResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type requestNoShowReviewResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type requestNoShowReviewResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type requestNoShowReviewResponseSuccess = (requestNoShowReviewResponse200) & {
+  headers: Headers;
+};
+export type requestNoShowReviewResponseError = (requestNoShowReviewResponse400 | requestNoShowReviewResponse401 | requestNoShowReviewResponse404 | requestNoShowReviewResponse409 | requestNoShowReviewResponse429) & {
+  headers: Headers;
+};
+
+export type requestNoShowReviewResponse = (requestNoShowReviewResponseSuccess | requestNoShowReviewResponseError)
+
+export const getRequestNoShowReviewUrl = (orderId: string,) => {
+
+
+
+
+  return `/v1/orders/${orderId}/no-show-review`
+}
+
+/**
+ * Só o dono do pedido. Abre alerta para a operação; repetir não duplica. 409 `NO_SHOW_NOT_FOUND` sem falta em aberto. Limite de 10 por hora.
+ * @summary Cliente pede revisão da falta registrada (SEC-235, LGPD art. 20)
+ */
+export const requestNoShowReview = async (orderId: string,
+    requestNoShowReviewBody: RequestNoShowReviewBody, options?: Parameters<typeof apiFetch>[1]): Promise<requestNoShowReviewResponse> => {
+
+  return apiFetch<requestNoShowReviewResponse>(getRequestNoShowReviewUrl(orderId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(requestNoShowReviewBody)
+  }
+);}
+
+
+
+export type listTestGuestsResponse200 = {
+  data: TestGuestPage
+  status: 200
+}
+
+export type listTestGuestsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listTestGuestsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listTestGuestsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listTestGuestsResponseSuccess = (listTestGuestsResponse200) & {
+  headers: Headers;
+};
+export type listTestGuestsResponseError = (listTestGuestsResponse400 | listTestGuestsResponse401 | listTestGuestsResponse403) & {
+  headers: Headers;
+};
+
+export type listTestGuestsResponse = (listTestGuestsResponseSuccess | listTestGuestsResponseError)
+
+export const getListTestGuestsUrl = (params?: ListTestGuestsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/test-guests?${stringifiedParams}` : `/v1/admin/test-guests`
+}
+
+/**
+ * Ligada pela flag `teste_fechado` (padrão ligada). Mais recentes primeiro.
+ * @summary Lista de convidados do teste fechado (SEC-234)
+ */
+export const listTestGuests = async (params?: ListTestGuestsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listTestGuestsResponse> => {
+
+  return apiFetch<listTestGuestsResponse>(getListTestGuestsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type addTestGuestResponse201 = {
+  data: TestGuest
+  status: 201
+}
+
+export type addTestGuestResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type addTestGuestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type addTestGuestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type addTestGuestResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type addTestGuestResponseSuccess = (addTestGuestResponse201) & {
+  headers: Headers;
+};
+export type addTestGuestResponseError = (addTestGuestResponse400 | addTestGuestResponse401 | addTestGuestResponse403 | addTestGuestResponse409) & {
+  headers: Headers;
+};
+
+export type addTestGuestResponse = (addTestGuestResponseSuccess | addTestGuestResponseError)
+
+export const getAddTestGuestUrl = () => {
+
+
+
+
+  return `/v1/admin/test-guests`
+}
+
+/**
+ * Uma linha vale para UMA conta. E-mail comparado sem `+tag` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED`.
+ * @summary Adiciona um convidado (e-mail e/ou celular)
+ */
+export const addTestGuest = async (addTestGuestRequest: AddTestGuestRequest, options?: Parameters<typeof apiFetch>[1]): Promise<addTestGuestResponse> => {
+
+  return apiFetch<addTestGuestResponse>(getAddTestGuestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addTestGuestRequest)
+  }
+);}
+
+
+
+export type removeTestGuestResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeTestGuestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeTestGuestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeTestGuestResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeTestGuestResponseSuccess = (removeTestGuestResponse204) & {
+  headers: Headers;
+};
+export type removeTestGuestResponseError = (removeTestGuestResponse401 | removeTestGuestResponse403 | removeTestGuestResponse404) & {
+  headers: Headers;
+};
+
+export type removeTestGuestResponse = (removeTestGuestResponseSuccess | removeTestGuestResponseError)
+
+export const getRemoveTestGuestUrl = (guestId: string,) => {
+
+
+
+
+  return `/v1/admin/test-guests/${guestId}`
+}
+
+/**
+ * @summary Tira da lista (a conta deixa de poder fazer pedido enquanto o teste for fechado)
+ */
+export const removeTestGuest = async (guestId: string, options?: Parameters<typeof apiFetch>[1]): Promise<removeTestGuestResponse> => {
+
+  return apiFetch<removeTestGuestResponse>(getRemoveTestGuestUrl(guestId),
+  {
+    ...options,
+    method: 'DELETE'
 
 
   }

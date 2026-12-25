@@ -52,6 +52,14 @@ export const envSchema = z
     /** Token de acesso do Expo ("enhanced push security"); opcional. */
     EXPO_ACCESS_TOKEN: z.string().optional(),
     CORS_ORIGINS: csv,
+    /** SEC-236: hosts aceitos no link da tela "Atualize o app" (comparação exata). Padrão: as lojas oficiais e o TestFlight. */
+    APP_DOWNLOAD_HOSTS: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z
+        .string()
+        .default('play.google.com,apps.apple.com,testflight.apple.com')
+        .transform((value) => value.split(',').map((h) => h.trim().toLowerCase()).filter((h) => h.length > 0)),
+    ),
     /**
      * Proxies confiáveis na frente da API: número de saltos (nginx = 1; 0 = IP do socket) OU lista de IP/CIDR
      * ("127.0.0.1,10.0.0.0/8"), preferível porque só quem está na lista pode declarar o IP (SEC-114). Em produção NÃO tem

@@ -6,10 +6,13 @@ export interface FlagDefinition {
 }
 
 export const PAYMENT_IN_APP_FLAG = 'pagamento_no_app';
+export const CLOSED_TEST_FLAG = 'teste_fechado';
 
 export const FEATURE_FLAG_DEFINITIONS: readonly FlagDefinition[] = [
   /** ADR-021 / DEC-147: desligada = o pedido é concluído sem pagamento no app ("pagar na entrega/retirada, direto à loja"). Efetiva só com provedor configurado. */
   { key: PAYMENT_IN_APP_FLAG, default: true, description: 'Pagamento no app. Desligado: o cliente paga direto à loja e a comissão é simulada (teste)' },
+  /** SEC-234 / DEC-159: nasce LIGADA (falha fechada). Só a lista de convidados do admin cria conta e faz pedido. */
+  { key: CLOSED_TEST_FLAG, default: true, description: 'Teste fechado: só quem está na lista de convidados cria conta e faz pedido' },
   { key: 'cartao', default: true, description: 'Pagamento com cartão de crédito' },
   { key: 'pix', default: true, description: 'Pagamento com PIX' },
   { key: 'retirada', default: true, description: 'Retirada na loja' },

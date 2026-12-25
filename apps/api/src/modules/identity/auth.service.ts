@@ -8,7 +8,7 @@ import { AppError, errors } from '../../platform/http/app-error.js';
 import { MailService } from '../../platform/mail/mail.service.js';
 import { loginAttemptsEmail, panelPasswordChangedEmail, passwordChangedEmail } from '../../platform/mail/templates.js';
 import { RateLimitService } from '../../platform/ratelimit/rate-limit.service.js';
-import { AuditService, FeatureFlagsService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, ParametersService, TestAccessService } from '../admin/index.js';
 import { UsersService, type DocumentRef } from '../users/index.js';
 import type { z } from 'zod';
 import { CodeService } from './code.service.js';
@@ -65,6 +65,7 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly testAccess: TestAccessService,
   ) {}
 
   // ---------------------------------------------------------------- cadastro
@@ -77,6 +78,7 @@ export class AuthService {
     this.passwords.assertPolicy(input.password, await this.params.getNumber('senha_min'));
     const documentIds = await this.users.resolveAcceptance(input.acceptedDocuments, ['customer_terms', 'privacy']);
     const passwordHash = await this.passwords.hash(input.password);
+    const closed = await this.testAccess.closed(); // SEC-234
 
     let created: UserRow;
     let result: { sessionId: string; tokens: TokenPair };
@@ -87,6 +89,8 @@ export class AuthService {
           .values({ email: input.email, passwordHash, name: input.name, phone: input.phone, adultDeclaredAt: new Date(), passwordChangedAt: new Date() })
           .returning();
         if (!user) throw new Error('Falha ao criar usuário');
+        // SEC-234: no teste fechado, conta que não bate com a lista de convidados é desfeita junto com a transação (403 NOT_INVITED).
+        await this.testAccess.claimAtSignup(tx, closed, { id: user.id, email: user.email, phone: user.phone });
         await tx.insert(userRoles).values({ userId: user.id, role: 'customer' });
         await this.users.recordAcceptance(tx, user.id, documentIds, ctx);
         const session = await this.sessions.createSession(tx, user.id, ctx, { mfaVerified: false });

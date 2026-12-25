@@ -15,6 +15,17 @@ const closing = (e: OrderEvent): string => (e.reason ? ` Motivo: ${e.reason}.` :
 export function customerOrderNotice(e: OrderEvent, storeName: string): Notice | null {
   const data = { type: 'order', orderId: e.orderId };
   if (e.notice === 'accept_reminder') return null; // lembrete de aceite é só da loja
+  // SEC-235: a falta registrada é avisada, com o caminho da revisão (LGPD art. 20). Sem dado pessoal no push.
+  if (e.absence) {
+    const what = e.absence.reason === 'nobody_home' ? `A loja registrou que não havia ninguém para receber o pedido ${e.number}.` : `O pedido ${e.number} foi cancelado porque não foi retirado no prazo.`;
+    const blocked = e.absence.blockedInStore ? ' Por enquanto você não consegue fazer novos pedidos nesta loja.' : '';
+    return {
+      push: { title: e.absence.reason === 'nobody_home' ? 'Não houve quem recebesse' : 'Pedido não retirado', body: `Pedido ${e.number}. Não foi isso? Abra o pedido e peça uma revisão.${blocked}`, data },
+      email: { subject: `Pedido ${e.number}: falta registrada`, text: `${what}${blocked}
+Se não foi isso, abra o pedido no app e toque em pedir revisão: uma pessoa da Webag vai analisar.
+Nada foi cobrado.` },
+    };
+  }
   if (e.notice === 'pickup_reminder') {
     const until = e.pickupUntil ? e.pickupUntil.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : 'amanhã';
     return { push: { title: 'Seu pedido espera por você', body: `Retire o pedido ${e.number} até ${until}. Depois disso ele é cancelado${e.direct ? '' : ' e o valor devolvido'}.`, data } };

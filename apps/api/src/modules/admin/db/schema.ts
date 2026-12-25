@@ -111,6 +111,8 @@ export const featureFlags = pgTable('feature_flags', {
   description: text().notNull(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  /** SEC-237: provedor de pagamento em vigor quando o admin confirmou a flag `pagamento_no_app`. Trocar de provedor exige confirmar de novo. */
+  confirmedProvider: varchar({ length: 20 }),
 });
 
 /**
@@ -199,4 +201,32 @@ export const appReleases = pgTable(
     updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
   },
   (t) => [check('app_releases_platform_chk', sql`${t.platform} in ('android', 'ios')`)],
+);
+
+/**
+ * SEC-234 / DEC-159: lista de convidados do teste fechado (flag `teste_fechado`). Uma linha é UMA pessoa (e-mail e/ou telefone) e vale para UMA conta:
+ * quem a usa primeiro a "reivindica" (`claimedByUserId`), então apelidos do mesmo e-mail não geram uma segunda conta. `emailKey` é o e-mail
+ * normalizado (sem `+tag`, sem pontos no Gmail). Dado pessoal: apagado na exclusão da conta de quem reivindicou.
+ */
+export const testGuests = pgTable(
+  'test_guests',
+  {
+    id: uuid().primaryKey().default(sql`gen_random_uuid()`),
+    name: varchar({ length: 80 }),
+    email: varchar({ length: 254 }),
+    emailKey: varchar({ length: 254 }),
+    phone: varchar({ length: 11 }),
+    claimedByUserId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    claimedAt: timestamp({ withTimezone: true }),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('test_guests_contact_chk', sql`${t.email} is not null or ${t.phone} is not null`),
+    check('test_guests_email_key_chk', sql`(${t.email} is null) = (${t.emailKey} is null)`),
+    uniqueIndex('test_guests_email_uq').on(t.emailKey).where(sql`${t.emailKey} is not null`),
+    uniqueIndex('test_guests_phone_uq').on(t.phone).where(sql`${t.phone} is not null`),
+    index('test_guests_claimed_idx').on(t.claimedByUserId).where(sql`${t.claimedByUserId} is not null`),
+    index('test_guests_created_idx').on(t.createdAt, t.id),
+  ],
 );

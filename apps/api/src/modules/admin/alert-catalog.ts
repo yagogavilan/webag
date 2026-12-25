@@ -54,8 +54,11 @@ export const ALERT_KINDS: Readonly<Record<string, AlertKindInfo>> = {
   // ---- pedidos
   order_not_received: { label: 'Cliente diz que não recebeu o pedido', area: 'orders', severity: 'warning', hint: 'Fale com o cliente e a Logística; decida entre reentrega, estorno ou manter a entrega como feita.', audience: OPERATION },
   cancel_request_unanswered: { label: 'Loja não respondeu ao pedido de cancelamento', area: 'orders', severity: 'warning', hint: 'O cliente pediu para cancelar um pedido em separação e a loja não respondeu no prazo; decida e cancele o pedido se for o caso.', audience: OPERATION },
+  no_show_review_requested: { label: 'Cliente pediu revisão de uma falta', area: 'orders', severity: 'warning', hint: 'A loja registrou que o cliente não recebeu e ele contesta; fale com os dois e, se for o caso, desfaça a falta na ficha do cliente (LGPD art. 20: responder é obrigatório).', audience: OPERATION },
   pickup_code_locked: { label: 'Código de retirada bloqueado por tentativas', area: 'orders', severity: 'warning', hint: 'Houve várias tentativas erradas do código de retirada; confirme com a loja e o cliente se é erro ou tentativa de fraude.', audience: OPERATION },
   store_cancel_rate: { label: 'Loja com muitos cancelamentos por culpa dela', area: 'stores', severity: 'warning', hint: 'A taxa de cancelamento da loja passou do limite nos últimos 30 dias; fale com a loja e, se persistir, avalie suspender.', audience: [SUPER, OPS, SUP] },
+
+  store_no_show_rate: { label: 'Loja registra "cliente ausente" demais', area: 'stores', severity: 'warning', hint: 'A loja registrou mais de 3 ausências em 7 dias; confira se as entregas estão sendo tentadas e fale com a loja.', audience: [SUPER, OPS, SUP] },
 
   // ---- logística
   delivery_auto_conclude_held: { label: 'Auto-conclusão da entrega retida (cliente disse que não recebeu)', area: 'logistics', severity: 'warning', hint: 'A entrega não foi concluída sozinha porque o cliente avisou que não recebeu; a operação decide.', audience: LOGISTICS },

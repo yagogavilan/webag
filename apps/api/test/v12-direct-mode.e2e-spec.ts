@@ -3,8 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import { vi } from 'vitest';
 import { GEOCODING_PROVIDER, type GeocodingProvider } from '../src/modules/stores/index.js';
 import { OrdersService } from '../src/modules/orders/orders.service.js';
-import { auditLog, banners, ledgerTransactions, orderEvents, orders, paymentAttempts, productVariants } from '../src/platform/database/schema.js';
-import { bearer, createTestApp, uniqueTag, type TestContext } from './helpers/app.js';
+import { auditLog, banners, ledgerTransactions, orderEvents, orders, paymentAttempts, productVariants, sessions } from '../src/platform/database/schema.js';
+import { bearer, createTestApp, totpAt, uniqueTag, type TestContext } from './helpers/app.js';
 import { isolatedPoint, makeStore, northOf, variantOf, type TestStoreOptions } from './helpers/discovery.js';
 import { useParam } from './helpers/fees.js';
 import { createAdmin, createCustomer, createMerchant, createStoreViaApi, CPF_DOCS, ensureCategory, ensureCity, ensureLegalDocs, jpegBuffer, uploadFile, type RegisteredUser, type TestAdmin } from './helpers/fixtures.js';
@@ -393,6 +393,8 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       expect((await storeAct(shop, one.orderId, 'cancel', { reason: 'ninguém em casa', customerAbsent: true }).expect(409)).body.code).toBe('CUSTOMER_ABSENT_NOT_APPLICABLE');
       await storeAct(shop, one.orderId, 'accept').expect(200);
       await storeAct(shop, one.orderId, 'status', { status: 'out_for_delivery' }).expect(200);
+      // SEC-235: só depois do tempo mínimo desde "saiu".
+      await ctx.db.update(orderEvents).set({ at: new Date(Date.now() - 15 * 60_000) }).where(and(eq(orderEvents.orderId, one.orderId), eq(orderEvents.toStatus, 'out_for_delivery')));
       await storeAct(shop, one.orderId, 'cancel', { reason: 'ninguém em casa', customerAbsent: true }).expect(200);
 
       await addToCart(ctx, customer.user, shop.variants[0]!, 1).expect(200);
@@ -444,8 +446,12 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       const get = async (query: string) => (await ctx.http.get(`/v1/config/app-version?${query}`).expect(200)).body;
       expect(await get('platform=android&version=0.1.0')).toMatchObject({ minVersion: null, updateRequired: false, updateAvailable: false });
       const put = (who: TestAdmin, platform: string, body: Record<string, unknown>) => ctx.http.put(`/v1/admin/app-version/${platform}`).set(auth(who)).send(body);
-      const body = { minVersion: '1.2.0', latestVersion: '1.10.0', downloadUrl: 'https://exemplo.test/app.apk', reason: 'nova versão do teste' };
+      const body = { minVersion: '1.2.0', latestVersion: '1.10.0', downloadUrl: 'https://play.google.com/apps/testing/br.com.webag', reason: 'nova versão do teste' };
       await put(ops, 'android', body).expect(403);
+      // SEC-236: a rota exige o 2º fator recente (passado o prazo do login).
+      await ctx.db.update(sessions).set({ reauthAt: new Date(Date.now() - 3_600_000) }).where(eq(sessions.userId, superAdmin.userId));
+      expect((await put(superAdmin, 'android', body).expect(403)).body.code).toBe('REAUTH_REQUIRED');
+      await ctx.http.post('/v1/auth/reauth').set(auth(superAdmin)).send({ totpCode: totpAt(superAdmin.totpSecret!, 1) }).expect(204);
       await put(superAdmin, 'windows', body).expect(404);
       await put(superAdmin, 'android', { ...body, minVersion: '2.0.0' }).expect(400);
       await put(superAdmin, 'android', { ...body, downloadUrl: null }).expect(400);

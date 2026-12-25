@@ -153,6 +153,7 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('endereco_pino_max_m', 2000, 0, 20000, 'Endereço: distância máxima entre o ponto enviado pelo app e o centro do CEP (m); acima disso o endereço é recusado e a cidade do CEP precisa bater com a informada; 0 desliga a conferência (SEC-169)', 'SEC-169'),
   int('enderecos_max', 8, 1, 20, 'Endereços salvos por cliente', 'HIP-041'),
   int('cancelamento_loja_alerta_pct', 10, 1, 50, 'Taxa de cancelamento da loja que gera alerta (%, 30 dias)', 'HIP-008'),
+  int('cliente_ausente_espera_min', 10, 5, 120, 'Teste sem pagamento: minutos depois de "saiu para entrega" antes de a loja poder registrar "cliente ausente"', 'SEC-235'),
   int('denuncia_prazo_dias_uteis', 2, 1, 10, 'Prazo para tratar uma denúncia (dias úteis); depois vira Atrasado', 'WB-124'),
 ];
 

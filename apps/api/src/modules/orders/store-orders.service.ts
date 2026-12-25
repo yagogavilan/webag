@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit, timestampCursorBefore, timestampOrderDesc, type Page } from '../../platform/http/pagination.js';
 import { REDIS } from '../../platform/redis/redis.module.js';
+import { ParametersService } from '../admin/index.js';
 import { users } from '../identity/db/schema.js';
 import { couriers, DeliveriesService } from '../logistics/index.js';
 import { etaOfOrder, readyByAtOf } from './domain/eta-view.js';
@@ -63,6 +64,7 @@ export class StoreOrdersService {
     private readonly orders: OrdersService,
     private readonly deliveries: DeliveriesService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly params: ParametersService,
   ) {}
 
   /**
@@ -331,9 +333,21 @@ export class StoreOrdersService {
       if (order.status === 'cancelled' && order.cancelledBy === 'store') return { event: null };
       // WB-402 C5 / RN-T09: "não havia ninguém" só numa entrega da loja que já saiu (o cliente não pode levar falta por outra coisa).
       if (customerAbsent && !(order.deliveryBy === 'store' && order.status === 'out_for_delivery')) throw errors.conflict('CUSTOMER_ABSENT_NOT_APPLICABLE', 'Não dá para registrar cliente ausente agora', 'Só vale na entrega da própria loja, depois de "saiu para entrega".');
+      if (customerAbsent) await this.assertAbsenceAllowed(tx, order);
       const { event, refund } = await this.orders.closeOrder(tx, order, 'cancelled', 'store', reason, userId, customerAbsent ? { noShow: 'nobody_home' } : {});
       return { event, refund };
     });
+  }
+
+  /** SEC-235: "cliente ausente" só depois de um tempo mínimo de entrega em curso e nunca depois de o cliente avisar que não recebeu. */
+  private async assertAbsenceAllowed(tx: Tx, order: OrderRow): Promise<void> {
+    if (order.notReceivedAt) throw errors.conflict('CUSTOMER_ABSENT_NOT_APPLICABLE', 'Não dá para registrar cliente ausente agora', 'O cliente avisou que não recebeu. Fale com o suporte.');
+    const minutes = await this.params.getNumber('cliente_ausente_espera_min');
+    const [left] = await tx.select({ at: orderEvents.at }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'out_for_delivery'))).orderBy(desc(orderEvents.id)).limit(1);
+    const availableAt = new Date((left?.at ?? new Date()).getTime() + minutes * 60_000);
+    if (availableAt.getTime() > Date.now()) {
+      throw errors.conflict('CUSTOMER_ABSENT_TOO_EARLY', 'Ainda é cedo para registrar cliente ausente', `Só é possível ${minutes} minutos depois de "saiu para entrega".`, { availableAt: availableAt.toISOString() });
+    }
   }
 }
 

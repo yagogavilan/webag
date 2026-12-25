@@ -7,7 +7,7 @@ import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { AuditService } from './audit.service.js';
 import { featureFlags } from './db/schema.js';
-import { FEATURE_FLAG_DEFINITIONS, FLAG_KEYS, PAYMENT_IN_APP_FLAG } from './feature-flags.definitions.js';
+import { CLOSED_TEST_FLAG, FEATURE_FLAG_DEFINITIONS, FLAG_KEYS, PAYMENT_IN_APP_FLAG, type FlagDefinition } from './feature-flags.definitions.js';
 
 export interface FlagView {
   key: string;
@@ -32,6 +32,21 @@ export class FeatureFlagsService {
   /** Há provedor de pagamento configurado (`PAYMENT_PROVIDER` diferente de `none`). */
   get paymentProviderConfigured(): boolean {
     return this.config.get('PAYMENT_PROVIDER', { infer: true }) !== 'none';
+  }
+
+  private get provider(): Env['PAYMENT_PROVIDER'] {
+    return this.config.get('PAYMENT_PROVIDER', { infer: true });
+  }
+
+  /**
+   * SEC-237: o pagamento no app só liga com a flag gravada E confirmada para o provedor atual; trocar a variável de ambiente nunca liga sozinho.
+   * O `fake` dispensa a confirmação porque o boot de produção o recusa (só existe em desenvolvimento e teste).
+   */
+  private effective(definition: FlagDefinition, row: typeof featureFlags.$inferSelect | undefined): boolean {
+    const stored = row?.enabled ?? definition.default;
+    if (definition.key !== PAYMENT_IN_APP_FLAG) return stored;
+    const provider = this.provider;
+    return stored && provider !== 'none' && (provider === 'fake' || row?.confirmedProvider === provider);
   }
 
   /**
@@ -59,7 +74,7 @@ export class FeatureFlagsService {
       const row = byKey.get(definition.key);
       return {
         key: definition.key,
-        enabled: (row?.enabled ?? definition.default) && (definition.key !== PAYMENT_IN_APP_FLAG || this.paymentProviderConfigured),
+        enabled: this.effective(definition, row),
         description: definition.description,
         updatedAt: row?.updatedAt.toISOString() ?? null,
       };
@@ -85,23 +100,25 @@ export class FeatureFlagsService {
       if (!reason) throw errors.validation([{ field: 'reason', message: 'Informe o motivo.' }]);
       if (enabled && !this.paymentProviderConfigured) throw new AppError(409, 'PAYMENT_PROVIDER_NOT_CONFIGURED', 'Configure o Mercado Pago antes', { detail: 'Configure o Mercado Pago antes de ligar o pagamento no app.' });
     }
+    if (key === CLOSED_TEST_FLAG && !reason) throw errors.validation([{ field: 'reason', message: 'Informe o motivo.' }]);
     await this.guards.get(key)?.({ enabled, confirm, reason }, ctx);
+    const confirmedProvider = key === PAYMENT_IN_APP_FLAG && enabled ? this.provider : null;
     await this.db.transaction(async (tx) => {
       const [current] = await tx.select().from(featureFlags).where(eq(featureFlags.key, key)).for('update');
       const before = current?.enabled ?? definition.default;
       await tx
         .insert(featureFlags)
-        .values({ key, enabled, description: definition.description, updatedBy: ctx.principal?.userId ?? null })
+        .values({ key, enabled, description: definition.description, updatedBy: ctx.principal?.userId ?? null, confirmedProvider })
         .onConflictDoUpdate({
           target: featureFlags.key,
-          set: { enabled, updatedAt: new Date(), updatedBy: ctx.principal?.userId ?? null },
+          set: { enabled, updatedAt: new Date(), updatedBy: ctx.principal?.userId ?? null, confirmedProvider },
         });
       await this.audit.record(tx, ctx, {
         action: 'feature_flag.set',
         targetType: 'feature_flag',
         targetId: key,
         before: { enabled: before },
-        after: { enabled },
+        after: { enabled, ...(confirmedProvider ? { paymentProvider: confirmedProvider } : {}) },
         reason,
       });
     });

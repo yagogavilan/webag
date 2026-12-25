@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { eq } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
+import type { Env } from '../../platform/config/env.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AuditService } from './audit.service.js';
@@ -20,7 +22,19 @@ export class AppVersionService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
+
+  /** SEC-236: só https, sem usuário, senha nem porta, e host EXATO da lista. */
+  private allowedLink(url: string): boolean {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return false;
+    }
+    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === '' && parsed.port === '' && this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }).includes(parsed.hostname);
+  }
 
   private present(platform: AppPlatform, row: typeof appReleases.$inferSelect | undefined) {
     return { platform, minVersion: row?.minVersion ?? null, latestVersion: row?.latestVersion ?? null, downloadUrl: row?.downloadUrl ?? null, updatedAt: row?.updatedAt.toISOString() ?? null };
@@ -43,7 +57,8 @@ export class AppVersionService {
       platform,
       minVersion: row?.minVersion ?? null,
       latestVersion: row?.latestVersion ?? null,
-      downloadUrl: row?.downloadUrl ?? null,
+      // Defesa em profundidade: um link gravado que saiu da lista nunca chega aos aparelhos.
+      downloadUrl: row?.downloadUrl && this.allowedLink(row.downloadUrl) ? row.downloadUrl : null,
       updateRequired: older(row?.minVersion),
       updateAvailable: older(row?.latestVersion),
     };
@@ -55,6 +70,9 @@ export class AppVersionService {
     if (min && latest && compareVersions(min, latest) > 0) throw errors.validation([{ field: 'minVersion', message: 'A versão mínima não pode passar da última.' }]);
     // Sem link, a tela "Atualize o app" não teria saída.
     if (min && !input.downloadUrl) throw errors.validation([{ field: 'downloadUrl', message: 'Informe o link para atualizar.' }]);
+    if (input.downloadUrl && !this.allowedLink(input.downloadUrl)) {
+      throw errors.validation([{ field: 'downloadUrl', message: `Use um link de: ${this.config.get('APP_DOWNLOAD_HOSTS', { infer: true }).join(', ')}.` }]);
+    }
     const row = await this.db.transaction(async (tx) => {
       const [before] = await tx.select().from(appReleases).where(eq(appReleases.platform, platform)).for('update');
       const values = { minVersion: input.minVersion, latestVersion: input.latestVersion, downloadUrl: input.downloadUrl, updatedAt: new Date(), updatedBy: ctx.principal?.userId ?? null };

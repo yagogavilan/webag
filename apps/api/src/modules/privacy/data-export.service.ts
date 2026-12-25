@@ -254,6 +254,7 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       .where(eq(t.termsAcceptances.userId, userId))
       .orderBy(asc(t.termsAcceptances.acceptedAt));
     const devices = await this.db.select().from(t.pushDevices).where(eq(t.pushDevices.userId, userId));
+    const guestRows = await this.db.select().from(t.testGuests).where(eq(t.testGuests.claimedByUserId, userId));
     const sessionRows = await this.db.select().from(t.sessions).where(eq(t.sessions.userId, userId)).orderBy(desc(t.sessions.createdAt)).limit(50);
     const redemptions = await this.db.select({ r: t.couponRedemptions, code: t.coupons.code }).from(t.couponRedemptions).innerJoin(t.coupons, eq(t.coupons.id, t.couponRedemptions.couponId)).where(eq(t.couponRedemptions.userId, userId)).limit(MAX_ROWS);
     const requests = await this.db.select().from(t.privacyRequests).where(eq(t.privacyRequests.userId, userId)).orderBy(asc(t.privacyRequests.receivedAt));
@@ -281,7 +282,7 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       orders: orderRows.map(({ order: o, storeName }) => ({
         number: o.number, store: storeName, status: o.status, mode: o.mode, paymentMethod: o.paymentMethod, address: o.address, couponCode: o.couponCode,
         // RN-T09: registro de não comparecimento (modo sem pagamento no app) é dado do titular.
-        noShowAt: iso(o.noShowAt), noShowReason: o.noShowReason, noShowWaivedAt: iso(o.noShowWaivedAt),
+        noShowAt: iso(o.noShowAt), noShowReason: o.noShowReason, noShowWaivedAt: iso(o.noShowWaivedAt), noShowReviewRequestedAt: iso(o.noShowReviewRequestedAt), noShowReviewNote: o.noShowReviewNote,
         subtotalCents: o.subtotalCents, deliveryFeeCents: o.deliveryFeeCents, serviceFeeCents: o.serviceFeeCents, discountCents: o.discountCents, totalCents: o.totalCents,
         createdAt: iso(o.createdAt), paidAt: iso(o.paidAt), deliveredAt: iso(o.deliveredAt), cancelledAt: iso(o.cancelledAt), cancelReason: o.cancelReason,
         items: items.filter((i) => i.orderId === o.id).map((i) => ({ name: i.name, attributes: i.attributes, quantity: i.quantity, unitPriceCents: i.unitPriceCents, lineTotalCents: i.lineTotalCents })),
@@ -293,6 +294,8 @@ export class DataExportService implements OnApplicationBootstrap, OnApplicationS
       consents: consentRows.map((c) => ({ purpose: c.purpose, granted: c.granted, textVersion: c.textVersion, channel: c.channel, at: iso(c.createdAt) })),
       termsAcceptances: acceptances.map((a) => ({ document: a.type, version: a.version, acceptedAt: iso(a.a.acceptedAt), ip: a.a.ip, platform: a.a.platform })),
       pushDevices: devices.map((d) => ({ platform: d.platform, registeredAt: iso(d.createdAt), lastSeenAt: iso(d.lastSeenAt) })),
+      // SEC-234: a linha da lista de convidados do teste fechado usada por esta conta.
+      testInvitation: guestRows.map((g) => ({ name: g.name, email: g.email, phone: g.phone, claimedAt: iso(g.claimedAt), invitedAt: iso(g.createdAt) })),
       // SEC-164 (b): art. 19, II, declaração completa: denúncias feitas pelo titular e campanhas de push recebidas.
       contentReports: reports.map((r) => ({ target: r.targetType, reason: r.reason, text: r.text, status: r.status, createdAt: iso(r.createdAt) })),
       pushCampaignsReceived: campaignsReceived.map(({ title, sentAt, openedAt }) => ({ title, receivedAt: iso(sentAt), openedAt: iso(openedAt) })),

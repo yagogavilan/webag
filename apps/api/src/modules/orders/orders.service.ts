@@ -1,14 +1,16 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { ConfigService } from '@nestjs/config';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { Principal, RequestContext } from '../../platform/auth/decorators.js';
-import { sha256Hex } from '../../platform/crypto/crypto.js';
+import { hmacHex } from '../../platform/crypto/crypto.js';
+import type { Env } from '../../platform/config/env.js';
 import { capOldest } from '../../platform/bounded.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit, timestampCursorBefore, timestampOrderDesc, type Page } from '../../platform/http/pagination.js';
 import { safeErrorMessage } from '../../platform/logging/mask.js';
 import { presentAddress } from '../addresses/index.js';
-import { AuditService, FeatureFlagsService, MaintenanceService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, MaintenanceService, ParametersService, TestAccessService } from '../admin/index.js';
 import { CartService } from '../cart/index.js';
 import { carts, cartItems } from '../cart/db/schema.js';
 import { couponRedemptions, coupons, FraudService, ReservationService, type FraudIdentifier } from '../campaigns/index.js'; // DT-108: `coupons` e `coupon_redemptions` do cupom LEGADO ainda são lidos aqui; o de campanha reserva pela porta
@@ -62,6 +64,8 @@ export const ETA_WORSE_TOLERANCE_MIN = 5;
 
 type Money = { amount: number; currency: 'BRL' };
 const money = (amount: number): Money => ({ amount, currency: 'BRL' });
+/** SEC-235: acima disto, faltas registradas por uma loja em 7 dias geram alerta. */
+const STORE_ABSENCES_ALERT_AFTER = 3;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
@@ -148,6 +152,8 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
     private readonly reservations: ReservationService,
     private readonly fraud: FraudService,
     readonly bus: OrderEventBus,
+    private readonly testAccess: TestAccessService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   onModuleInit(): void {
@@ -190,6 +196,7 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
 
   private async createOnce(principal: Principal, input: CreateOrderInput, request?: RequestContext): Promise<string> {
     await this.maintenance.assertNewOrdersAllowed(); // WB-121: modo manutenção recusa pedido NOVO (a repetição de um pedido já criado volta pela idempotência, antes daqui)
+    await this.testAccess.assertCanOrder(principal.userId); // SEC-234: teste fechado (403 NOT_INVITED)
     if (input.mode === 'delivery' && !input.addressId) throw errors.unprocessable('ADDRESS_REQUIRED', 'Escolha o endereço de entrega');
     if (input.paymentMethod === 'card' && !input.card) throw errors.validation([{ field: 'card', message: 'Informe o cartão.' }]);
     const direct = input.paymentMethod === 'on_delivery';
@@ -316,12 +323,16 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
    * WB-404 / RN-T08 e T09: antiabuso do pedido sem cobrança, sob travas em ordem fixa (conta, endereço e aparelho): 2 pedidos simultâneos
    * para a última vaga, só 1 passa. Bloqueio por não comparecimento em 30 dias; teto de abertos por conta, endereço e aparelho; teto de valor.
    */
-  private async assertDirectLimits(tx: Tx, userId: string, addressKey: string | null, deviceHash: string | null, totalCents: number): Promise<void> {
+  private async assertDirectLimits(tx: Tx, userId: string, storeId: string, addressKey: string | null, deviceHash: string | null, totalCents: number): Promise<void> {
     const keys = [`order-create:${userId}`, ...(addressKey ? [`direct-addr:${addressKey}`] : []), ...(deviceHash ? [`direct-dev:${deviceHash}`] : [])].sort();
     for (const key of keys) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
     const [blockAt, maxOpen, maxCents] = await Promise.all([this.params.getNumber('nao_comparecimento_bloqueio'), this.params.getNumber('pedidos_abertos_sem_pagamento_max'), this.params.getNumber('pedido_sem_pagamento_max_cents')]);
     if (totalCents > maxCents) throw this.directLimitError(maxCents);
-    if ((await this.noShowCount(userId, tx)) >= blockAt) throw errors.unprocessable('ORDERS_BLOCKED', 'Pedidos bloqueados', { detail: 'Fale com o suporte para voltar a pedir.' });
+    // SEC-235: o bloqueio automático vale só na loja que registrou as faltas; bloquear a conta inteira é decisão do admin (`users:block`).
+    if ((await this.noShowCount(userId, tx, storeId)) >= blockAt) {
+      const [last] = await tx.select({ id: orders.id }).from(orders).where(and(eq(orders.userId, userId), eq(orders.storeId, storeId), isNotNull(orders.noShowAt), isNull(orders.noShowWaivedAt))).orderBy(desc(orders.noShowAt)).limit(1);
+      throw new AppError(422, 'ORDERS_BLOCKED', 'Pedidos bloqueados nesta loja', { detail: 'Esta loja registrou que você não recebeu pedidos anteriores. Você pode pedir em outras lojas ou abrir o pedido e pedir uma revisão.', ...(last ? { extensions: { orderId: last.id } } : {}) });
+    }
     const open = and(eq(orders.settlement, 'direct'), inArray(orders.status, [...ACTIVE_STATUSES]));
     const scopes = [eq(orders.userId, userId), ...(addressKey ? [eq(orders.directAddressKey, addressKey)] : []), ...(deviceHash ? [eq(orders.directDeviceHash, deviceHash)] : [])];
     for (const scope of scopes) {
@@ -334,8 +345,8 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
   }
 
   /** Não comparecimentos que ainda contam (últimos 30 dias, não desfeitos pelo admin). */
-  async noShowCount(userId: string, exec: Db | Tx = this.db): Promise<number> {
-    const [row] = await exec.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), isNull(orders.noShowWaivedAt), sql`${orders.noShowAt} > now() - interval '30 days'`));
+  async noShowCount(userId: string, exec: Db | Tx, storeId: string): Promise<number> {
+    const [row] = await exec.select({ n: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.storeId, storeId), isNull(orders.noShowWaivedAt), sql`${orders.noShowAt} > now() - interval '30 days'`));
     return row?.n ?? 0;
   }
 
@@ -391,15 +402,17 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
 
   private async insertOrder(principal: Principal, input: CreateOrderInput, quote: NonNullable<Awaited<ReturnType<CartService['quote']>>['quote']>, finance: OrderFinance, paymentExpiresAt: Date | null, identifiers: FraudIdentifier[], deviceId: string | null): Promise<{ order: OrderRow; event: OrderEvent | null }> {
     const direct = !quote.inApp;
-    const directAddressKey = direct && input.mode === 'delivery' && quote.address ? `${quote.address.cep}|${quote.address.number.trim().toLowerCase().replace(/\s+/g, '')}`.slice(0, 40) : null;
-    const directDeviceHash = direct && deviceId ? sha256Hex(`direct-order:${deviceId}`) : null;
+    // SEC-240: HMAC com chave dedicada (separação de domínio); o gatilho do banco apaga as duas colunas quando o pedido chega a um estado final.
+    const antiAbuseKey = (domain: 'address' | 'device', value: string): string => hmacHex(this.config.get('COUPON_FRAUD_HMAC_KEY', { infer: true }), `direct-order-${domain}:${value}`);
+    const directAddressKey = direct && input.mode === 'delivery' && quote.address ? antiAbuseKey('address', `${quote.address.cep}|${quote.address.number.trim().toLowerCase().replace(/\s+/g, '')}`) : null;
+    const directDeviceHash = direct && deviceId ? antiAbuseKey('device', deviceId) : null;
     const lines = quote.priced.map((i) => ({ variantId: i.variantId, quantity: i.quantity }));
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         return await this.db.transaction(async (tx) => {
           // R5 (DT-100): a trava da campanha serializa os pedidos dela; 3 s de espera no máximo, depois 503 `SERVICE_BUSY` (nada reservado, nada cobrado).
           if (quote.campaign) await tx.execute(sql`set local lock_timeout = '3s'`);
-          if (input.paymentMethod === 'on_delivery') await this.assertDirectLimits(tx, principal.userId, directAddressKey, directDeviceHash, finance.totalCents);
+          if (input.paymentMethod === 'on_delivery') await this.assertDirectLimits(tx, principal.userId, quote.store.id, directAddressKey, directDeviceHash, finance.totalCents);
           else await this.assertAccountLimits(tx, principal, input.paymentMethod);
           const [cart] = await tx.select().from(carts).where(eq(carts.id, quote.cartId)).for('update');
           if (!cart || cart.revision !== input.cartRevision) throw errors.conflict('CART_CHANGED', 'Sua sacola mudou', 'Confira os valores antes de pagar.');
@@ -624,7 +637,32 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       .where(eq(orders.id, order.id));
     await this.supersedeLateRequest(tx, order, now);
     await tx.insert(orderEvents).values({ orderId: order.id, fromStatus: order.status, toStatus: to, actor, actorUserId, reason: reason?.slice(0, 200) ?? null });
-    return { event: this.eventOf(order, to, actor, reason, now), refund };
+    const event = this.eventOf(order, to, actor, reason, now);
+    // SEC-235: o cliente é avisado da falta (e de que ficou bloqueado nesta loja) e pode pedir revisão (LGPD art. 20).
+    if (opts.noShow && order.settlement === 'direct') {
+      event.absence = { reason: opts.noShow, blockedInStore: (await this.noShowCount(order.userId, tx, order.storeId)) >= (await this.params.getNumber('nao_comparecimento_bloqueio')) };
+      if (opts.noShow === 'nobody_home') await this.alertStoreAbsences(tx, order.storeId);
+    }
+    return { event, refund };
+  }
+
+  /** SEC-235: loja que marca "cliente ausente" demais (mais de 3 em 7 dias) vai para a caixa de alertas do admin. */
+  private async alertStoreAbsences(tx: Tx, storeId: string): Promise<void> {
+    const [row] = await tx.select({ n: count() }).from(orders).where(and(eq(orders.storeId, storeId), eq(orders.noShowReason, 'nobody_home'), sql`${orders.noShowAt} > now() - interval '7 days'`));
+    if ((row?.n ?? 0) > STORE_ABSENCES_ALERT_AFTER) await this.payments.raiseAlertIn(tx, 'store_no_show_rate', { storeId });
+  }
+
+  /** SEC-235 / LGPD art. 20: o cliente pede a revisão da falta. Repetir não duplica; o admin decide (desfazer pelo desbloqueio ou manter). */
+  async requestNoShowReview(userId: string, orderId: string, message: string | null): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).for('update');
+      if (!order) throw errors.notFound('Pedido não encontrado.');
+      if (!order.noShowAt || order.noShowWaivedAt) throw errors.conflict('NO_SHOW_NOT_FOUND', 'Não há falta para revisar', 'Este pedido não tem registro de falta em aberto.');
+      if (order.noShowReviewRequestedAt) return;
+      await tx.update(orders).set({ noShowReviewRequestedAt: new Date(), noShowReviewNote: message }).where(eq(orders.id, order.id));
+      // O texto do cliente fica no pedido (apagado na exclusão da conta); o alerta leva só o identificador.
+      await this.payments.raiseAlertIn(tx, 'no_show_review_requested', { orderId: order.id, orderNumber: order.number, storeId: order.storeId });
+    });
   }
 
   private eventOf(order: OrderRow, to: OrderStatus, actor: OrderActor, reason: string | null, at: Date): OrderEvent {
@@ -1366,6 +1404,10 @@ export class OrdersService implements OnModuleInit, OnApplicationBootstrap, OnAp
       /** B.1: prazos finais da troca já na entrada do pedido ("Troca até 25/11"); nulos fora do prazo ou sem entrega. */
       exchange: this.exchangeWindowOf(order),
       cancellation: cancelled && order.cancelledAt && order.cancelledBy ? { by: order.cancelledBy, reason: order.cancelReason, at: order.cancelledAt.toISOString() } : null,
+      /** SEC-235: falta registrada neste pedido (só no modo direto) e o pedido de revisão do cliente; nulo sem falta. */
+      noShow: order.noShowAt
+        ? { reason: order.noShowReason!, at: order.noShowAt.toISOString(), reviewRequestedAt: order.noShowReviewRequestedAt?.toISOString() ?? null, waivedAt: order.noShowWaivedAt?.toISOString() ?? null, canRequestReview: !order.noShowReviewRequestedAt && !order.noShowWaivedAt }
+        : null,
       tracking: order.mode !== 'delivery' ? null : order.deliveryBy === 'store' ? storeTracking(order, events) : await this.trackingOf(order),
     };
   }

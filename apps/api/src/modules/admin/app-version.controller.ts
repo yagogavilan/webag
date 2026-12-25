@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Param, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { AdminOnly, Ctx, Public, type RequestContext } from '../../platform/auth/decorators.js';
+import { AdminOnly, Ctx, Public, RequireReauth, type RequestContext } from '../../platform/auth/decorators.js';
 import { errors } from '../../platform/http/app-error.js';
 import { ZodPipe } from '../../platform/http/zod.pipe.js';
 import { RateLimit } from '../../platform/ratelimit/rate-limit.guard.js';
@@ -35,7 +35,9 @@ export class AppVersionController {
     return this.versions.list();
   }
 
+  /** SEC-236: o link vai para todos os aparelhos; exige segundo fator recente (`POST /v1/auth/reauth`) e só aceita os hosts de `APP_DOWNLOAD_HOSTS`. */
   @AdminOnly('maintenance:write')
+  @RequireReauth()
   @Put('admin/app-version/:platform')
   set(@Param('platform') platform: string, @Body(new ZodPipe(releaseSchema)) body: z.infer<typeof releaseSchema>, @Ctx() ctx: RequestContext) {
     if (!(APP_PLATFORMS as readonly string[]).includes(platform)) throw errors.notFound('Plataforma desconhecida.');

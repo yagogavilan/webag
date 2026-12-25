@@ -477,6 +477,13 @@
       "when": 1798181216080,
       "tag": "0067_v12_direct_to_store",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798189505436,
+      "tag": "0068_v12_security_fixes",
+      "breakpoints": true
     }
   ]
 }
