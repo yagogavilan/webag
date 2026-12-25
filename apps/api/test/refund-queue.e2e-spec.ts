@@ -46,6 +46,14 @@ describe('Estorno recusado pelo provedor (SEC-130)', () => {
     const [intent] = await ctx.db.select().from(paymentRefundIntents).where(eq(paymentRefundIntents.attemptId, attempt.id));
     return { order, attempt, intent: intent!, refuse };
   }
+  /**
+   * DT-125: a conciliação pega só 50 estornos pendentes por vez, do mais antigo para o mais novo. O banco é dividido entre os arquivos, então
+   * sobra de outros testes pode encher o lote; o estorno deste teste vai para a frente da fila antes de conciliar.
+   */
+  async function reconcileFirst(intentId: string, now: Date) {
+    await ctx.db.update(paymentRefundIntents).set({ updatedAt: new Date(0) }).where(eq(paymentRefundIntents.id, intentId));
+    await payments.reconcile(now);
+  }
   const alertKinds = async (attemptId: string, open = false) =>
     (await ctx.db.select().from(paymentAlerts).where(eq(paymentAlerts.attemptId, attemptId))).filter((a) => !open || a.resolvedAt === null).map((a) => a.kind);
 
@@ -63,7 +71,7 @@ describe('Estorno recusado pelo provedor (SEC-130)', () => {
 
     // provedor volta; a conciliação depois do backoff conclui com a mesma chave
     vi.restoreAllMocks();
-    await payments.reconcile(new Date(Date.now() + 10 * 60_000));
+    await reconcileFirst(intent.id, new Date(Date.now() + 10 * 60_000));
     const refunds = await ctx.db.select().from(paymentRefunds).where(eq(paymentRefunds.attemptId, attempt.id));
     expect(refunds).toHaveLength(1);
     expect((await ctx.db.select().from(paymentRefundIntents).where(eq(paymentRefundIntents.id, intent.id)))[0]!.status).toBe('done');
@@ -73,7 +81,7 @@ describe('Estorno recusado pelo provedor (SEC-130)', () => {
 
   it('esgota as tentativas: vira `exhausted`, alerta `refund_exhausted`, aparece na fila do admin e some da fila quando concluído por nova tentativa manual', async () => {
     const { attempt, intent } = await cancelledWithRefusedRefund();
-    for (let n = 1; n <= 6; n++) await payments.reconcile(new Date(Date.now() + n * 2 * DAY));
+    for (let n = 1; n <= 6; n++) await reconcileFirst(intent.id, new Date(Date.now() + n * 2 * DAY));
     const exhausted = (await ctx.db.select().from(paymentRefundIntents).where(eq(paymentRefundIntents.id, intent.id)))[0]!;
     expect(exhausted).toMatchObject({ status: 'exhausted', failures: 6 });
     expect(await alertKinds(attempt.id, true)).toContain('refund_exhausted');
@@ -97,7 +105,7 @@ describe('Estorno recusado pelo provedor (SEC-130)', () => {
 
   it('cobertura da Webag: só super admin, com motivo; lança no ledger (dívida da loja), não estorna no provedor e respeita o teto', async () => {
     const { attempt, intent } = await cancelledWithRefusedRefund();
-    for (let n = 1; n <= 6; n++) await payments.reconcile(new Date(Date.now() + n * 2 * DAY));
+    for (let n = 1; n <= 6; n++) await reconcileFirst(intent.id, new Date(Date.now() + n * 2 * DAY));
     const superAdmin = await createAdmin(ctx, 'super_admin');
     const url = `/v1/admin/payments/refund-queue/${intent.id}/cover`;
 

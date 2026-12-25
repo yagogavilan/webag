@@ -1,6 +1,6 @@
 # ADR-022: avisos das lojas (limites por loja e envio de push sem fila externa)
 
-- **Status:** Proposta (implementada na leva B da v1.2; aguarda tech-lead e security)
+- **Status:** Aceita (tech-lead, 2026-12-25; Security aprovou a leva B com ressalvas, DEC-164)
 - **Data:** 2026-12-25
 - **Autor:** backend-dev
 - **Revisores:** tech-lead, security-engineer (dado pessoal, consentimento, push)
@@ -29,3 +29,5 @@ Lojas publicam novidades e avisam quem ativou (WB-413 a 419). Limites por loja (
 ## Consequências
 - Positivas: repetição e queda não duplicam push; desligar ou desativar vale para o agendado.
 - Negativas (dívida): sem retry de push que falhou; recibos do Expo não são conferidos; trava global serializa o envio. Rever ao passar de ~1.000 destinatários por aviso ou com mais de uma réplica ocupada com envio (mover para BullMQ com worker, custo estimado de 2 a 3 dias).
+
+**Nota de 2026-12-25 (correção factual):** desde a DEC-162 o transporte repete uma vez o push que o Expo com certeza não recebeu (conexão recusada, 429, 5xx); tempo esgotado não repete. Continua sem retry posterior e sem conferir recibos. Envio dentro da requisição: DT-127.
