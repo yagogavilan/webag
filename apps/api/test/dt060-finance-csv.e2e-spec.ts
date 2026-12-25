@@ -58,7 +58,7 @@ describe('CSV financeiros do piloto: Receita por pedido e Estornos (DT-060)', ()
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('receita-por-pedido');
     const { keys, rows } = parse(res.text);
-    expect(keys).toEqual(['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago', 'comissao_tipo']);
+    expect(keys).toEqual(['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago', 'comissao_tipo', 'situacao']);
     expect(rows).toHaveLength(1);
     const order = await orderRow(ctx, a.orderId);
     const ledger = ctx.app.get(LedgerService);

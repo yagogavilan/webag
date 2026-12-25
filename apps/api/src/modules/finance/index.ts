@@ -4,4 +4,4 @@ export { CommissionService, type RateInput, type ResolvedCommission } from './co
 export { LedgerService, type OrderBalances } from './ledger.service.js';
 export { computeOrderFinance, estimateProviderFeeCents, MAX_COMMISSION_BP, type OrderFinance, type OrderFinanceInput, type CommissionSource } from './domain/commission.js';
 export { applyBp, pctToBp, allocateProportional } from './domain/money.js';
-export { directResultCents, orderCommissionPct, simulatedCommissionCents, type DirectOrderMoney } from './domain/direct.js';
+export { DIRECT_SITUATION_LABEL, directResultCents, directSituation, orderCommissionPct, simulatedCommissionCents, type DirectOrderMoney } from './domain/direct.js';

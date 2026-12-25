@@ -5,7 +5,7 @@ import { decodeCursor, encodeCursor, parseLimit, timestampCursorBefore, timestam
 import { FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { orders } from '../orders/db/schema.js';
 import { PAID_STATUSES } from '../orders/domain/state.js';
-import { directResultCents, simulatedCommissionCents } from './domain/direct.js';
+import { directResultCents, directSituation, simulatedCommissionCents } from './domain/direct.js';
 
 const money = (amount: number) => ({ amount, currency: 'BRL' as const });
 /** Dia civil de Brasília: `from` e `to` inclusivos (o fim vira o início do dia seguinte). */
@@ -246,20 +246,22 @@ export class StoreFinanceService {
       const l = byOrder.get(o.id);
       const payoutStatus: PayoutStatus = o.status !== 'delivered' || !o.deliveredAt ? 'pending' : Date.now() - o.deliveredAt.getTime() < graceMs ? 'in_grace' : 'released';
       const direct = o.settlement === 'direct';
+      // RN-T04: pedido do teste ainda não entregue (ou recusado/cancelado) não conta: todos os valores zerados (BUG-054).
+      const counts = !direct || directSituation(o.status) === 'counted';
       return {
         orderId: o.id,
         number: o.number,
         paidAt: o.paidAt!.toISOString(),
         orderStatus: o.status,
-        gross: money(o.subtotalCents - o.storeCouponCents),
-        commission: money(direct ? simulatedCommissionCents(o) : o.commissionCents),
+        gross: money(counts ? o.subtotalCents - o.storeCouponCents : 0),
+        commission: money(!direct ? o.commissionCents : counts ? simulatedCommissionCents(o) : 0),
         providerFee: money(l?.provider_fee ?? 0),
-        refunds: money(direct ? o.directRefundedCents : (l?.refunded ?? 0)),
-        net: money(direct ? directResultCents(o) : (l?.net ?? 0)),
+        refunds: money(!direct ? (l?.refunded ?? 0) : counts ? o.directRefundedCents : 0),
+        net: money(!direct ? (l?.net ?? 0) : counts ? directResultCents(o) : 0),
         payoutStatus: direct ? ('direct' as const) : payoutStatus,
         settlement: o.settlement,
         commissionSimulated: direct,
-        deliveryFee: money(o.deliveryFeeCents),
+        deliveryFee: money(counts ? o.deliveryFeeCents : 0),
       };
     });
   }

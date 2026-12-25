@@ -515,6 +515,61 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       expect(lines.map((r) => cents(r, 'vendas')).sort((a, b) => a - b)).toEqual([0, 6_000, 8_000]);
     });
 
+    it('pedido aberto ou morto sai zerado em extrato e CSVs; só o entregue conta; nada foi pago no app (BUG-054, BUG-055, WB-417 C4/C5)', async () => {
+      const shop = await directShop([{ name: 'Caneca', priceCents: 5_000, stock: 10 }]);
+      // Retirada (sem taxa de entrega): 2 entregues, 2 recebidos, 1 cancelado.
+      const pickup = async () => {
+        const user = await createCustomer(ctx);
+        await addToCart(ctx, user, shop.variants[0]!, 1).expect(200);
+        const res = await place(user, undefined);
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        return { user, orderId: res.body.id as string, code: res.body.pickup.code as string };
+      };
+      for (let i = 0; i < 2; i += 1) {
+        const o = await pickup();
+        await storeAct(shop, o.orderId, 'accept').expect(200);
+        await storeAct(shop, o.orderId, 'status', { status: 'ready_for_pickup' }).expect(200);
+        await storeAct(shop, o.orderId, 'status', { status: 'delivered', pickupCode: o.code }).expect(200);
+      }
+      await pickup();
+      await pickup();
+      const dead = await pickup();
+      await ctx.http.post(`/v1/orders/${dead.orderId}/cancel`).set(auth(dead.user)).send({}).expect(200);
+
+      const get = (url: string, who: { accessToken: string } = shop.owner) => ctx.http.get(url).set(auth(who)).expect(200);
+      const summary = (await get(`/v1/stores/${shop.store.id}/finance/summary?${period()}`)).body;
+      expect(summary.simulated).toMatchObject({ orders: 2, commission: { amount: 1_000 }, result: { amount: 9_000 } });
+
+      // Extrato em JSON (tela): o que não foi entregue aparece, com os valores zerados.
+      const data = (await get(`/v1/stores/${shop.store.id}/finance/statement?${period()}&settlement=direct`)).body.data as { orderStatus: string; gross: { amount: number }; commission: { amount: number }; refunds: { amount: number }; net: { amount: number }; deliveryFee: { amount: number } }[];
+      expect(data).toHaveLength(5);
+      for (const line of data.filter((l) => l.orderStatus !== 'delivered')) expect([line.gross.amount, line.commission.amount, line.refunds.amount, line.net.amount, line.deliveryFee.amount]).toEqual([0, 0, 0, 0, 0]);
+      expect(data.reduce((a, l) => a + l.commission.amount, 0)).toBe(1_000);
+      expect(data.reduce((a, l) => a + l.net.amount, 0)).toBe(9_000);
+
+      const parse = (text: string) => {
+        const [header, ...rows] = text.slice(1).trim().split('\r\n').map((l) => l.split(';'));
+        return rows.map((row) => Object.fromEntries(header!.map((h, i) => [h, row[i]!])));
+      };
+      const cents = (v: string) => Math.round(Number(v.replace(',', '.')) * 100);
+      const sum = (rows: Record<string, string>[], column: string) => rows.reduce((a, r) => a + cents(r[column]!), 0);
+
+      const statement = parse((await get(`/v1/stores/${shop.store.id}/finance/statement.csv?${period()}`)).text);
+      expect([sum(statement, 'vendas'), sum(statement, 'comissao'), sum(statement, 'liquido')]).toEqual([10_000, 1_000, 9_000]);
+      expect(statement.map((r) => r.situacao).sort()).toEqual(['ainda não conta', 'ainda não conta', 'não conta', 'sem repasse (simulado)', 'sem repasse (simulado)']);
+      for (const row of statement.filter((r) => r.status_pedido !== 'delivered')) for (const column of ['vendas', 'entrega', 'estornos', 'comissao', 'liquido']) expect(row[column], `${row.status_pedido}.${column}`).toBe('0,00');
+
+      const revenue = parse((await get(`/v1/admin/reports/finance/revenue.csv?${period()}&storeId=${shop.store.id}`, finance)).text);
+      expect(Object.keys(revenue[0]!).at(-1)).toBe('situacao');
+      expect([sum(revenue, 'bruto'), sum(revenue, 'comissao'), sum(revenue, 'liquido_lojista'), sum(revenue, 'total_pago')]).toEqual([10_000, 1_000, 9_000, 0]);
+      expect(revenue.map((r) => r.situacao).sort()).toEqual(['ainda não conta', 'ainda não conta', 'não conta', 'sem repasse (simulado)', 'sem repasse (simulado)']);
+      for (const row of revenue) {
+        expect(cents(row.bruto!) + cents(row.taxa_entrega!) - cents(row.estornos!) - cents(row.comissao!)).toBe(cents(row.liquido_lojista!));
+        for (const column of ['cupom_loja', 'cupom_plataforma', 'taxa_servico', 'application_fee', 'taxa_provedor', 'total_pago']) expect(row[column], column).toBe('0,00');
+        if (row.status !== 'delivered') for (const column of ['bruto', 'taxa_entrega', 'estornos', 'comissao', 'liquido_lojista']) expect(row[column], `${row.status}.${column}`).toBe('0,00');
+      }
+    });
+
     it('devolução de um entre dois itens: sai o valor do item, volta só a comissão dele', async () => {
       const shop = await directShop([{ name: 'Blusa', priceCents: 6_000, stock: 3 }, { name: 'Meia', priceCents: 2_000, stock: 3 }]);
       const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });

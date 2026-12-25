@@ -7,7 +7,7 @@ import { ZodPipe } from '../../platform/http/zod.pipe.js';
 import { RateLimit } from '../../platform/ratelimit/rate-limit.guard.js';
 import { AuditService } from '../admin/index.js';
 import { errors } from '../../platform/http/app-error.js';
-import { isDeadDirectOrder } from './domain/direct.js';
+import { DIRECT_SITUATION_LABEL, directSituation } from './domain/direct.js';
 import { StoreFinanceService, type StatementLine } from './store-finance.service.js';
 import { limitQuery } from '../../platform/http/pagination.js';
 
@@ -28,20 +28,19 @@ const reais = (cents: number): string => (cents / 100).toFixed(2).replace('.', '
 /** Neutraliza fórmulas de planilha (`=`, `+`, `-`, `@`) como na exportação da auditoria. */
 const cell = (value: string): string => csvCell(value);
 const BOM = String.fromCharCode(0xfeff);
-const PAYOUT_LABEL = { pending: 'a receber', in_grace: 'em carencia', released: 'liberado', direct: 'sem repasse (simulado)' } as const;
+const PAYOUT_LABEL = { pending: 'a receber', in_grace: 'em carencia', released: 'liberado' } as const;
 
 /**
  * `entrega` é a taxa que fica com a loja: só no teste (a loja entrega e recebe direto). Ali vale `vendas + entrega - estornos - comissao =
- * liquido`; por isso o pedido simulado cancelado ou recusado sai com vendas e entrega zeradas. Em venda real a taxa é da Webag (sai 0).
- * A coluna vai no fim para não deslocar as que já existiam.
+ * liquido`, e o pedido ainda não entregue, recusado ou cancelado sai zerado (as linhas já vêm assim do serviço). Em venda real a taxa é da
+ * Webag (sai 0). A coluna vai no fim para não deslocar as que já existiam. `pago_em`, no teste, é a data em que o pedido foi recebido.
  */
 function statementCsv(lines: StatementLine[]): string {
   const header = ['pedido', 'pago_em', 'status_pedido', 'vendas', 'comissao', 'taxa_provedor', 'estornos', 'liquido', 'situacao', 'comissao_tipo', 'entrega'];
   const rows = lines.map((l) => {
-    const dead = l.commissionSimulated && isDeadDirectOrder(l.orderStatus);
-    const gross = dead ? 0 : l.gross.amount;
-    const delivery = l.commissionSimulated && !dead ? l.deliveryFee.amount : 0;
-    return [cell(l.number), l.paidAt, l.orderStatus, reais(gross), reais(l.commission.amount), reais(l.providerFee.amount), reais(l.refunds.amount), reais(l.net.amount), PAYOUT_LABEL[l.payoutStatus], l.commissionSimulated ? 'simulada' : 'real', reais(delivery)].join(';');
+    const delivery = l.commissionSimulated ? l.deliveryFee.amount : 0;
+    const situation = l.payoutStatus === 'direct' ? DIRECT_SITUATION_LABEL[directSituation(l.orderStatus)] : PAYOUT_LABEL[l.payoutStatus];
+    return [cell(l.number), l.paidAt, l.orderStatus, reais(l.gross.amount), reais(l.commission.amount), reais(l.providerFee.amount), reais(l.refunds.amount), reais(l.net.amount), situation, l.commissionSimulated ? 'simulada' : 'real', reais(delivery)].join(';');
   });
   return `${BOM}${[header.join(';'), ...rows].join('\r\n')}\r\n`;
 }

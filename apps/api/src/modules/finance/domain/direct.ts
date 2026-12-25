@@ -15,6 +15,15 @@ export const isDeadDirectOrder = (status: string): boolean => status === 'cancel
 
 export const simulatedCommissionCents = (o: Omit<DirectOrderMoney, 'totalCents' | 'directRefundedCents'>): number => (isDeadDirectOrder(o.status) ? 0 : o.commissionCents - o.commissionReturnedCents);
 
+/**
+ * RN-T04 nos extratos e CSVs: a linha só soma quando o pedido foi ENTREGUE; aberto (ainda pode não acontecer) ou morto (recusado ou
+ * cancelado) aparece zerado (BUG-054, WB-417 C4/C5). O detalhe do pedido segue mostrando a conta congelada (WB-417 C1).
+ */
+export type DirectSituation = 'counted' | 'open' | 'dead';
+export const directSituation = (status: string): DirectSituation => (status === 'delivered' ? 'counted' : isDeadDirectOrder(status) ? 'dead' : 'open');
+/** Coluna `situacao` dos CSVs para pedido sem pagamento no app. */
+export const DIRECT_SITUATION_LABEL: Record<DirectSituation, string> = { counted: 'sem repasse (simulado)', open: 'ainda não conta', dead: 'não conta' };
+
 /** Resultado da loja = total - devolvido - comissão que sobrou. */
 export const directResultCents = (o: DirectOrderMoney): number => (isDeadDirectOrder(o.status) ? 0 : o.totalCents - o.directRefundedCents - simulatedCommissionCents(o));
 

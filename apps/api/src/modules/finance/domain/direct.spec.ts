@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directResultCents, orderCommissionPct, simulatedCommissionCents } from './direct.js';
+import { DIRECT_SITUATION_LABEL, directResultCents, directSituation, orderCommissionPct, simulatedCommissionCents } from './direct.js';
 
 const order = { status: 'delivered', totalCents: 10_500, commissionCents: 1_000, commissionReturnedCents: 0, directRefundedCents: 0 };
 
@@ -19,6 +19,21 @@ describe('resultado simulado do pedido direto (DEC-161 B2)', () => {
   it.each(['cancelled', 'refused'])('pedido %s não conta', (status) => {
     expect(directResultCents({ ...order, status })).toBe(0);
     expect(simulatedCommissionCents({ ...order, status })).toBe(0);
+  });
+});
+
+describe('situação da linha do teste nos extratos (RN-T04, BUG-054)', () => {
+  it.each([
+    ['delivered', 'sem repasse (simulado)'],
+    ['received', 'ainda não conta'],
+    ['accepted', 'ainda não conta'],
+    ['in_preparation', 'ainda não conta'],
+    ['out_for_delivery', 'ainda não conta'],
+    ['ready_for_pickup', 'ainda não conta'],
+    ['refused', 'não conta'],
+    ['cancelled', 'não conta'],
+  ])('%s: %s', (status, label) => {
+    expect(DIRECT_SITUATION_LABEL[directSituation(status)]).toBe(label);
   });
 });
 

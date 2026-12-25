@@ -5,6 +5,7 @@ import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../../platform/http/pagination.js';
 import { alertKindInfo, FeatureFlagsService } from '../admin/index.js';
+import { DIRECT_SITUATION_LABEL, directSituation } from '../finance/index.js';
 
 export interface ReportFilters {
   from: string;
@@ -428,7 +429,7 @@ export class ReportsService {
   }
 
   /**
-   * R1 "Receita por pedido": uma linha por pedido PAGO no período (data do pagamento, dia de Brasília): bruto, cupom da loja, cupom da plataforma,
+   * R1 "Receita por pedido": uma linha por pedido PAGO no período (data do pagamento, dia de Brasília; no teste, data de recebimento): bruto, cupom da loja, cupom da plataforma,
    * comissão, taxa de entrega, taxa de serviço, `application_fee`, taxa do provedor, líquido da loja, estornos e status. Os valores do pedido
    * vêm do snapshot do pedido; taxa do provedor, líquido e estornos vêm do LEDGER (fonte da verdade, RN-10). Valores em reais (vírgula).
    */
@@ -462,10 +463,16 @@ export class ReportsService {
       where ${where}
       order by o.paid_at, o.id limit ${CSV_MAX_ROWS}`);
     const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-    const header = ['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago', 'comissao_tipo'];
-    const lines = res.rows.map((r) =>
-      [csvCell(r.number), csvCell(r.store_name ?? ''), new Date(r.paid_at).toISOString(), csvCell(r.status), reais(r.subtotal), reais(r.store_coupon), reais(r.platform_discount), reais(r.commission), reais(r.delivery_fee), reais(r.service_fee), reais(r.application_fee), reais(r.provider_fee), reais(r.merchant_net), reais(r.refunded), reais(r.total), r.settlement === 'direct' ? 'simulada' : 'real'].join(';'),
-    );
+    const header = ['pedido', 'loja', 'pago_em', 'status', 'bruto', 'cupom_loja', 'cupom_plataforma', 'comissao', 'taxa_entrega', 'taxa_servico', 'application_fee', 'taxa_provedor', 'liquido_lojista', 'estornos', 'total_pago', 'comissao_tipo', 'situacao'];
+    const lines = res.rows.map((r) => {
+      // Pedido do teste (design §4.2): nada foi pago no app (`total_pago` 0,00, BUG-055) e só o entregue soma (BUG-054). Cupons, taxa de serviço,
+      // application_fee e tarifa não existem no modo direto; `bruto` = produtos menos cupom da loja, como `vendas` no extrato do lojista.
+      const situation = r.settlement === 'direct' ? directSituation(r.status) : null;
+      const counted = (cents: number) => (situation === null || situation === 'counted' ? cents : 0);
+      const inApp = (cents: number) => (situation === null ? cents : 0);
+      const gross = situation === null ? r.subtotal : counted(r.subtotal - r.store_coupon);
+      return [csvCell(r.number), csvCell(r.store_name ?? ''), new Date(r.paid_at).toISOString(), csvCell(r.status), reais(gross), reais(inApp(r.store_coupon)), reais(inApp(r.platform_discount)), reais(counted(r.commission)), reais(counted(r.delivery_fee)), reais(inApp(r.service_fee)), reais(inApp(r.application_fee)), reais(inApp(r.provider_fee)), reais(counted(r.merchant_net)), reais(counted(r.refunded)), reais(inApp(r.total)), situation === null ? 'real' : 'simulada', situation === null ? '' : DIRECT_SITUATION_LABEL[situation]].join(';');
+    });
     return { csv: `${CSV_BOM}${[header.join(';'), ...lines].join('\r\n')}\r\n`, rows: res.rows.length };
   }
 
