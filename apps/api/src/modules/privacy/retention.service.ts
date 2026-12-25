@@ -62,12 +62,13 @@ export class RetentionService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   private async execute(id: string, now: Date): Promise<RetentionResult> {
-    const [accessMonths, photoDays, rejectedDays, durableDays, blockYears] = await Promise.all([
+    const [accessMonths, photoDays, rejectedDays, durableDays, blockYears, noticeDays] = await Promise.all([
       this.params.getNumber('retencao_log_acesso_meses'),
       this.params.getNumber('retencao_foto_troca_dias'),
       this.params.getNumber('retencao_loja_reprovada_dias'),
       this.params.getNumber('troca_defeito_duravel_dias'),
       this.params.getNumber('retencao_bloqueio_anos'),
+      this.params.getNumber('retencao_aviso_destinatario_dias'),
     ]);
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
     const counts: Record<string, number> = {};
@@ -90,6 +91,8 @@ export class RetentionService implements OnApplicationBootstrap, OnApplicationSh
     await step('oauthStates', () => this.purge('payment_oauth_states', sql`expires_at < ${ago(1).toISOString()}::timestamptz`));
     await step('invitations', () => this.purge('invitations', sql`coalesce(used_at, revoked_at, expires_at) < ${ago(30).toISOString()}::timestamptz and (used_at is not null or revoked_at is not null or expires_at < ${now.toISOString()}::timestamptz)`));
     await step('webhookEvents', () => this.purge('webhook_events', sql`status in ('processed','discarded') and received_at < ${ago(90).toISOString()}::timestamptz`));
+    // SEC-243: "quem recebeu qual aviso de qual loja" é perfil de interesse; a finalidade (1 push por aviso e teto semanal) acaba em 7 dias.
+    await step('storeNoticeRecipients', () => this.storeNoticeRecipients(ago(noticeDays)));
     await step('exportLinks', () => this.purge('data_export_links', sql`expires_at < ${ago(1).toISOString()}::timestamptz`));
     await step('exchangePhotos', () => this.exchangePhotos(ago(photoDays)));
     await step('rejectedStoreDocuments', () => this.rejectedStoreDocuments(ago(rejectedDays)));
@@ -109,6 +112,20 @@ export class RetentionService implements OnApplicationBootstrap, OnApplicationSh
     let total = 0;
     for (;;) {
       const res = await this.db.execute(sql`delete from ${sql.identifier(table)} where id in (select id from ${sql.identifier(table)} where ${where} limit ${BATCH})`);
+      total += res.rowCount ?? 0;
+      if ((res.rowCount ?? 0) < BATCH) return total;
+    }
+  }
+
+  /** Só de aviso já encerrado (o agendado ou em envio ainda precisa da marca). O total enviado continua em `store_notices.recipients_count`. */
+  private async storeNoticeRecipients(cutoff: Date): Promise<number> {
+    let total = 0;
+    for (;;) {
+      const res = await this.db.execute(sql`
+        delete from store_notice_recipients where (notice_id, user_id) in (
+          select r.notice_id, r.user_id from store_notice_recipients r join store_notices n on n.id = r.notice_id
+          where n.status not in ('scheduled', 'sending') and coalesce(r.sent_at, n.sent_at, n.created_at) < ${cutoff.toISOString()}::timestamptz
+          limit ${BATCH})`);
       total += res.rowCount ?? 0;
       if ((res.rowCount ?? 0) < BATCH) return total;
     }

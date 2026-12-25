@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { PushTransport } from '../src/modules/notifications/index.js';
 import { NoticeDispatchService } from '../src/modules/notices/index.js';
 import { DataExportService } from '../src/modules/privacy/data-export.service.js';
+import { RetentionService } from '../src/modules/privacy/retention.service.js';
 import { auditLog, mediaAssets, storeFollows, storeMembers, storeNoticeRecipients, storeNotices, userRoles } from '../src/platform/database/schema.js';
 import { bearer, createTestApp, uniqueTag, type TestContext } from './helpers/app.js';
 import { isolatedPoint, makeStore, northOf } from './helpers/discovery.js';
@@ -328,5 +329,30 @@ describe('v1.2: novidades das lojas', () => {
     const csv = await ctx.http.get(`/v1/admin/reports/test-summary.csv?from=${today}&to=${today}`).set(auth(ops)).expect(200);
     expect(csv.text).toContain(s.name);
     expect(csv.text).toContain('TOTAL');
+  });
+
+  it('SEC-243: a retenção apaga o registro de quem recebeu depois do prazo e mantém o recente e o aviso ainda na fila', async () => {
+    const s = await shop();
+    const DAY = 86_400_000;
+    const [old, recent, neverSent] = [await follower(s, false), await follower(s, false), await follower(s, false)];
+    const notice = async (status: 'sent' | 'scheduled', ageDays: number) => {
+      const at = new Date(Date.now() - ageDays * DAY);
+      const [row] = await ctx.db.insert(storeNotices).values({ storeId: s.id, authorUserId: s.owner.userId, text: `Retenção ${status} ${ageDays}`, status, createdAt: at, sentAt: status === 'sent' ? at : null, scheduledFor: status === 'scheduled' ? new Date(Date.now() + 365 * DAY) : null }).returning();
+      return row!.id;
+    };
+    const [oldNotice, recentNotice, queued] = [await notice('sent', 31), await notice('sent', 6), await notice('scheduled', 40)];
+    await ctx.db.insert(storeNoticeRecipients).values([
+      { noticeId: oldNotice, userId: old.userId, status: 'sent', sentAt: new Date(Date.now() - 31 * DAY) },
+      { noticeId: oldNotice, userId: neverSent.userId, status: 'no_device' },
+      { noticeId: recentNotice, userId: recent.userId, status: 'sent', sentAt: new Date(Date.now() - 6 * DAY) },
+      { noticeId: queued, userId: old.userId, status: 'pending' },
+    ]);
+
+    const result = await ctx.app.get(RetentionService).run();
+    expect(result.errors).toEqual([]);
+    expect(result.counts.storeNoticeRecipients).toBeGreaterThanOrEqual(2);
+    const left = async (noticeId: string) => (await ctx.db.select().from(storeNoticeRecipients).where(eq(storeNoticeRecipients.noticeId, noticeId))).length;
+    expect([await left(oldNotice), await left(recentNotice), await left(queued)]).toEqual([0, 1, 1]);
+    await ctx.db.update(storeNotices).set({ status: 'cancelled' }).where(eq(storeNotices.id, queued));
   });
 });
