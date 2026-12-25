@@ -1,4 +1,4 @@
-import type { AdminPromoPage, AdminPromoPageList, AdminStoreNoticeDetail, AdminStoreNoticeItem, AdminStoreNoticeList, CreatePromoPageRequest, NoticeDefaults, NoticeLimitChange, NoticeLimitValues, NoticePushState, NoticeStatus, PromoItemRef, TestSummaryReport, TestSummaryRow, UpdatePromoPageRequest } from '@webag/shared';
+import type { AdminProductPage, AdminPromoPage, AdminPromoPageList, AdminStoreNoticeDetail, AdminStoreNoticeItem, AdminStoreNoticeList, CreatePromoPageRequest, NoticeDefaults, NoticeLimitChange, NoticeLimitValues, NoticePushState, NoticeStatus, PromoItemRef, TestSummaryReport, TestSummaryRow, UpdatePromoPageRequest } from '@webag/shared';
 import { apiDownload, apiRequest } from './client';
 
 /** v1.2, leva B (contrato 0.7.0): páginas de promoção, notificações das lojas (WB-419) e números do teste (WB-405). */
@@ -35,6 +35,9 @@ export const testSummaryApi = {
   get: (from: string, to: string) => apiRequest<TestSummaryReport>(A, 'admin/reports/test-summary', { query: { from, to } }),
   export: (from: string, to: string) => apiDownload(A, 'admin/reports/test-summary.csv', { from, to }),
 };
+
+/** Busca para escolher os itens da página: só produto ativo (os pausados não aparecem no app). */
+export const searchProducts = (q: string) => apiRequest<AdminProductPage>(A, 'admin/products', { query: { q, status: 'active', limit: 20 } });
 
 export const campaignKeys = {
   promoPages: ['admin', 'promo-pages'] as const,

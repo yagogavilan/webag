@@ -7,19 +7,19 @@ import { PageHeader } from '@/components/panel/page-header';
 import { useSession } from '@/components/panel/session-context';
 import { Badge, Banner, Button, Dialog, EmptyState, NoAccessState, QueryBoundary, SelectField, Switch, TabPanel, Tabs, TextField, cx, ui, useToast } from '@/components/ui';
 import k from '@/components/panel/kit.module.css';
-import { ImageCropper } from '@/features/lojista/image-cropper';
 import { adminApi, keys, type City } from '@/lib/api/admin';
 import { adminStoresApi } from '@/lib/api/admin-stores';
-import { campaignKeys, promoApi } from '@/lib/api/admin-campaigns';
+import { campaignKeys, promoApi, type AdminPromoPage } from '@/lib/api/admin-campaigns';
 import { adminDirectApi, adminDirectKeys } from '@/lib/api/admin-direct';
 import { ApiError } from '@/lib/api/errors';
 import { marketingApi, marketingKeys, type AdminBanner, type CreateBannerRequest, type Highlight } from '@/lib/api/admin-marketing';
 import { saveErrorMessage } from '@/lib/api/messages';
 import { formatDateTime, formatPct, fromLocalInput, toLocalInput } from '@/lib/format';
-import { decodeImage } from '@/lib/image/prepare';
 import { tid } from '@/lib/testid';
 import { useNow } from '@/lib/use-now';
 import { PhonePreview } from './banner-preview';
+import { BannerImageField, type PickedImage } from './image-field';
+import { PromoForm, PromoList } from './promo-pages';
 import m from './marketing.module.css';
 
 const T = (id: string) => tid('banners', id);
@@ -81,30 +81,77 @@ function Thumb({ url }: { url: string | null }) {
 
 export function BannersPage() {
   const { canView, canEdit } = useSession();
-  const [tab, setTab] = useState<'banners' | 'highlights'>('banners');
+  const [tab, setTab] = useState<'banners' | 'promo' | 'highlights'>('banners');
   const [editing, setEditing] = useState<AdminBanner | 'new' | null>(null);
+  // "Criar banner" de uma página de promoção: o banner novo já nasce apontando para ela.
+  const [fromPage, setFromPage] = useState<{ id: string; title: string } | null>(null);
+  const [promo, setPromo] = useState<AdminPromoPage | 'new' | null>(null);
+  const [published, setPublished] = useState<AdminPromoPage | null>(null);
+  const toast = useToast();
   const [addingHighlight, setAddingHighlight] = useState(false);
   const cities = useQuery({ queryKey: keys.cities, queryFn: adminApi.cities, enabled: canView('banners') });
   if (!canView('banners')) return <NoAccessState />;
   const editable = canEdit('banners');
+  const bannerFor = (page: { id: string; title: string }) => {
+    setPublished(null);
+    setFromPage(page);
+    setEditing('new');
+  };
   return (
     <div className={k.page}>
       <PageHeader
         title="Banners e destaques"
-        description="Promova lojas, produtos e cupons na Início do app, sem publicar uma versão."
+        description="Banners, páginas de promoção e destaques da Início do app, sem publicar uma versão."
         action={
           editable ? (
             tab === 'banners' ? (
               <Button onClick={() => setEditing('new')} data-testid={T('new-banner')}>Novo banner</Button>
+            ) : tab === 'promo' ? (
+              <Button onClick={() => setPromo('new')} data-testid={T('new-promo')}>Nova página</Button>
             ) : (
               <Button onClick={() => setAddingHighlight(true)} data-testid={T('highlight-add')}>Adicionar destaque</Button>
             )
           ) : null
         }
       />
-      <Tabs label="Banners e destaques" value={tab} onChange={setTab} tabs={[{ id: 'banners', label: 'Banners', testId: T('tab-banners') }, { id: 'highlights', label: 'Destaques', testId: T('tab-highlights') }]} />
-      <TabPanel id={tab}>{tab === 'banners' ? <BannerList cities={cities.data?.data ?? []} editable={editable} onEdit={setEditing} onNew={() => setEditing('new')} /> : <HighlightList cities={cities.data?.data ?? []} editable={editable} />}</TabPanel>
-      {editing ? <BannerForm banner={editing === 'new' ? null : editing} cities={cities.data?.data ?? []} onClose={() => setEditing(null)} /> : null}
+      <Tabs label="Banners e destaques" value={tab} onChange={setTab} tabs={[{ id: 'banners', label: 'Banners', testId: T('tab-banners') }, { id: 'promo', label: 'Páginas de promoção', testId: T('tab-promo') }, { id: 'highlights', label: 'Destaques', testId: T('tab-highlights') }]} />
+      <TabPanel id={tab}>
+        {tab === 'banners' ? (
+          <BannerList cities={cities.data?.data ?? []} editable={editable} onEdit={setEditing} onNew={() => setEditing('new')} />
+        ) : tab === 'promo' ? (
+          <PromoList editable={editable} onEdit={setPromo} onNew={() => setPromo('new')} onCreateBanner={bannerFor} />
+        ) : (
+          <HighlightList cities={cities.data?.data ?? []} editable={editable} />
+        )}
+      </TabPanel>
+      {editing ? <BannerForm banner={editing === 'new' ? null : editing} fromPage={editing === 'new' ? fromPage : null} cities={cities.data?.data ?? []} onClose={() => { setEditing(null); setFromPage(null); }} /> : null}
+      {promo ? (
+        <PromoForm
+          page={promo === 'new' ? null : promo}
+          cities={cities.data?.data ?? []}
+          onClose={() => setPromo(null)}
+          onSaved={(saved, created) => {
+            setPromo(null);
+            if (created) setPublished(saved);
+            else toast.show('Página salva.');
+          }}
+        />
+      ) : null}
+      {published ? (
+        <Dialog
+          title="Página publicada."
+          onClose={() => setPublished(null)}
+          testId={T('promo-published')}
+          actions={
+            <>
+              <Button onClick={() => bannerFor(published)} data-testid={T('promo-published-banner')}>Criar banner para ela</Button>
+              <Button variant="text" onClick={() => setPublished(null)}>Fechar</Button>
+            </>
+          }
+        >
+          <p className="wb-text-body" style={{ margin: 0 }}>Ela só aparece no app quando um banner ou link levar até ela.</p>
+        </Dialog>
+      ) : null}
       {addingHighlight ? <HighlightForm cities={cities.data?.data ?? []} onClose={() => setAddingHighlight(false)} /> : null}
     </div>
   );
@@ -278,11 +325,11 @@ function DestinationPicker({ type, value, code, onValue, onCode, error }: { type
   );
 }
 
-function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; cities: City[]; onClose: () => void }) {
+function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner | null; fromPage: { id: string; title: string } | null; cities: City[]; onClose: () => void }) {
   const client = useQueryClient();
   const toast = useToast();
-  const [title, setTitle] = useState(banner?.title ?? '');
-  const [destType, setDestType] = useState<DestType>(banner?.destination.type ?? 'store');
+  const [title, setTitle] = useState(banner?.title ?? fromPage?.title ?? '');
+  const [destType, setDestType] = useState<DestType>(banner?.destination.type ?? (fromPage ? 'promo' : 'store'));
   const max = useMaxLive(true);
   const paymentMode = useQuery({ queryKey: adminDirectKeys.paymentMode, queryFn: adminDirectApi.paymentMode });
   const existingBanners = useQuery({ queryKey: marketingKeys.banners, queryFn: marketingApi.banners });
@@ -290,13 +337,12 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
   // No teste não há cupom (RN-T06): o destino some, salvo num banner que já o usa.
   // Campanha (lista automática por `code`) fica fora do painel durante o teste, com os cupons desligados (DEC-162).
   const destTypes = (Object.keys(DEST_LABEL) as DestType[]).filter((t) => banner?.destination.type === t || (t !== 'campaign' && (t !== 'coupon' || paymentMode.data?.inApp !== false)));
-  const [destId, setDestId] = useState(banner?.destination.id ?? '');
+  const [destId, setDestId] = useState(banner?.destination.id ?? fromPage?.id ?? '');
   const [destCode, setDestCode] = useState(banner?.destination.code ?? '');
   const [cityId, setCityId] = useState(banner?.cityId ?? '');
   const [startsAt, setStartsAt] = useState(banner ? toLocalInput(banner.startsAt) : '');
   const [endsAt, setEndsAt] = useState(banner ? toLocalInput(banner.endsAt) : '');
-  const [picked, setPicked] = useState<File | null>(null);
-  const [image, setImage] = useState<{ assetId: string; preview: string } | null>(null);
+  const [image, setImage] = useState<PickedImage | null>(null);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -305,41 +351,12 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
   const existing = banner ? smallest(banner.image.urls) : null;
   const preview = image?.preview ?? existing;
 
-  const dirty = Boolean(image) || title !== (banner?.title ?? '') || destType !== (banner?.destination.type ?? 'store') || destId !== (banner?.destination.id ?? '') || destCode !== (banner?.destination.code ?? '') || cityId !== (banner?.cityId ?? '') || startsAt !== (banner ? toLocalInput(banner.startsAt) : '') || endsAt !== (banner ? toLocalInput(banner.endsAt) : '');
+  const dirty = Boolean(image) || title !== (banner?.title ?? fromPage?.title ?? '') || destType !== (banner?.destination.type ?? (fromPage ? 'promo' : 'store')) || destId !== (banner?.destination.id ?? fromPage?.id ?? '') || destCode !== (banner?.destination.code ?? '') || cityId !== (banner?.cityId ?? '') || startsAt !== (banner ? toLocalInput(banner.startsAt) : '') || endsAt !== (banner ? toLocalInput(banner.endsAt) : '');
   const close = () => (dirty ? setDiscarding(true) : onClose());
-
-  async function choose(file: File) {
-    const fail = (message: string) => setErrors((x) => ({ ...x, image: message }));
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return fail('Use JPG, PNG ou WebP.');
-    if (file.size > 5 * 1024 * 1024) return fail(`A imagem tem ${(file.size / 1048576).toFixed(1).replace('.', ',')} MB. O máximo é 5 MB.`);
-    try {
-      const bitmap = await decodeImage(file);
-      if (bitmap.width < 800 || bitmap.height < 400) return fail(`A imagem tem ${bitmap.width} x ${bitmap.height}. Use pelo menos 800 x 400 para não ficar borrada.`);
-    } catch {
-      // Sem como medir aqui: o recorte abre e diz se não conseguir ler o arquivo.
-    }
-    setErrors((x) => ({ ...x, image: '' }));
-    setPicked(file);
-  }
-
-  async function accept(prepared: { blob: Blob }) {
-    setPicked(null);
-    setUploading(true);
-    setFormError(null);
-    try {
-      const assetId = await marketingApi.uploadBannerImage(prepared.blob, 'banner.jpg');
-      setImage({ assetId, preview: URL.createObjectURL(prepared.blob) });
-      setErrors((e) => ({ ...e, image: '' }));
-    } catch (error) {
-      setFormError(error instanceof Error && !('status' in error) ? error.message : 'A imagem não subiu. O que você preencheu continua aqui.');
-    } finally {
-      setUploading(false);
-    }
-  }
 
   function validate(): boolean {
     const next: Record<string, string> = {};
-    if (!banner && !image) next.image = 'Escolha uma imagem.';
+    if (!banner && !image) next.image = 'Escolha a imagem do banner.';
     if (title.trim().length < 1) next.title = 'Escreva o título do banner.';
     if (NEEDS_ID.includes(destType) && !destId) next.dest = 'Escolha onde o banner leva.';
     if ((destType === 'coupon' || destType === 'campaign') && !destCode) next.dest = 'Escolha onde o banner leva.';
@@ -412,20 +429,7 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
       >
         <div className={k.form}>
           {formError ? <Banner tone="danger" testId={T('form-error')}>{formError}</Banner> : null}
-          <div>
-            <p className="wb-text-label" style={{ margin: '0 0 4px' }}>Imagem (proporção 2 por 1)</p>
-            <p className={cx('wb-text-caption', k.muted)} style={{ margin: '0 0 8px' }}>1200 x 600 px. JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas.</p>
-            {preview ? (
-              <div data-testid={T('preview')}>
-                <PhonePreview slides={[{ id: 'new', title, url: preview }]} />
-              </div>
-            ) : null}
-            <label className={cx(ui.button, ui.secondary)} style={{ marginTop: 8, cursor: 'pointer' }}>
-              {uploading ? 'Enviando…' : preview ? 'Trocar imagem' : 'Escolher imagem'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" className={ui.srOnly} data-testid={T('image-upload')} onChange={(e) => { const f = e.target.files?.[0]; if (f) void choose(f); e.target.value = ''; }} />
-            </label>
-            {errors.image ? <p role="alert" className="wb-text-caption" style={{ color: 'var(--wb-color-text-danger)', margin: '4px 0 0' }}>{errors.image}</p> : null}
-          </div>
+          <BannerImageField preview={preview} title={title} onUploaded={setImage} onBusy={setUploading} error={errors.image} onError={(message) => setErrors((x) => ({ ...x, image: message }))} testId={T} />
           <TextField label="Título" hint="Não vai escrito na imagem: é o que o leitor de tela fala e o que aparece se a imagem falhar." value={title} onChange={(e) => setTitle(e.target.value.slice(0, 40))} counter={{ value: title.length, max: 40 }} error={errors.title} data-testid={T('title-input')} />
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <legend className="wb-text-label">Onde o banner leva</legend>
@@ -465,7 +469,6 @@ function BannerForm({ banner, cities, onClose }: { banner: AdminBanner | null; c
           <p className="wb-text-body" style={{ margin: 0 }}>O banner não foi salvo.</p>
         </Dialog>
       ) : null}
-      {picked ? <ImageCropper source={picked} aspect={2} maxSide={1280} maxBytes={300_000} title="Recortar o banner (2 por 1)" onAccept={(r) => void accept(r)} onCancel={() => setPicked(null)} /> : null}
       {confirming ? (
         <Dialog
           title="Publicar o banner?"

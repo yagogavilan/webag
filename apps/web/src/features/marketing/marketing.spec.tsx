@@ -59,7 +59,7 @@ describe('BannersPage (MK1)', () => {
     renderPanel(<BannersPage />);
     await userEvent.click(await screen.findByTestId('admin.banners.new-banner'));
     await userEvent.click(screen.getByTestId('admin.banners.submit'));
-    expect(await screen.findByText('Escolha uma imagem.')).toBeInTheDocument();
+    expect(await screen.findByText('Escolha a imagem do banner.')).toBeInTheDocument();
     expect(screen.getByText('Escreva o título do banner.')).toBeInTheDocument();
     expect(screen.getByText('Escolha onde o banner leva.')).toBeInTheDocument();
     expect(screen.queryByText('Informe quando começa.')).not.toBeInTheDocument();
