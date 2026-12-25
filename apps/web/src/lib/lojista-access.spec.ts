@@ -6,7 +6,7 @@ const store = (over: Partial<MerchantStore> = {}) => ({ status: 'draft', role: '
 
 describe('navegação do lojista', () => {
   it('o dono vê Equipe; o funcionário, não (RN-13)', () => {
-    expect(visibleLojistaNav(store()).map((i) => i.section)).toEqual(['inicio', 'pedidos', 'produtos', 'trocas', 'avaliacoes', 'financeiro', 'loja', 'equipe']);
+    expect(visibleLojistaNav(store()).map((i) => i.section)).toEqual(['inicio', 'pedidos', 'produtos', 'trocas', 'avaliacoes', 'novidades', 'financeiro', 'loja', 'equipe']);
     expect(visibleLojistaNav(store({ role: 'staff', permissions: ['orders'] })).map((i) => i.section)).toEqual(['inicio', 'pedidos', 'produtos', 'trocas']);
     expect(visibleLojistaNav(store({ role: 'staff', permissions: ['orders', 'reviews'] })).map((i) => i.section)).toContain('avaliacoes');
   });
@@ -18,7 +18,7 @@ describe('barra de baixo do celular: 4 destinos + Mais (onda-7-navegacao §3.1)'
 
   it('dono: Início, Pedidos, Produtos e Trocas na barra; o resto em "Mais", sem repetir nenhum', () => {
     expect(bottom()).toEqual(['inicio', 'pedidos', 'produtos', 'trocas']);
-    expect(more()).toEqual(['avaliacoes', 'financeiro', 'loja', 'equipe']);
+    expect(more()).toEqual(['avaliacoes', 'novidades', 'financeiro', 'loja', 'equipe']);
   });
 
   it('funcionário com Pedidos e Avaliações: Avaliações é alcançável pelo "Mais" no celular (WB-195)', () => {

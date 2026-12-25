@@ -11,7 +11,7 @@ export const STORE_STATUS_LABEL: Record<StoreStatus, string> = {
   suspended: 'Suspensa',
 };
 
-export type LojistaSection = 'inicio' | 'pedidos' | 'trocas' | 'produtos' | 'avaliacoes' | 'financeiro' | 'loja' | 'equipe';
+export type LojistaSection = 'inicio' | 'pedidos' | 'trocas' | 'produtos' | 'avaliacoes' | 'financeiro' | 'loja' | 'equipe' | 'novidades';
 
 export interface LojistaNavItem {
   section: LojistaSection;
@@ -38,6 +38,7 @@ export const LOJISTA_NAV: readonly LojistaNavItem[] = [
   { section: 'produtos', label: 'Produtos', href: '/lojista/produtos', bottomPriority: 3, group: 'day' },
   { section: 'trocas', label: 'Trocas', href: '/lojista/trocas', bottomPriority: 4, group: 'day' },
   { section: 'avaliacoes', label: 'Avaliações', href: '/lojista/avaliacoes', bottomPriority: 5, group: 'day', permission: 'reviews' },
+  { section: 'novidades', label: 'Novidades', href: '/lojista/novidades', bottomPriority: 9, group: 'store', ownerOnly: true },
   { section: 'financeiro', label: 'Financeiro', href: '/lojista/financeiro', bottomPriority: 6, group: 'store', ownerOnly: true },
   { section: 'loja', label: 'Minha loja', href: '/lojista/loja', bottomPriority: 7, group: 'store', ownerOnly: true },
   { section: 'equipe', label: 'Equipe', href: '/lojista/equipe', bottomPriority: 8, group: 'store', ownerOnly: true },
