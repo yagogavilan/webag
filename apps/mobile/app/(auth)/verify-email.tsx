@@ -14,6 +14,7 @@ import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
 import { TextField } from '../../src/components/TextField';
 import { useToast } from '../../src/components/Toast';
+import { codeLimitMessage } from '../../src/features/auth/errors';
 import { OtpEntry } from '../../src/features/auth/OtpEntry';
 import { correctEmailSchema, type CorrectEmailForm } from '../../src/features/auth/schemas';
 import { t } from '../../src/i18n';
@@ -114,7 +115,7 @@ function CorrectEmail({ onBack, onDone }: { onBack: () => void; onDone: (email: 
           return;
         }
         if (error.status === 429) {
-          setBanner(t('signup.rateLimit'));
+          setBanner(codeLimitMessage(error.retryAfter, 'correct'));
           return;
         }
       }

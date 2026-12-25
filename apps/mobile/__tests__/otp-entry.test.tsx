@@ -61,6 +61,19 @@ describe('Código por e-mail (E4)', () => {
     expect(await screen.findByTestId('auth.otp-countdown', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
+  it.each([
+    [40, 'Aguarde 1 minuto e tente de novo.'],
+    [2400, 'Você pediu muitos códigos. Tente de novo em 40 minutos.'],
+  ])('reenvio recusado com Retry-After %s: diz quanto esperar', async (retryAfter, text) => {
+    const onResend = jest.fn().mockRejectedValue(new ApiError({ kind: 'problem', status: 429, code: 'RATE_LIMITED', retryAfter }));
+    await renderScreen(<OtpEntry {...props} onResend={onResend} onVerify={jest.fn()} />);
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Reenviar código' }));
+    expect(await screen.findByText(text)).toBeOnTheScreen();
+  });
+
   it('falha de rede ao verificar mantém a tela e avisa', async () => {
     const onVerify = jest.fn().mockRejectedValue(new ApiError({ kind: 'network' }));
     await renderScreen(<OtpEntry {...props} onVerify={onVerify} />);

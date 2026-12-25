@@ -5,6 +5,7 @@ import { Banner, Button, Dialog, OtpInput, PasswordField, TextField, ui, useToas
 import { apiRequest } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { merchantApi } from '@/lib/api/lojista';
+import { codeLimitMessage } from '@/lib/api/messages';
 import { isValidEmail } from '@/lib/br/mask';
 import { ltid } from '@/lib/testid';
 import { useCountdown } from '@/lib/use-countdown';
@@ -88,10 +89,7 @@ export function EmailCodeStep({ email, onVerified, onEmailChanged }: Props) {
       setCode('');
       toast.show('Enviamos um novo código.');
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 429) {
-        const minutes = caught.retryAfterSeconds ? Math.max(1, Math.ceil(caught.retryAfterSeconds / 60)) : null;
-        return setLimit(minutes ? `Você pediu muitos códigos. Tente de novo em ${minutes} minutos.` : 'Você pediu muitos códigos. Tente de novo mais tarde.');
-      }
+      if (caught instanceof ApiError && caught.status === 429) return setLimit(codeLimitMessage(caught.retryAfterSeconds, 'Você pediu muitos códigos.'));
       if (caught instanceof ApiError && caught.isNetwork) return setLimit('Sem conexão. Conecte-se para pedir outro código.');
       setLimit('Não foi possível enviar o código. Tente de novo.');
     }
@@ -181,6 +179,7 @@ function ChangeEmailDialog({ onClose, onChanged }: { onClose: () => void; onChan
       if (caught instanceof ApiError && caught.code === 'EMAIL_ALREADY_REGISTERED') return setErrors({ email: 'Esse e-mail já tem conta Webag.' });
       // SEC-245: antes do 403 de senha. No teste fechado o novo endereço também precisa estar na lista de convidados.
       if (caught instanceof ApiError && caught.code === 'NOT_INVITED') return setErrors({ email: 'O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.' });
+      if (caught instanceof ApiError && caught.status === 429) return setErrors({ form: codeLimitMessage(caught.retryAfterSeconds) });
       if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) return setErrors({ password: 'Senha incorreta.' });
       setErrors({ form: caught instanceof ApiError && caught.isNetwork ? 'Sem conexão. Conecte-se para trocar o e-mail.' : 'Não foi possível trocar o e-mail. Tente de novo.' });
     }

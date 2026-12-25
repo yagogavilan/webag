@@ -13,7 +13,7 @@ import { haptic } from '../../lib/haptics';
 import { useCountdown } from '../../lib/useCountdown';
 import { useOnline } from '../../lib/useOnline';
 import { theme } from '../../theme';
-import { classifyCodeError } from './errors';
+import { classifyCodeError, codeLimitMessage } from './errors';
 
 /** `otp_reenvio_s` (parâmetro do negócio, valor padrão 60) e `otp_tentativas` (5). Ver onda-1b §E4. */
 const RESEND_SECONDS = 60;
@@ -116,7 +116,7 @@ export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmai
       toast.show(t('otp.sent'));
     } catch (error) {
       void haptic('error');
-      if (error instanceof ApiError && error.status === 429) setErrorText(t('otp.tooManyResends'));
+      if (error instanceof ApiError && error.status === 429) setErrorText(codeLimitMessage(error.retryAfter, 'resend'));
       else setErrorText(t('otp.network'));
     }
   };

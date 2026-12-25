@@ -16,3 +16,13 @@ export function saveErrorMessage(error: unknown, fallback = 'Não foi possível 
   }
   return fallback;
 }
+
+/**
+ * 429 de envio de código (`auth/email/correct` e `auth/email/resend`): 60 s entre envios e 5 por hora. O `code` é o mesmo,
+ * quem separa os dois é o `Retry-After`. A recusa 403 `NOT_INVITED` também gasta o intervalo de 60 s (DEC-167).
+ */
+export function codeLimitMessage(retryAfterSeconds: number | null, prefix = 'Muitas tentativas.'): string {
+  if (!retryAfterSeconds || retryAfterSeconds <= 60) return 'Aguarde 1 minuto e tente de novo.';
+  if (retryAfterSeconds <= 3600) return `${prefix} Tente de novo em ${Math.ceil(retryAfterSeconds / 60)} minutos.`;
+  return `${prefix} Tente de novo mais tarde.`;
+}

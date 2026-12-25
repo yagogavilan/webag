@@ -37,6 +37,15 @@ describe('Corrigir e-mail (E5c)', () => {
     expect(screen.getByTestId('auth.email-correct-new-input').props.value).toBe('outra@x.com');
   });
 
+  it.each([
+    [48, 'Aguarde 1 minuto e tente de novo.'],
+    [1800, 'Muitas tentativas. Tente de novo em 30 minutos.'],
+  ])('429 com Retry-After %s: diz quanto esperar (DEC-167)', async (retryAfter, text) => {
+    mockCorrect.mockRejectedValue(new ApiError({ kind: 'problem', status: 429, code: 'RATE_LIMITED', retryAfter }));
+    await submit();
+    expect(await screen.findByText(text)).toBeOnTheScreen();
+  });
+
   it('a tela do código oferece "Corrigir e-mail" (spec §6.5)', async () => {
     expoRouter.useLocalSearchParams.mockReturnValue({});
     await renderScreen(<VerifyEmailScreen />);
