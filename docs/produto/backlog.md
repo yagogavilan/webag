@@ -438,7 +438,7 @@ Sem Gherkin até entrarem no roadmap. Cada épico só entra com o **gatilho** de
 ### 6.5 Depois (sem evidência ou fora do brief; não são fase 2 comprometida)
 | Item | Por que não agora | Sinal para reavaliar |
 |---|---|---|
-| Pagamento na entrega (dinheiro/maquininha) | Fora do brief (§4); some a comissão e abre desvio | > 20% de lojas citam como barreira (V6) |
+| Pagamento na entrega (dinheiro/maquininha) | Fora do brief (§4); some a comissão e abre desvio. **2026-12-25: entra só como modo de teste na v1.2 (§11, WB-400), por pedido do fundador; maquininha segue fora** | > 20% de lojas citam como barreira (V6) |
 | Cartão salvo | Escopo de segurança maior; PIX domina | Recompra por cartão relevante |
 | Agendamento de entrega | Amplia estados e horários | Pedido fora do horário é frequente |
 | Segundo provedor (Pagar.me/Asaas) | Sem vantagem comprovada | Taxa de aprovação MP baixa ou KYC bloqueando lojas |
@@ -789,3 +789,29 @@ Recomendação ao CEO: dizer isso ao fundador antes de ele esperar mapa na R3. O
 | 4 | **WB-397** (Web Push) | painel com som e vibração, e-mail de pedido novo (até 60 s) e fallback da operação | lojista com o painel fechado só vê "motoboy chegou" quando a operação liga; piora o "OK da loja" | motoboy esperar > 5 min na loja 2 vezes ou 2 pedidos novos perdidos |
 | nunca | 381, 382, 390, 391a, 391b, 396 e SEC-196 | | quebram o pedido do fundador (loja confirma, cliente avisado) | |
 Observação: a DEC-100 põe o 380 **por último** na ordem de corte do projeto (depois da R4); aqui a pergunta é outra (dentro da R3) e o 380 sai antes do 397 porque o 397 sustenta o aviso que o fundador pediu e a DEC-104 o manteve de propósito. O CEO pode inverter.
+
+## 11. v1.2 Teste real do app do cliente (PO, 2026-12-25; pedido do fundador)
+
+PRD com critérios de aceite, regras RN-T01 a T16, riscos e dependências: `prd/v1-2-teste-real-app-cliente.md`. Status: **proposta**; faltam decisão do CEO, spec do designer, contrato, threat model (400 a 404, 413 a 416) e estimativa. RICE não calculado: é teste de hipótese, sem dado de uso; a ordem é por dependência para abrir o teste.
+
+**Prioridade proposta:** leva A antes da R2.3 (telas de cupom, DEC-145) e da R3; cupom fica desligado no modo sem pagamento. O CEO decide.
+
+| ID | História | Persona | MoSCoW | Leva | Dependências | Corte (1 sai primeiro) |
+|---|---|---|---|---|---|---|
+| WB-400 | Concluir pedido sem pagar no app | Cliente | Must | A | WB-023 | nunca |
+| WB-401 | Vender sem Mercado Pago configurado | Admin, lojista | Must | A | WB-400 | nunca |
+| WB-402 | Loja atende e registra o recebimento | Lojista | Must | A | WB-400 | nunca |
+| WB-403 | Cancelar, desistir e trocar sem estorno pelo app | Cliente | Must (piso) | A | WB-400, 028, 170 | nunca |
+| WB-404 | Limites contra abuso | Lojista | Must (piso) | A | WB-400 | nunca |
+| WB-406 | Ambiente do teste sem dado fictício | Todos | Must | A | F-1 a F-7, F-11 | nunca |
+| WB-407 | Categorias todas na tela | Cliente | Must | A | WB-011 | nunca (barata) |
+| WB-408 | Atalhos de busca na Início | Cliente | Must | A | WB-014 | 7 (reduz) |
+| WB-409 | Loja favorita à mão | Cliente | Must | A | WB-019 (existe) | n/a (quase pronta) |
+| WB-410 | Carrossel de banners | Cliente | Must | A | WB-115 (existe) | n/a (conferir) |
+| WB-411 | Publicar banner sem ajuda | Admin | Must | A | WB-115 | 6 (reduz) |
+| WB-405 | Acompanhar o teste | Fundador | Should | B | WB-108 | 1 |
+| WB-412 | Página de promoção | Admin, cliente | Should | B | WB-411 | 3 (lojas), 5 (inteira) |
+| WB-413 | Ativar novidades de uma loja | Cliente | Should | B | WB-190, 211; jurídico F-8 | 4 |
+| WB-414 | Loja publica um aviso | Lojista | Should | B | WB-413 | 2 (imagem), 4 |
+| WB-415 | Receber o aviso | Cliente | Should | B | WB-414; Firebase F-3 | 4 |
+| WB-416 | Moderar e denunciar avisos | Admin | Must se 413-415 entrarem | B | WB-038, 124 | 4 (junto) |
