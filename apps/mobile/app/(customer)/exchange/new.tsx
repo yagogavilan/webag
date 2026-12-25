@@ -200,6 +200,12 @@ export default function NewExchangeScreen() {
       void haptic('error');
       if (error instanceof ApiError && error.code === 'EXCHANGE_NO_STOCK') setSendError(t(direct ? 'direct.exchangeErrNoStock' : 'exchange.errNoStock'));
       else if (error instanceof ApiError && error.code === 'EXCHANGE_ALREADY_OPEN') setSendError(t('exchange.errOpen'));
+      // A coleta deixou de valer com o formulário aberto (modo do pedido ou área): volta para "levar à loja" e mostra o motivo do servidor
+      else if (error instanceof ApiError && error.code === 'PICKUP_NOT_AVAILABLE') {
+        setMethod('drop_at_store');
+        setSendError(error.detail ?? t('exchange.returnPickupOff'));
+        void options.refetch();
+      }
       else if (error instanceof ApiError && error.code?.startsWith('EXCHANGE_')) setSendError(error.detail ?? t('exchange.errSend'));
       else {
         setSendError(t('exchange.errSend'));

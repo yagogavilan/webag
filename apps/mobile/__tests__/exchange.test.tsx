@@ -4,6 +4,7 @@ import ExchangeDetail from '../app/(customer)/exchange/[id]';
 import NewExchangeScreen from '../app/(customer)/exchange/new';
 import ConfirmedScreen from '../app/(customer)/confirmed/[orderId]';
 import ReviewScreen from '../app/(customer)/review/[orderId]';
+import { ApiError } from '../src/api/problem';
 import { sessionStore } from '../src/api/session';
 import { WEB_PUBLIC_URL } from '../src/features/checkout/config';
 import { exchangeFixture, orderFixture } from '../src/test/orders-fixtures';
@@ -169,6 +170,22 @@ describe('X1b. Pedir troca', () => {
     await fireEvent.press(screen.getByTestId('exchange.return-pickup'));
     expect(screen.getByTestId('exchange.fee-notice')).toHaveTextContent(/Você não paga nada agora/);
     expect(screen.getByTestId('exchange.fee-notice')).toHaveTextContent(/R\$ 5,00/);
+  });
+
+  it('PICKUP_NOT_AVAILABLE: mostra o motivo do servidor e o envio seguinte vai como "levar à loja"', async () => {
+    mockOptions.mockResolvedValue(options());
+    mockPlace
+      .mockRejectedValueOnce(new ApiError({ kind: 'problem', status: 422, code: 'PICKUP_NOT_AVAILABLE', detail: 'Leve o item até a loja ou combine com o suporte.' }))
+      .mockResolvedValueOnce(exchangeFixture());
+    await renderScreen(<NewExchangeScreen />);
+    await fireEvent.press(await screen.findByTestId('exchange.reason-size'));
+    await fireEvent.press(screen.getByTestId('exchange.swap-vG'));
+    await fireEvent.press(screen.getByTestId('exchange.return-pickup'));
+    await fireEvent.press(screen.getByTestId('exchange.submit'));
+    expect(await screen.findByText('Leve o item até a loja ou combine com o suporte.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('exchange.submit'));
+    await waitFor(() => expect(mockPlace).toHaveBeenCalledTimes(2));
+    expect(mockPlace.mock.calls[1]?.[1]).toMatchObject({ method: 'drop_at_store' });
   });
 
   it('botão sempre ativo: sem motivo ou sem foto, o erro aparece ao tocar', async () => {
