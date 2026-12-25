@@ -1,6 +1,8 @@
 # PRD: v1.2 Teste real do app do cliente
 
-Status: escopo fechado pelo fundador (DEC-147, DEC-148); pronto para estimativa; G3 pendente | Dono: product-owner | Data: 2026-12-25 | Histórias: WB-400 a WB-421
+Status: construção encerrada (DEC-167), em revisão e G4 | Dono: product-owner | Data: 2026-12-25 | Histórias: WB-400 a WB-421
+
+Atualizado em 2026-12-25 com DEC-151, DEC-154 a DEC-157, DEC-159, DEC-161 a DEC-167 e a decisão do CEO sobre o `BUG-054`. **O QA testa os critérios deste texto.**
 
 Regras novas: `RN-T##` neste arquivo. Regras existentes: `../regras-de-negocio.md`. Origem: pedido e respostas do fundador em 2026-12-25 (DEC-147, DEC-148). Telas: `../../design/telas/v1-2-*.md`. Lacunas: `../../arquitetura/reviews/v1-2-lacunas-teste-real-2026-12-25.md`. Onde esses dois divergem daqui, ver §12.
 
@@ -50,22 +52,21 @@ Todas as metas são `[HIPÓTESE]`. Limitação: clientes conhecidos do fundador 
 | Cupons | Desligados no teste (DEC-147) | Pagamento plugado (R2.3) |
 | Contratar servidor, domínio, contas Google, Apple, Expo | O fundador faz depois do app pronto (DEC-148) | Guia de go-live (WB-420) |
 | R2.3, R3, R4 e R5 da v1.1; motoboy Webag | Pausadas (DEC-147/148); motoboy depende do J8 | Teste aberto, ou pedido do fundador |
-| Banner com troca automática | O fundador pediu arrastar; rotação traz custo de acessibilidade e dados | Fundador pede |
 | Curtir, comentar ou responder novidade; chat | Vira rede social e moderação | Sem gatilho definido |
 | Loja exportar, segmentar ou escrever para um seguidor específico | LGPD, minimização | Só com parecer |
-| Lançamento público e código de convite | Teste fechado pela distribuição do app | Após o teste |
+| Lançamento público e código de convite | O acesso ao teste é por lista de e-mails convidados (RN-T20) | Após o teste |
 
 ## 5. Usuários e cenários
 - **Cliente:** vê promoção, filtra, favorita, ativa avisos da loja, faz o pedido sem pagar.
 - **Lojista:** aceita ou recusa, entrega ou espera a retirada, vê a comissão simulada, vê quem ativou avisos e envia novidade.
-- **Admin (fundador):** cadastra as lojas, troca banner e promoção, define limites de avisos, acompanha comissão e resultados.
+- **Admin (fundador):** convida quem participa, cadastra as lojas, troca banner e promoção, liga e limita avisos, desbloqueia clientes, acompanha comissão e resultados.
 
 ## 6. Requisitos funcionais
 | # | Requisito | Histórias |
 |---|---|---|
 | RF-01 | Modo de pagamento controlado por parâmetro do admin; sem Mercado Pago no teste | 400, 401 |
 | RF-02 | Ciclo completo do pedido sem pagamento, com entrega pela loja ou retirada | 402, 403 |
-| RF-03 | Antiabuso | 404 |
+| RF-03 | Antiabuso e teste fechado por convite | 404, 406 |
 | RF-04 | Comissão simulada em pedido, painel, financeiro e relatórios | 417, 405 |
 | RF-05 | Cadastro das lojas sem serviço externo; ambiente limpo | 421, 406 |
 | RF-06 | Descoberta: grade, atalhos, favoritas | 407, 408, 409 |
@@ -78,24 +79,28 @@ Todas as metas são `[HIPÓTESE]`. Limitação: clientes conhecidos do fundador 
 - **RN-T01** `pagamento_no_app` (desligado no teste). Desligado: opção única "Pagar na entrega/retirada, direto à loja", sempre com o aviso "Período de teste: nada será cobrado". Ligado: PIX e cartão como na 1.0; a opção direta some. Os dois nunca aparecem juntos. Cada pedido grava o modo em que nasceu e não muda.
 - **RN-T02** Nenhum dado de cartão, chave Pix, CPF para pagamento ou comprovante é pedido ou guardado.
 - **RN-T03** O pedido sem pagamento nasce RECEBIDO. Estoque baixa na criação e volta em recusa, cancelamento ou vencimento.
-- **RN-T04 Comissão simulada.** Calculada como na RN-10 (base = produtos menos cupom da loja; percentual loja > categoria > padrão), **congelada na criação do pedido** e marcada "simulada, não cobrada". Conta nos totais só em pedido ENTREGUE; devolução reduz na proporção. Nunca vira cobrança, repasse ou dívida, nem depois de ligar o pagamento. Pedido criado com o pagamento ligado tem a mesma conta, como comissão real. Taxa de serviço: não se aplica no teste.
+- **RN-T04 Comissão simulada.** Calculada como na RN-10 (base = produtos menos cupom da loja; percentual loja > categoria > padrão), **congelada na criação do pedido** e marcada "simulada, não cobrada". Conta nos totais só em pedido ENTREGUE (resumo, extrato, CSV e relatórios); pedido ainda aberto aparece no extrato e no CSV do lojista zerado, como "ainda não conta" (WB-417 C4, C5); devolução reduz na proporção e nunca aumenta o resultado. Vendas do teste e vendas reais nunca se somam. Nunca vira cobrança, repasse ou dívida, nem depois de ligar o pagamento. Pedido criado com o pagamento ligado tem a mesma conta, como comissão real. Taxa de serviço: não se aplica no teste.
 - **RN-T05** Onde a 1.0 diz "1º pedido pago" (push, oferta de marketing, limites de conta), vale "1º pedido feito".
 - **RN-T06** Cupons desligados e `entrega_compensacao_tipo` = `nenhuma`.
 
 **Entrega**
-- **RN-T07** Entrega pela própria loja ou retirada. A loja escolhe se entrega. A loja marca "Saiu para entrega" e "Entregue" (com o código do cliente). Não há fila de motoboy Webag. Taxa de entrega e raio seguem os parâmetros atuais; a taxa aparece no total, como valor da loja, e não é cobrada.
+- **RN-T07** Entrega pela própria loja ou retirada. A loja escolhe se entrega. A loja marca "Saiu para entrega" e "Entregue" (com o código do cliente). Não há fila de motoboy Webag e nenhum texto do app cita motoboy enquanto o J8 não sair (DEC-156). Taxa de entrega e raio seguem os parâmetros atuais; a taxa aparece no total, como valor da loja, e não é cobrada.
 
 **Antiabuso** (parâmetros do admin; valores `[HIPÓTESE]`, folgados para o teste)
 
 | Chave | Padrão | Faixa |
 |---|---|---|
-| `pedidos_abertos_sem_pagamento_max` (por conta e por endereço) | 3 | 1-10 |
+| `pedidos_abertos_sem_pagamento_max` (por conta, endereço e aparelho) | 3 | 1-10 |
 | `pedido_sem_pagamento_max_cents` | 100000 | 1000-200000 |
-| `nao_comparecimento_bloqueio` (ocorrências em 30 dias) | 2 | 1-5 |
+| `pedidos_sem_pagamento_dia_max` (por conta em 24 h corridas) | 5 | 1-50 |
+| `loja_nova_pedido_max_cents` (regra já existente; vale o menor dos dois tetos) | 50000 | a partir de 10000 |
+| `nao_comparecimento_bloqueio` (ocorrências em 30 dias, por loja) | 2 | 1-5 |
+| `cliente_ausente_espera_min` | 10 | 5-120 |
 | E-mail confirmado | obrigatório neste modo | fixo |
 
-- **RN-T08** Aberto = qualquer estado diferente de ENTREGUE, CANCELADO, RECUSADO.
-- **RN-T09** Não comparecimento = retirada vencida ou entrega sem ninguém para receber. Cancelamento pelo cliente dentro das regras não conta. O admin desfaz e desbloqueia, com motivo.
+- **RN-T08** Aberto = qualquer estado diferente de ENTREGUE, CANCELADO, RECUSADO. O teto de 24 h conta o pedido em qualquer estado, inclusive cancelado e recusado.
+- **RN-T09** Não comparecimento = retirada vencida ou entrega sem ninguém para receber; "Cliente ausente" só depois de `cliente_ausente_espera_min` desde "Saiu para entrega". Cancelamento pelo cliente dentro das regras não conta, e a falta não conta como cancelamento da loja. O bloqueio vale **só na loja que registrou as faltas**; o cliente é avisado e pode pedir revisão. Operação e Super admin desfazem e desbloqueiam, com motivo (SEC-235, DEC-156, DEC-159).
+- **RN-T20 Teste fechado** (flag `teste_fechado`, ligada em produção): só cria conta e pede quem está na lista de convidados, **por e-mail**, e o convite vale com o e-mail confirmado. Celular é só anotação. A comparação ignora maiúsculas, o trecho `+x` e, no Gmail, os pontos. Um convite vale para uma conta; trocar o e-mail da conta solta o convite. Lojistas e equipe também precisam ser convidados (DEC-159, DEC-164, DEC-165).
 - **RN-T10** Aceite da loja em 30 min no teste (parâmetro existente; hoje 10).
 
 **Banners e promoções**
@@ -107,7 +112,7 @@ Todas as metas são `[HIPÓTESE]`. Limitação: clientes conhecidos do fundador 
 - **RN-T14 Opt-in** por loja, desligado por padrão, separado do favorito e do marketing da Webag. Antes de ligar, o cliente lê que **a loja verá seu primeiro nome e seu bairro, nunca telefone, e-mail ou endereço**. Desativa a qualquer momento, em 1 toque.
 - **RN-T15 Aviso:** texto obrigatório até 120; 1 imagem opcional (JPG, PNG ou WebP até 5 MB); sem link nem telefone; visível por 7 dias na loja. Envio entre 9h e 20h; fora disso fica agendado para as 9h.
 - **RN-T16 Lista de quem ativou:** só primeiro nome e bairro (do endereço padrão; sem endereço, "Bairro não informado") e o total. Só o dono da própria loja. Sem exportação.
-- **RN-T17 Limite por loja**, definido pelo admin: por **dia** (calendário), **semana** (segunda a domingo) e **mês** (calendário), no horário de São Paulo. 1 aviso enviado = 1 unidade, seja qual for o número de destinatários. Os três valem juntos. Padrão para loja nova: 1, 2 e 8 `[HIPÓTESE; o fundador ajusta por loja]`; 0 desativa; dia <= semana <= mês.
+- **RN-T17 Limite por loja**, definido pelo admin: por **dia** (calendário), **semana** (segunda a domingo) e **mês** (calendário), no horário de São Paulo. 1 aviso enviado = 1 unidade, seja qual for o número de destinatários. Os três valem juntos. Padrão para loja nova: 1, 2 e 8 `[HIPÓTESE; o fundador ajusta por loja]`; 0 desativa; dia <= semana <= mês. Além dos limites, a **notificação** de cada loja tem uma chave liga/desliga: loja nova nasce **desligada** e o Super admin liga. Desligada ou com limite zero, a loja ainda publica na própria página, sem avisar ninguém e sem consumir limite (DEC-149, DEC-156).
 - **RN-T18 Consumo:** aviso agendado conta no dia do envio; cancelar antes devolve; apagar depois de enviado não devolve; falha sem nenhum envio não conta; publicar sem seguidor não conta.
 - **RN-T19 Teto por cliente**, somando todas as lojas: 3 push por dia e 10 por semana (parâmetros `[HIPÓTESE]`); o excedente fica só na página da loja.
 
@@ -115,7 +120,7 @@ Todas as metas são `[HIPÓTESE]`. Limitação: clientes conhecidos do fundador 
 - **Desempenho:** Android de entrada e 3G; imagens em variante reduzida; a Início não espera os banners para mostrar categorias e lojas.
 - **Offline:** criar pedido e enviar aviso exigem conexão; sem fila silenciosa; reenvio não duplica.
 - **Acessibilidade:** alvo de toque de 44 pt ou mais; leitor de tela em grade, carrossel e atalhos; nada só por cor.
-- **LGPD:** consentimento de novidades registrado (loja, data, versão do texto), art. 7º, I; entra na exportação e na exclusão; inventário e política de privacidade atualizados antes de ligar, incluindo o que a loja vê (nome e bairro na lista; dados de contato no pedido).
+- **LGPD:** consentimento de novidades registrado (loja, data, versão do texto), art. 7º, I; entra na exportação e na exclusão; inventário e política de privacidade atualizados antes de ligar, incluindo o que a loja vê (nome e bairro na lista; dados de contato no pedido). O registro de quem recebeu cada aviso é apagado após 30 dias (`retencao_aviso_destinatario_dias`, DEC-165) `[HIPÓTESE; validar com jurídico]`; a lista de bloqueados mostra o e-mail mascarado e o motivo do desbloqueio não leva dado pessoal.
 - **Segurança:** threat model antes da DoR para 400 a 404, 413 a 419 (pedido sem pagamento, lista de seguidores, upload, push, limites).
 - **Verificação:** critério marcado **[go-live]** depende de conta ou servidor do fundador. No G4 local vale evidência local; ele fica aberto no checklist da WB-420 até ser testado no ar.
 
@@ -128,7 +133,7 @@ Como cliente, quero concluir o pedido sem pagar, para comprar durante o teste.
 - **C3** Dado o pedido, então vejo o telefone em que a loja pode falar comigo e posso trocar antes de confirmar.
 - **C4 (erro)** Dado queda de conexão ou toque duplo ao confirmar, então existe no máximo 1 pedido e eu o vejo em "Meus pedidos".
 - **C5 (erro)** Dado loja fechada, estoque esgotado, preço alterado ou endereço fora do alcance, então valem as regras atuais (WB-023 C3 a C5) e nenhum pedido é criado.
-- **C6 (permissão)** Dado visitante, então preciso entrar; dado e-mail não confirmado, confirmo o código e a sacola é mantida.
+- **C6 (permissão)** Dado visitante, então preciso entrar. Dado e-mail não confirmado, quando envio o pedido, então ele não é criado (422 `EMAIL_UNVERIFIED`), vejo "Falta confirmar seu e-mail para fazer o pedido. Sua sacola continua salva.", confirmo o código e volto à revisão. Dado conta sem convite válido no teste fechado, então 403 `NOT_INVITED`, "O teste é fechado e o e-mail desta conta não está na lista de convidados. Fale com o suporte.", e a sacola é mantida.
 - **C7 (vazio)** Dado sacola vazia, então não há como chegar à revisão.
 - **C8** Dado o pedido sem pagamento, então nenhum texto de tela, push ou e-mail diz "pago", "pagamento recebido" ou "estorno".
 
@@ -147,7 +152,7 @@ Como lojista, quero levar o pedido até o fim pelo painel, para operar sem a Web
 - **C2** Dado RECEBIDO, quando recuso com motivo, então vira RECUSADO, o estoque volta e o cliente é avisado.
 - **C3 (limite)** Dado que não respondo no prazo de aceite, então o pedido é cancelado e o cliente avisado.
 - **C4** Dado entrega, quando marco "Saiu para entrega", então o cliente é avisado; quando informo o código dele, o pedido vira ENTREGUE.
-- **C5 (erro)** Dado código errado, então não conclui e mostra o motivo; dado ninguém para receber, registro "Cliente ausente" e o caso conta para RN-T09.
+- **C5 (erro)** Dado código errado, então não conclui e mostra o motivo. Dado ninguém para receber e passados 10 min de "Saiu para entrega" (`cliente_ausente_espera_min`), registro "Cliente ausente", o cliente é avisado e o caso conta para RN-T09, não como cancelamento da loja. Antes do tempo, o registro é recusado (409).
 - **C6** Dado retirada, então concluo com o código, sem nenhum passo de recebimento de dinheiro.
 - **C7 (vazio)** Dado nenhum pedido, então o estado vazio atual.
 - **C8 (permissão)** Loja e funcionário com permissão de pedidos agem só na própria loja.
@@ -156,29 +161,34 @@ Como lojista, quero levar o pedido até o fim pelo painel, para operar sem a Web
 Como cliente, quero cancelar ou devolver com facilidade, para testar o fluxo inteiro.
 - **C1** Dado RECEBIDO ou ACEITO, quando cancelo, então cancela na hora com "Nada foi cobrado".
 - **C2** Dado EM_SEPARACAO ou entrega atrasada, então valem os fluxos atuais (WB-028 C2, WB-253), sem estorno.
-- **C3** Dado pedido entregue, quando peço troca, desistência ou defeito no prazo, então o fluxo atual segue até concluir, sem etapa de dinheiro nem taxa; a única opção de devolução é "Levar à loja" ou combinar com o suporte.
-- **C4** Dado devolução concluída, então a comissão simulada é reduzida na proporção (RN-T04).
+- **C3** Dado pedido entregue, quando peço troca, desistência ou defeito no prazo, então o fluxo atual segue até concluir, sem etapa de dinheiro nem taxa; a única opção de devolução é "Levar à loja".
+- **C4** Dado devolução concluída, então a comissão simulada é reduzida na proporção e o resultado da loja nunca aumenta (RN-T04); desistência total zera comissão e resultado daquele pedido (resumo, extrato, CSV e detalhe).
 - **C5** Dado "Não recebi meu pedido", então abre a disputa atual (WB-037) sem prometer estorno.
 - **C6 (permissão)** Cliente só age nos próprios pedidos.
+- **C7** Dado o modo desligado, quando abro "Política de trocas" na loja ou no produto, então não há taxa de coleta, "Coleta em casa" nem reembolso pelo app; com o modo ligado, os textos atuais, com a taxa. Na prévia do painel do lojista vale a mesma regra.
+- **C8** Dado uma troca de pedido feito sem pagamento, então os textos continuam sem dinheiro mesmo depois de ligar o pagamento (vale o modo do pedido); troca de pedido pago no app mostra o fluxo com dinheiro.
 
 ### WB-404 Limites contra abuso (Must, piso)
 Como lojista, quero proteção contra pedido falso, para não separar mercadoria à toa.
-- **C1** Dado o máximo de pedidos abertos (conta ou endereço), quando tento outro, então "Você já tem pedidos em andamento. Conclua ou cancele um", com link.
-- **C2** Dado total acima do teto, então "No período de teste o pedido vai até R$ X" e a sacola é mantida.
-- **C3** Dado 2 não comparecimentos em 30 dias, então novos pedidos são bloqueados com "Fale com o suporte"; navegar continua liberado.
+Em toda recusa abaixo o pedido não é criado e a sacola é mantida.
+- **C1** Dado 3 pedidos abertos (conta, endereço ou aparelho), quando tento o 4º, então "Você já tem um pedido em andamento. Conclua ou cancele para pedir de novo." (`OPEN_ORDER_LIMIT`), com "Ver pedido" quando o pedido aberto é meu; nunca mostra pedido de outra conta.
+- **C2** Dado total acima do teto do teste, então "No período de teste o pedido vai até R$ X." (`DIRECT_ORDER_LIMIT`). Dado loja nova e total acima do teto dela (R$ 500,00), então a mensagem informa o teto da loja nova.
+- **C3** Dado 2 não comparecimentos em 30 dias na mesma loja, quando peço nela, então `ORDERS_BLOCKED` com "Esta loja registrou que você não recebeu pedidos anteriores. Você pode pedir em outras lojas ou abrir o pedido e pedir uma revisão." e "Ver pedido e pedir revisão"; nas outras lojas o pedido é aceito e navegar continua liberado.
 - **C4** Dado 1 vaga e 2 pedidos simultâneos, então só 1 é criado.
-- **C5 (permissão)** Só o admin desbloqueia, com motivo auditado; a loja não vê o histórico do cliente em outras lojas.
+- **C5 (permissão)** Só Operação e Super admin desbloqueiam, com motivo (5 a 300 letras) auditado; Suporte só vê; a aba "Desbloqueados" mostra motivo e autor a todos os perfis da tela; a loja não vê o histórico do cliente em outras lojas.
+- **C6 (limite)** Dado 5 pedidos criados nas últimas 24 h (cancelados e recusados contam), quando tento o 6º, então 429 `DAILY_ORDER_LIMIT` com "Você chegou ao limite de pedidos em 24 horas neste teste. Sua sacola continua salva: tente de novo mais tarde.", sem "Tentar de novo" e sem falar em "amanhã".
+- **C7** Dado um pedido com falta, quando peço revisão (texto opcional até 300 letras), então o admin é alertado e o pedido mostra "Revisão pedida"; o bloqueio segue até alguém desfazer a falta.
 
 ### WB-417 Comissão simulada (Must)
 Como fundador, quero a comissão calculada e visível em todo o teste, para conferir a conta antes de cobrar de verdade.
-- **C1** Dado percentual 15%, produtos R$ 100,00, entrega da loja R$ 6,00, quando o pedido é criado, então o detalhe no painel da loja e no admin mostra "Comissão (simulada, não cobrada): R$ 15,00" e "Resultado da loja (simulado): R$ 91,00".
+- **C1** Dado percentual 10% (padrão, DEC-154), produtos R$ 100,00, entrega da loja R$ 6,00, quando o pedido é criado, então o detalhe no painel da loja e no admin mostra comissão de R$ 10,00 e resultado da loja de R$ 96,00, marcados "Simulada, não cobrada".
 - **C2** Dado o app do cliente, então a comissão não aparece em nenhuma tela.
-- **C3** Dado o financeiro do admin num período, então vejo a comissão simulada por loja e no total, separada da real (R$ 0,00), e nada em "a receber", cobrança ou repasse.
-- **C4** Dado o extrato do lojista, então cada pedido mostra bruto, comissão simulada e resultado, marcados "simulado", sem status de repasse.
-- **C5** Dado relatório ou exportação CSV, então cada linha diz se a comissão é simulada ou real, e nenhum total soma as duas.
-- **C6** Dado pedido cancelado ou recusado, então não entra nos totais de comissão.
+- **C3** Dado o financeiro do admin num período, então vejo a comissão simulada dos pedidos ENTREGUE, por loja e no total, separada da real (R$ 0,00), e nada em "a receber", cobrança ou repasse.
+- **C4** Dado o extrato do lojista no modo direto, então "Vendas do teste" e "Vendas reais" são listas separadas e cada pedido entregue mostra bruto, comissão e resultado, marcados "Simulado", sem status de repasse. Dado um pedido aberto (RN-T08), então aparece com comissão R$ 0,00, líquido (resultado) R$ 0,00 e a situação "ainda não conta"; quando vira ENTREGUE, passa a mostrar os valores; se cancelado ou recusado, continua zerado.
+- **C5** Dado 10%, 2 pedidos ENTREGUE e 2 RECEBIDO, todos com R$ 50,00 de produtos, sem entrega nem devolução, quando exporto o CSV do teste, então a soma da comissão é R$ 10,00 e a do líquido R$ 90,00, iguais ao resumo. As 2 linhas abertas saem como a de cancelado: `vendas`, `entrega`, `estornos`, `comissao` e `liquido` 0,00, com `situacao` = "ainda não conta". Toda linha do teste cumpre `vendas + entrega - estornos - comissao = liquido` e `comissao_tipo` diz `simulada` ou `real`; nenhum total soma as duas. No relatório do admin, teste e real aparecem lado a lado, sem total somado.
+- **C6** Dado pedido cancelado, recusado ou com "Cliente ausente", então não entra nos totais de comissão.
 - **C7** Dado que o admin muda o percentual, então só pedidos novos usam o novo valor.
-- **C8 (prova da virada)** Dado um ambiente de teste com 2 pedidos ENTREGUE com R$ 15,00 simulados cada, quando ligo `pagamento_no_app` com o Mercado Pago em sandbox e pago um 3º pedido igual, então o 3º mostra R$ 15,00 **reais** no financeiro e no extrato, os 2 antigos continuam R$ 15,00 simulados e fora de repasse, e a virada foi feita só pelo parâmetro e configuração: **sem migração, script, edição de dados ou versão nova do app**.
+- **C8 (prova da virada)** Dado um ambiente de teste com 2 pedidos ENTREGUE com R$ 10,00 simulados cada, quando ligo `pagamento_no_app` com o Mercado Pago em sandbox e pago um 3º pedido igual, então o 3º mostra R$ 10,00 **reais** no financeiro e no extrato, os 2 antigos continuam R$ 10,00 simulados e fora de repasse, e a virada foi feita só pelo parâmetro e configuração: **sem migração, script, edição de dados ou versão nova do app**.
 - **C9 (vazio)** Dado período sem pedido entregue, então "Sem comissão no período" e R$ 0,00.
 - **C10 (permissão)** Loja vê só a própria; financeiro consolidado só para o admin com essa permissão.
 
@@ -188,30 +198,36 @@ Como fundador, quero cadastrar as 10 lojas sem contratar geocodificador, para n�
 - **C2** Dado que não posso estar na loja, então o admin informa latitude e longitude, com motivo auditado.
 - **C3 (erro)** Dado localização negada, então explica como permitir ou pedir ao admin; o preenchido não se perde.
 - **C4 (erro)** Dado ponto fora da região atendida, então não envia e diz por quê.
-- **C5 (permissão)** Só o dono da loja e o admin definem o ponto.
+- **C5 (permissão)** Só o dono da loja e o admin definem o ponto (no admin: Super admin e Operação; Suporte só vê).
+- **C6** Dado loja sem ponto, então o admin não consegue aprovar e vê o motivo (DEC-157).
+- **C7** Dado loja aprovada, quando o ponto muda mais de 500 m, então o admin recebe um alerta `[HIPÓTESE, revisar após o teste]` (DEC-165).
 
 ### WB-406 Ambiente do teste (Must)
 Como participante, quero ver só o que é do teste e regras verdadeiras, para confiar no que uso.
 - **C1** Dado o ambiente recém-criado, então não há loja, produto, avaliação, banner, cupom nem cliente de demonstração.
 - **C2** Dado o cadastro, então os termos dizem: é um teste, nada é cobrado, entrega pela loja ou retirada, sem cupom, o que a loja vê e o canal de suporte.
 - **C3** Dado os textos do app, então nenhum promete PIX ou cartão enquanto o modo está desligado.
-- **C4 [go-live]** Dado o app instalado num Android de entrada em rede móvel, então cadastro, código por e-mail, pedido e alerta à loja funcionam.
+- **C4 [go-live]** Dado o app instalado num Android de entrada e num iPhone, em rede móvel (DEC-155), então cadastro, código por e-mail, pedido e alerta à loja funcionam.
 - **C5 (erro)** Dado versão incompatível, então "Atualize o app" com o link (WB-035 C5).
+- **C6 (convite)** Dado teste fechado ligado, quando crio conta (app ou painel do lojista) com e-mail fora da lista, então 403 `NOT_INVITED`, "O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.", nada é criado e o preenchido continua na tela.
+- **C7 (erro)** Dado "Corrigir e-mail" para endereço fora da lista, então o mesmo 403 e texto no campo; o e-mail anterior e o código já enviado continuam valendo. Nova tentativa em menos de 60 s recebe 429 e a mensagem de espera da tela (DEC-167).
+- **C8** Dado o admin (Super admin ou Operação), quando adiciona ou remove um convidado, então a lista mostra "E-mail confirmado" ou "Ainda não confirmou"; quem foi removido não faz novos pedidos (C6 da WB-400). Outros perfis: "Sem acesso".
+- **C9** Dado a lista vazia e o teste fechado ligado, então ninguém cria conta e a tela do admin avisa.
 
 ### WB-407 Categorias todas na tela (Must)
 Como cliente, quero ver todas as categorias de uma vez, para escolher sem arrastar.
 - **C1** Dado até 10 categorias com oferta e tela de 360 pt com fonte padrão, então todas aparecem em até 2 linhas, sem rolagem lateral.
-- **C2** Dado 11 ou mais, então a 10ª célula é "Todas" e 1 toque mostra todas.
+- **C2** Dado 11 ou mais, então todas continuam na tela: a grade ganha linhas, sem rolagem lateral e sem célula "Todas" (spec `v1-2-app-cliente-teste.md` §1.2).
 - **C3** Dado fonte do sistema ampliada, então a grade ganha linhas, sem cortar nome nem rolar para o lado, com toque de 44 pt ou mais.
 - **C4 (vazio)** Categoria sem loja visível não aparece; sem nenhuma, a grade some sem espaço vazio.
 - **C5 (erro)** Dado falha ao carregar, então "Tentar de novo" e o resto da Início segue.
 
 ### WB-408 Atalhos e filtros (Must)
 Como cliente, quero filtrar em 1 toque, para achar oferta e loja boa.
-- **C1** Dado a Início, então vejo "Filtros", "Descontos", "Avaliação" e "Preço" sem rolagem lateral.
+- **C1** Dado a Início, então vejo "Filtros", "Maiores descontos", "Melhor avaliação", "Menor preço" e "Favoritas" sem rolagem lateral. Sem nenhuma loja com 3 avaliações ou mais, "Melhor avaliação" (atalho, ordenação e filtro) não aparece e ficam 4 atalhos.
 - **C2** Dado "Descontos", então produtos com promoção vigente, do maior percentual para o menor; sem nenhum, "Nenhuma oferta agora".
 - **C3** Dado "Avaliação", então lojas com 3 ou mais avaliações primeiro, por nota; depois as "Novo".
-- **C4** Dado "Filtros", então combino categoria, preço mínimo e máximo, desconto mínimo (10, 20, 30%), nota da loja, abertas agora e entrega grátis; os filtros ativos ficam visíveis e removíveis.
+- **C4** Dado "Filtros", então combino uma ou mais categorias, preço mínimo e máximo, desconto mínimo (10, 20, 30%), nota da loja, distância, abertas agora, entrega grátis e "Aceita troca"; aplico em "Ver resultados" (sem contagem) e cada filtro ativo, inclusive cada categoria, fica visível e removível.
 - **C5 (erro)** Dado mínimo maior que o máximo, então erro no campo (WB-014 C2); dado sem conexão, então os filtros continuam marcados e há "Tentar de novo".
 - **C6 (vazio)** Dado nenhum resultado, então "Nada com esses filtros" e "Limpar filtros".
 - **C7** Dado frete grátis desligado, então "Entrega grátis" não aparece.
@@ -227,10 +243,12 @@ Como cliente, quero favoritar lojas e abri-las a partir da Início, para voltar 
 
 ### WB-410 Carrossel de banners (Must)
 Como cliente, quero passar pelas promoções arrastando, para ver todas.
-- **C1** Dado 2 ou mais banners vigentes, então arrasto um por vez, vejo parte do próximo e o indicador; o banner só muda por gesto meu.
-- **C2** Dado 1, sem indicador; dado 0, a área não aparece; vale também no modo Retirada.
+- **C1** Dado 2 ou mais banners vigentes, então arrasto um por vez, vejo parte do próximo e o indicador, e sem tocar o carrossel troca sozinho a cada cerca de 5 s (DEC-151).
+- **C2** Dado 1, sem indicador, sem troca e sem "Pausar"; dado 0, a área não aparece; vale também no modo Retirada.
 - **C3** Dado imagem que falha, então substituto com o título, sem espaço em branco.
 - **C4** Dado toque, então abre loja, produto, categoria ou página de promoção; destino encerrado some do carrossel.
+- **C5** Dado o dedo na tela, então não troca; ao soltar, a próxima troca vem cerca de 8 s depois. Dado que toco em "Pausar", então não troca mais naquela sessão, até eu continuar.
+- **C6 (acessibilidade)** Dado "reduzir movimento" ou leitor de tela ligado, sem conexão, app em segundo plano ou carrossel fora da tela, então não troca sozinho.
 
 ### WB-411 Publicar banner sem ajuda (Must)
 Como admin, quero trocar banners em poucos passos, para mudar campanha sem desenvolvedor.
@@ -240,13 +258,14 @@ Como admin, quero trocar banners em poucos passos, para mudar campanha sem desen
 - **C4 (erro)** Dado fim antes do início, destino inativo ou acima do limite de RN-T12, então não publica e diz por quê.
 - **C5 (vazio)** "Nenhum banner. O app não mostra o espaço".
 - **C6 (permissão)** Só quem hoje publica banner (WB-115); auditado.
+- **C7** Dado o teste, então "Campanha" e "Cupom" não aparecem como destino de banner novo (DEC-162).
 
 ### WB-412 Página de promoção (Must)
 Como admin, quero montar uma página com imagem, texto e itens escolhidos, para fazer campanha.
 - **C1** Dado nova página, então informo título (até 40), texto (até 200), imagem, período, cidade e **produtos ou lojas**, na ordem que eu quiser, e a escolho como destino de um banner.
 - **C2** Dado que o cliente toca o banner, então vê imagem, texto, validade (se houver fim) e os itens na ordem, com o preço vigente.
 - **C3** Item esgotado, pausado, removido ou de loja indisponível some da página.
-- **C4 (vazio)** Sem item disponível, o banner sai do carrossel e o link mostra "Essa promoção acabou", o mesmo de período encerrado.
+- **C4 (vazio)** Sem item disponível, o banner sai do carrossel e a página mostra "Sem itens disponíveis agora."; com o período encerrado, "Esta promoção terminou."; nos dois casos há "Ver ofertas".
 - **C5 (erro)** Sem título ou sem item, não publica.
 - **C6 (permissão)** Mesma permissão de banners; a loja não cria nem edita.
 
@@ -262,7 +281,7 @@ Como cliente, quero escolher de quais lojas receber aviso, para não ser incomod
 
 ### WB-418 Ver quem ativou os avisos (Must)
 Como lojista, quero ver quem ativou os avisos da minha loja, para saber para quem falo.
-- **C1** Dado seguidores ativos, então vejo o total e, por pessoa, **só** primeiro nome e bairro.
+- **C1** Dado seguidores ativos, então vejo o total e, por pessoa, **só** primeiro nome e bairro (com a notificação desligada a lista continua visível).
 - **C2** Dado a tela e os dados que o navegador recebe, então não há sobrenome, telefone, e-mail, endereço nem identificador da conta do cliente.
 - **C3** Cliente sem endereço aparece com "Bairro não informado".
 - **C4** Cliente que desativou ou excluiu a conta não aparece ao recarregar.
@@ -272,13 +291,14 @@ Como lojista, quero ver quem ativou os avisos da minha loja, para saber para que
 
 ### WB-419 Limites de avisos por loja (Must)
 Como fundador, quero definir quantos avisos cada loja envia por dia, semana e mês, para controlar o incômodo.
-- **C1** Dado a ficha da loja no admin, quando salvo os 3 limites, então passam a valer na hora e a loja vê os novos números.
-- **C2** Dado loja nova, então recebe os padrões de RN-T17.
-- **C3 (erro)** Valor negativo ou não inteiro, ou dia > semana > mês violado, não salva e aponta o campo.
-- **C4** Limite 0 mostra à loja "Envio de avisos desativado para sua loja".
+- **C1** Dado "Notificações das lojas" no admin, quando salvo os 3 limites de uma loja, então passam a valer na hora e a loja vê os novos números; a tela mostra uso de cada janela, inscritos e histórico de envios.
+- **C2** Dado loja nova, então nasce com a notificação desligada e os limites padrão; mudar o padrão vale só para lojas aprovadas depois.
+- **C3 (erro)** Valor vazio, negativo, não inteiro ou acima de 999, ou dia > semana > mês violado, não salva e aponta o campo.
+- **C4** Dado notificação desligada ou limite 0, então a loja vê "A notificação no celular está desligada para sua loja." e só pode publicar na própria página (WB-414 C10).
 - **C5** Dado limite reduzido abaixo do já enviado, então a loja fica bloqueada até a janela virar; o histórico não muda.
-- **C6** Toda mudança é auditada (quem, quando, loja, antes e depois).
-- **C7 (permissão)** Só o super admin edita; a loja nunca altera o próprio limite.
+- **C6** Toda mudança (chave, limite, padrão) é auditada (quem, quando, loja, antes e depois).
+- **C7 (permissão)** Só o super admin liga, desliga e altera limites; Operação só vê; Financeiro e Suporte sem acesso; a loja nunca altera o próprio limite.
+- **C8** Dado que desligo a loja com aviso agendado, então ele não sai e não conta no limite.
 
 ### WB-414 Loja publica e envia um aviso (Must)
 Como lojista, quero enviar uma novidade, para chamar quem gosta da loja.
@@ -291,12 +311,13 @@ Como lojista, quero enviar uma novidade, para chamar quem gosta da loja.
 - **C7 (vazio)** Sem seguidor, posso publicar só na página; histórico vazio: "Você ainda não enviou novidades".
 - **C8** Dado o histórico, então cada aviso mostra data, autor, texto e quantos receberam; fica registrado para auditoria mesmo se apagado.
 - **C9 (permissão)** Só o dono, na própria loja; loja suspensa não envia. No 1º envio a loja aceita que o anunciado é oferta a cumprir.
+- **C10** Dado notificação desligada ou limite zero, quando uso "Publicar só na página da loja", então o aviso aparece na página, ninguém recebe push e nenhum limite é consumido (DEC-156).
 
 ### WB-415 Receber o aviso (Must)
 Como cliente que ativou, quero o aviso no horário certo, para aproveitar sem incômodo.
 - **C1** Dado um envio, então só quem ativou aquela loja recebe e o toque abre o aviso na loja.
 - **C2** Dado o teto de RN-T19 atingido, então não recebo push; o aviso fica na loja.
-- **C3** Tentativa repetida gera no máximo 1 push por aviso e aparelho.
+- **C3** Tentativa repetida gera no máximo 1 push por aviso e aparelho; há uma única nova tentativa, só quando é certo que o envio não foi recebido pelo serviço de push (DEC-162, DEC-163).
 - **C4 (erro)** Aviso apagado antes do toque mostra "Aviso removido".
 - **C5 (permissão)** Quem só favoritou não recebe.
 - **C6 [go-live]** Em Android real com o app fechado, o push chega e o toque abre o aviso.
@@ -304,8 +325,8 @@ Como cliente que ativou, quero o aviso no horário certo, para aproveitar sem in
 ### WB-416 Moderar e denunciar avisos (Must)
 Como admin, quero remover aviso impróprio, para proteger clientes e cumprir as regras das lojas de apps.
 - **C1** O cliente logado denuncia um aviso (motivos da WB-038).
-- **C2** Na fila, removo com motivo: o aviso some, a loja é informada e posso suspender os envios dela (limite 0).
-- **C3 (vazio)** "Nada para revisar". **C4 (permissão)** Só admin de moderação; auditado.
+- **C2** Na fila, removo com motivo: o aviso some e a loja é informada. O Super admin pode também desligar os envios dela.
+- **C3 (vazio)** "Nada para revisar". **C4 (permissão)** Só admin de moderação remove; desligar o envio é só do Super admin (Operação recebe 403, DEC-163); auditado.
 
 ### WB-405 Acompanhar o teste (Must)
 Como fundador, quero os números do teste em um lugar, para decidir se ligo o pagamento.
@@ -377,7 +398,7 @@ Nada é cortado por padrão. Se a estimativa ou o andamento passar da linha de b
 - **QA:** G4 local, com o modo desligado e ligado (sandbox).
 
 ## 11. Prontidão para estimativa (DoR)
-Todas as histórias têm critérios testáveis e podem ser estimadas. Para entrar em sprint falta:
+Histórico: a construção foi encerrada (DEC-167). Todas as histórias têm critérios testáveis e podem ser estimadas. Para entrar em sprint falta:
 
 | Histórias | Falta |
 |---|---|
@@ -394,7 +415,7 @@ Todas as histórias têm critérios testáveis e podem ser estimadas. Para entra
 | Lista de seguidores | Design e tech-lead: a loja só vê a contagem | Primeiro nome e bairro, avisado no opt-in (DEC-148) |
 | Limite de avisos | Design: 2 por semana; tech-lead: 2 por semana e 3 por cliente | RN-T17 a T19: dia, semana e mês por loja |
 | Checkout e comanda | Design: "Você paga R$ X quando receber" | "Período de teste: nada será cobrado" (RN-T01) |
-| Rotação automática de banner | Design: 5 s com pausa | Fora (§4) |
+| Carrossel com "economia de dados" | Design §1.1: não troca sozinho | Não é critério desta versão (o app não detecta); as demais travas do design valem (WB-410) |
 | Destino de banner "lista pronta" e cupom | Design inclui | Fora do teste; usar página de promoção |
 | Itens da página de promoção | Tech-lead: por regra | Escolha manual (WB-412 C1); regra é o corte 3 |
 | Entrega no teste | Tech-lead: considerar só retirada | Loja ou retirada (DEC-148) |
@@ -403,6 +424,6 @@ Todas as histórias têm critérios testáveis e podem ser estimadas. Para entra
 | # | Pergunta | Quem | Recomendação do PO |
 |---|---|---|---|
 | P1 | Haverá entrega de mercadoria de verdade sem pagamento? As 10 lojas têm donos reais? | Fundador | Combinar por escrito, antes, quem arca; tratar lojas e pessoas como reais para LGPD |
-| P2 | Comissão padrão de 15% é o valor a mostrar às lojas? (parâmetro; não bloqueia) | Fundador | Manter 15% `[HIPÓTESE]` e ajustar por loja |
+| P2 | Respondida: comissão padrão de 10% (DEC-154) | Fundador | Ajustável no admin |
 | P3 | Há CNPJ ou outra identificação para os textos legais? | Fundador e jurídico | Sem identificação, não abrir a terceiros |
-| P4 | Entre os 30 há quem use iPhone? Onde viu 1 banner só e o app sem menus? | Fundador e mobile-dev | Android primeiro; reproduzir as duas falhas antes de estimar a WB-410 |
+| P4 | Plataformas respondidas: iPhone e Android (DEC-155). Segue: onde o fundador viu 1 banner só e o app sem menus? | Fundador e mobile-dev | Conferir as duas no roteiro em aparelho do QA |
