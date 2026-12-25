@@ -12,6 +12,7 @@ import { orders } from './db/schema.js';
 import { ACTIVE_STATUSES } from './domain/state.js';
 
 const COUNTING_WINDOW_MS = 30 * 86_400_000;
+const UNBLOCK_ACTION = 'user.direct_orders_unblock';
 
 /**
  * WB-404 C3 e C5 / RN-T09 / SEC-235: não comparecimentos do cliente no modo direto, o pedido de revisão dele e o desbloqueio pelo admin (com
@@ -52,6 +53,30 @@ export class DirectStandingService {
       data: page.map((r) => ({ userId: r.user_id, name: maskName(r.name), emailMasked: maskEmail(r.email), blockedStores: r.stores, lastOccurrenceAt: new Date(r.last_at).toISOString(), reviewRequested: r.review })),
       nextCursor: res.rows.length > limit && last ? encodeCursor({ at: last.last_at, id: last.user_id }) : null,
       limit: atLeast,
+    };
+  }
+
+  /**
+   * DEC-165: histórico dos desbloqueios, de TODOS os autores, para quem já vê a lista de bloqueados (a trilha de auditoria só mostra aos
+   * demais perfis as próprias ações). Sai só o recorte do desbloqueio, com o cliente mascarado; mais recente primeiro.
+   */
+  async unblocked(query: { cursor?: string | undefined; limit?: unknown }) {
+    const page = await this.audit.search({ action: UNBLOCK_ACTION, ...(query.cursor ? { cursor: query.cursor } : {}), limit: query.limit });
+    const ids = page.data.map((row) => row.targetId!);
+    const found = ids.length > 0 ? await this.db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
+    const byId = new Map(found.map((u) => [u.id, u]));
+    return {
+      data: page.data.map((row) => ({
+        id: row.id,
+        userId: row.targetId!,
+        name: maskName(byId.get(row.targetId!)?.name),
+        emailMasked: maskEmail(byId.get(row.targetId!)?.email),
+        unblockedAt: row.at.toISOString(),
+        unblockedByName: row.actorName,
+        reason: row.reason,
+        waivedOrders: Array.isArray(row.after?.waivedOrders) ? row.after.waivedOrders.length : 0,
+      })),
+      nextCursor: page.nextCursor,
     };
   }
 
@@ -97,7 +122,7 @@ export class DirectStandingService {
         .where(and(eq(orders.userId, userId), isNull(orders.noShowWaivedAt), sql`${orders.noShowAt} is not null`))
         .returning({ id: orders.id });
       if (waived.length === 0) return;
-      await this.audit.record(tx, ctx, { action: 'user.direct_orders_unblock', targetType: 'user', targetId: userId, reason, after: { waivedOrders: waived.map((w) => w.id) } });
+      await this.audit.record(tx, ctx, { action: UNBLOCK_ACTION, targetType: 'user', targetId: userId, reason, after: { waivedOrders: waived.map((w) => w.id) } });
     });
     return this.standing(userId);
   }

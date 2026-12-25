@@ -198,7 +198,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
         ),
       });
     }
-    return { orderId: order.id, deliveredAt: order.deliveredAt?.toISOString() ?? null, pickupAvailable: order.mode === 'delivery' && order.settlement === 'in_app', items: result };
+    return { orderId: order.id, settlement: order.settlement, deliveredAt: order.deliveredAt?.toISOString() ?? null, pickupAvailable: order.mode === 'delivery' && order.settlement === 'in_app', items: result };
   }
 
   // =================================================================== criar
@@ -1059,7 +1059,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
 
   private async basePresentation(ex: ExchangeRow) {
     const [item] = await this.db.select().from(orderItems).where(eq(orderItems.id, ex.orderItemId));
-    const [order] = await this.db.select({ number: orders.number }).from(orders).where(eq(orders.id, ex.orderId));
+    const [order] = await this.db.select({ number: orders.number, settlement: orders.settlement }).from(orders).where(eq(orders.id, ex.orderId));
     const [variant] = ex.newVariantId ? await this.db.select({ id: productVariants.id, attributes: productVariants.attributes }).from(productVariants).where(eq(productVariants.id, ex.newVariantId)) : [];
     const base = {
       id: ex.id,
@@ -1067,6 +1067,8 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
       orderId: ex.orderId,
       storeId: ex.storeId,
       orderNumber: order?.number ?? '',
+      // DEC-165: `direct` = troca de pedido de teste (nada é cobrado nem devolvido pelo app). `order_id` é FK: o pedido sempre existe.
+      settlement: order!.settlement,
       status: ex.status,
       type: ex.type,
       reasonCode: ex.reasonCode,
@@ -1123,7 +1125,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
    */
   private async presentViewAs(ex: ExchangeRow, base: Awaited<ReturnType<ExchangesService['basePresentation']>>, detail: boolean) {
     const out = {
-      id: base.id, number: base.number, orderId: base.orderId, storeId: base.storeId, orderNumber: base.orderNumber, status: base.status, type: base.type,
+      id: base.id, number: base.number, orderId: base.orderId, storeId: base.storeId, orderNumber: base.orderNumber, settlement: base.settlement, status: base.status, type: base.type,
       reasonCode: base.reasonCode, method: base.method, resolution: base.resolution, quantity: base.quantity, item: base.item, newVariant: base.newVariant,
       fee: base.fee, difference: base.difference, totalDue: base.totalDue, feeDueAt: base.feeDueAt, feePaid: base.feePaid, answerDeadlineAt: base.answerDeadlineAt,
       windowEndsAt: base.windowEndsAt, itemDueAt: base.itemDueAt, autoApproved: base.autoApproved, decidedBy: base.decidedBy, contestableUntil: base.contestableUntil,

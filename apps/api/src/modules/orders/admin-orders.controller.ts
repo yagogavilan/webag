@@ -66,7 +66,7 @@ export class AdminDirectOrdersController {
   }
 }
 
-const blockedQuery = z.strictObject({ cursor: z.string().max(200).optional(), limit: limitQuery });
+const customersPageQuery = z.strictObject({ cursor: z.string().max(200).optional(), limit: limitQuery });
 
 @Controller('v1/admin/direct-orders')
 export class AdminBlockedCustomersController {
@@ -74,8 +74,14 @@ export class AdminBlockedCustomersController {
 
   @AdminOnly('users:read')
   @Get('blocked')
-  blocked(@Query(new ZodPipe(blockedQuery)) query: z.infer<typeof blockedQuery>) {
+  blocked(@Query(new ZodPipe(customersPageQuery)) query: z.infer<typeof customersPageQuery>) {
     return this.standing.blocked(query);
+  }
+
+  @AdminOnly('users:read')
+  @Get('unblocked')
+  unblocked(@Query(new ZodPipe(customersPageQuery)) query: z.infer<typeof customersPageQuery>) {
+    return this.standing.unblocked(query);
   }
 }
 

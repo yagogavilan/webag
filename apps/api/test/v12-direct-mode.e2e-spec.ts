@@ -3,11 +3,13 @@ import { and, eq } from 'drizzle-orm';
 import { vi } from 'vitest';
 import { GEOCODING_PROVIDER, type GeocodingProvider } from '../src/modules/stores/index.js';
 import { OrdersService } from '../src/modules/orders/orders.service.js';
-import { auditLog, banners, ledgerTransactions, orderEvents, orders, paymentAttempts, productVariants, sessions } from '../src/platform/database/schema.js';
+import { auditLog, banners, ledgerTransactions, orderEvents, orders, paymentAttempts, productVariants, sessions, users } from '../src/platform/database/schema.js';
 import { bearer, createTestApp, totpAt, uniqueTag, type TestContext } from './helpers/app.js';
 import { isolatedPoint, makeStore, northOf, variantOf, type TestStoreOptions } from './helpers/discovery.js';
 import { useParam } from './helpers/fees.js';
 import { createAdmin, createCustomer, createMerchant, createStoreViaApi, CPF_DOCS, ensureCategory, ensureCity, ensureLegalDocs, jpegBuffer, uploadFile, type RegisteredUser, type TestAdmin } from './helpers/fixtures.js';
+import { validateAgainst } from './helpers/openapi-schema.js';
+import { maskName } from '../src/platform/http/pii-mask.js';
 import { addToCart, cartView, customerAt, orderRow, type Shop } from './helpers/orders.js';
 
 // ADR-021: a API inteira sobe SEM nenhuma credencial de pagamento. Precisa valer antes do import do AppModule (a env é lida no boot).
@@ -427,11 +429,21 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       await deliver(shop, o.user, o.orderId);
       const options = (await ctx.http.get(`/v1/orders/${o.orderId}/exchange-options`).set(auth(o.user)).expect(200)).body;
       expect(options.pickupAvailable).toBe(false);
+      expect(options.settlement).toBe('direct');
+      expect(validateAgainst('ExchangeOptions', options)).toEqual([]);
       const itemId = options.items[0].orderItemId as string;
       const ask = (method: string) => ctx.http.post(`/v1/orders/${o.orderId}/exchanges`).set({ ...auth(o.user), 'Idempotency-Key': randomUUID() }).send({ orderItemId: itemId, type: 'withdrawal', method });
       expect((await ask('pickup_at_home').expect(422)).body.code).toBe('PICKUP_NOT_AVAILABLE');
       const created = (await ask('drop_at_store').expect(201)).body;
       expect(created.status).toBe('approved');
+      expect(created.settlement).toBe('direct');
+      expect(validateAgainst('Exchange', created)).toEqual([]);
+      const get = async (path: string, who: { accessToken: string }) => (await ctx.http.get(path).set(auth(who)).expect(200)).body;
+      expect((await get(`/v1/exchanges/${created.id}`, o.user)).settlement).toBe('direct');
+      expect((await get('/v1/exchanges', o.user)).data[0].settlement).toBe('direct');
+      expect((await get(`/v1/stores/${shop.store.id}/exchanges`, shop.owner)).data[0].settlement).toBe('direct');
+      expect((await get(`/v1/stores/${shop.store.id}/exchanges/${created.id}`, shop.owner)).settlement).toBe('direct');
+      expect((await get(`/v1/admin/exchange-requests/${created.id}`, support)).settlement).toBe('direct');
       await ctx.http.post(`/v1/stores/${shop.store.id}/exchanges/${created.id}/receive`).set(auth(shop.owner)).send({ ok: true, code: created.storeCode }).expect(200);
       expect((await orderRow(ctx, o.orderId)).commissionReturnedCents).toBe(1_000);
       expect(await ctx.db.select().from(ledgerTransactions).where(eq(ledgerTransactions.orderId, o.orderId))).toEqual([]);
@@ -486,6 +498,58 @@ describe('v1.2: teste real sem pagamento no app (PAYMENT_PROVIDER=none, WB-400 a
       const index = (options.items as { name: string }[]).findIndex((i) => i.name === 'Meia');
       await returnItem(shop, c.user, orderId, index);
       expect(await results(shop, orderId)).toEqual(all(before - 2_000 + 200));
+    });
+  });
+
+  describe('sinais para o front (DEC-165)', () => {
+    it('a loja pública diz, sem login, que o pagamento no app está desligado (só o booleano)', async () => {
+      const shop = await directShop([{ name: 'Sinal', priceCents: 1_000 }]);
+      const body = (await ctx.http.get(`/v1/browse/stores/${shop.store.id}`).expect(200)).body;
+      expect(body.paymentInApp).toBe(false);
+      expect(validateAgainst('BrowseStore', body)).toEqual([]);
+      expect(Object.keys(body).filter((k) => /payment|provider|flag/i.test(k))).toEqual(['paymentInApp']);
+    });
+
+    it('lista de desbloqueados: os mesmos perfis da lista de bloqueados, todos os desbloqueios, dados mascarados', async () => {
+      const shop = await directShop([{ name: 'Moringa', priceCents: 1_000, stock: 20 }]);
+      const url = '/v1/admin/direct-orders/unblocked';
+      const block = async () => {
+        const c = await customerAt(ctx, shop.origin, { number: uniqueTag(5) });
+        for (let i = 0; i < 2; i += 1) {
+          const o = await newOrder(shop, c);
+          await ctx.db.update(orders).set({ status: 'cancelled', noShowAt: new Date(), noShowReason: 'nobody_home' }).where(eq(orders.id, o.orderId));
+        }
+        return c;
+      };
+      const unblock = (userId: string, admin: TestAdmin, reason: string) => ctx.http.post(`/v1/admin/users/${userId}/direct-orders/unblock`).set(auth(admin)).send({ reason }).expect(200);
+      const [first, second] = [await block(), await block()];
+      await unblock(first.user.userId, ops, 'falha da loja');
+      await unblock(second.user.userId, superAdmin, 'endereço errado no app');
+      // Repetir o desbloqueio não cria linha nova.
+      await unblock(second.user.userId, superAdmin, 'endereço errado no app');
+
+      for (const who of [support, ops, superAdmin]) {
+        const body = (await ctx.http.get(`${url}?limit=50`).set(auth(who)).expect(200)).body;
+        expect(validateAgainst('UnblockedCustomerPage', body)).toEqual([]);
+        const mine = body.data.filter((u: { userId: string }) => [first.user.userId, second.user.userId].includes(u.userId));
+        // Mais recente primeiro.
+        expect(mine.map((u: { userId: string }) => u.userId)).toEqual([second.user.userId, first.user.userId]);
+        const [stored] = await ctx.db.select().from(users).where(eq(users.id, first.user.userId));
+        expect(mine[1]).toMatchObject({ name: maskName(stored!.name), reason: 'falha da loja', waivedOrders: 2, unblockedByName: expect.any(String), unblockedAt: expect.any(String) });
+        expect(mine[1].emailMasked).toContain('***@');
+        expect(JSON.stringify(mine)).not.toContain(first.user.email);
+        expect(Object.keys(mine[1]).sort()).toEqual(['emailMasked', 'id', 'name', 'reason', 'unblockedAt', 'unblockedByName', 'userId', 'waivedOrders']);
+      }
+
+      const page1 = (await ctx.http.get(`${url}?limit=1`).set(auth(support)).expect(200)).body;
+      const page2 = (await ctx.http.get(`${url}?limit=1&cursor=${page1.nextCursor}`).set(auth(support)).expect(200)).body;
+      expect([page1.data[0].userId, page2.data[0].userId]).toEqual([second.user.userId, first.user.userId]);
+
+      await ctx.http.get(url).set(auth(finance)).expect(403);
+      await ctx.http.get(url).set(auth(first.user)).expect(403);
+      await ctx.http.get(url).set(auth(shop.owner)).expect(403);
+      await ctx.http.get(url).expect(401);
+      await ctx.http.get(`${url}?limit=51`).set(auth(support)).expect(400);
     });
   });
 

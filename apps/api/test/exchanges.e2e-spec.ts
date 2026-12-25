@@ -103,6 +103,10 @@ describe('Trocas e devoluções (WB-170 a WB-178, WB-243, WB-245)', () => {
     expect(first.options.map((o: { type: string }) => o.type)).toEqual(['withdrawal', 'defect', 'size_color']);
     expect(first.options.every((o: { eligible: boolean }) => o.eligible)).toBe(true);
     expect(first.options[2].pickupFee.amount).toBe(900);
+    // DEC-165: com o pagamento no app, a troca diz que o pedido é real e a loja pública diz que o app cobra.
+    expect(opts.settlement).toBe('in_app');
+    const [placed] = await ctx.db.select({ storeId: orders.storeId }).from(orders).where(eq(orders.id, d.orderId));
+    expect((await ctx.http.get(`/v1/browse/stores/${placed!.storeId}`).expect(200)).body.paymentInApp).toBe(true);
     expect(first.variants.some((v: { variantId: string; available: boolean }) => v.variantId === d.sizeM.id && v.available)).toBe(true);
 
     const late = await delivered({ deliveredAgoDays: 9 }); // arrependimento (7 dias) e tamanho (7) vencidos; defeito segue

@@ -223,6 +223,8 @@ export class BrowseService {
         prepMaxMinutes: settings.pickupPrepMaxMinutes,
       },
       exchangePolicy: { voluntaryDays: settings.voluntaryExchangeDays, collectionFeeCents: settings.collectionFeeCents, version: settings.exchangePolicyVersion },
+      // DEC-165: sem login, o app precisa saber que não cobra nada (esconde a taxa de coleta). Só o booleano, nunca provedor nem flag.
+      paymentInApp: await this.flags.paymentInApp(),
       // Identificação do fornecedor (WB-016 C6): documento mascarado; a validação jurídica do texto está pendente.
       supplier: {
         name: store.legalName ?? store.name,
