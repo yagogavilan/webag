@@ -1,5 +1,7 @@
 # Guia de deploy do Webag
 
+> **Teste fechado da v1.2 (sem pagamento):** comece por [`guia-go-live-teste-v1-2.md`](guia-go-live-teste-v1-2.md). Onde os dois divergirem (versão do código, `PAYMENT_PROVIDER`, Mercado Pago), vale aquele.
+
 Para quem vai colocar o Webag no ar, mesmo sem ser da área técnica. Cada passo diz o que digitar e o que esperar ver. Escrito em 2026-11-18 e revisado em 2026-11-19 (Onda 7: site público, variáveis novas, pendências conferidas contra o código); tudo que é preço, tela de terceiros ou limite de serviço está marcado `[HIPÓTESE]` e precisa ser conferido no dia (fornecedores mudam).
 
 Arquivos usados: `infra/docker-compose.prod.yml`, `infra/env.prod.example`, `infra/nginx/`, `infra/backup/`, `infra/scripts/`, `apps/api/Dockerfile`, `apps/web/Dockerfile`.

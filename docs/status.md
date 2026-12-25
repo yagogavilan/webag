@@ -1,5 +1,7 @@
 # Status da missão v1.0 — Webag
 
+> **v1.2 (teste real fechado):** guia para colocar no ar em [`deploy/guia-go-live-teste-v1-2.md`](deploy/guia-go-live-teste-v1-2.md) (WB-420, 2026-12-25).
+
 > Mantido pelo PM a partir dos documentos e do `git log` (552 commits). Atualizado em 2026-11-20. **Código congelado em `036e791` (DEC-083); tip `3d40959` só tem documentos.** Detalhe: `gestao/board.md`. Plano: `gestao/plano-execucao.md` §3. Checklist do brief §8: `gestao/checklist-dod.md`.
 
 ## Estado final do v1.0
