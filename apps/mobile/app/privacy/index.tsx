@@ -6,7 +6,7 @@ import { fetchHelp } from '../../src/api/privacy-api';
 import { useSession } from '../../src/api/session';
 import { Button } from '../../src/components/Button';
 import { Header } from '../../src/components/Header';
-import { Bell, Document, Download, ShieldUser, Trash, User } from '../../src/components/icons';
+import { Bell, Document, Download, Info, ShieldUser, Trash, User } from '../../src/components/icons';
 import { ListItem } from '../../src/components/ListItem';
 import { Screen } from '../../src/components/Screen';
 import { Skeleton } from '../../src/components/Skeleton';
@@ -65,6 +65,7 @@ export default function PrivacyScreen() {
         {loggedIn ? <ListItem icon={Download} onPress={() => router.push('/privacy/export' as never)} testID="account.privacy-action-export" title={t('privacy.actionExport')} /> : null}
         {loggedIn ? <ListItem icon={Trash} onPress={() => router.push('/privacy/delete' as never)} testID="account.privacy-action-delete" title={t('privacy.actionDelete')} /> : null}
         {loggedIn ? <ListItem icon={Bell} onPress={() => router.push('/privacy/notifications' as never)} testID="account.privacy-action-prefs" title={t('privacy.actionPrefs')} /> : null}
+        <ListItem icon={Info} onPress={() => router.push('/privacy/test-orders' as never)} testID="account.privacy-action-test-orders" title={t('testPrivacy.title')} />
         <ListItem icon={Document} onPress={() => router.push('/legal/privacy')} testID="account.privacy-action-policy" title={t('privacy.actionPolicy')} />
       </View>
       {dpo?.officerEmail ? (

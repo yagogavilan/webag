@@ -237,7 +237,11 @@ export function DirectCheckout({ cart, view, mode, onModeChange, address }: Dire
             {t('checkout.contactError')}
           </Text>
         )}
+        <Text color="secondary" testID="checkout.contact-privacy" variant="caption">
+          {t('checkout.contactPrivacy')}
+        </Text>
         <Button label={t('checkout.contactChange')} onPress={() => router.push('/profile')} testID="checkout.contact-change" variant="text" />
+        <Button label={t('checkout.contactPrivacyMore')} onPress={() => router.push('/privacy/test-orders' as never)} testID="checkout.privacy-more" variant="text" />
       </View>
 
       <View style={styles.summary} testID="checkout.summary">
@@ -288,7 +292,15 @@ function DirectFailure({ failure, onCart, onOrder, onRetry, onSupport, onVerify 
     case 'test-limit':
       return <Banner actionLabel={t('checkout.seeCart')} onAction={onCart} testID="checkout.test-limit-banner" text={failure.message} tone="warning" />;
     case 'orders-blocked':
-      return <Banner actionLabel={t('checkout.support')} onAction={onSupport} testID="checkout.blocked-account-banner" text={t('checkout.ordersBlocked')} tone="danger" />;
+      return (
+        <Banner
+          actionLabel={failure.orderId ? t('checkout.seeOrderReview') : t('checkout.support')}
+          onAction={failure.orderId ? () => onOrder(failure.orderId) : onSupport}
+          testID="checkout.blocked-account-banner"
+          text={failure.message ?? t('checkout.ordersBlocked')}
+          tone="danger"
+        />
+      );
     case 'not-invited':
       return <Banner actionLabel={t('checkout.support')} onAction={onSupport} testID="checkout.not-invited-banner" text={t('checkout.notInvited')} tone="danger" />;
     case 'store-closed': {

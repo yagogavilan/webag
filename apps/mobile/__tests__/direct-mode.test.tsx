@@ -76,6 +76,14 @@ async function place() {
 }
 
 describe('Revisar pedido no modo do teste (WB-400)', () => {
+  it('avisa, na hora de pedir, que a loja vê o telefone e leva à explicação (DEC-159)', async () => {
+    await login();
+    await renderScreen(<CheckoutScreen />);
+    expect(await screen.findByTestId('checkout.contact-privacy')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('checkout.privacy-more'));
+    expect(router.push).toHaveBeenCalledWith('/privacy/test-orders');
+  });
+
   it('avisa que nada será cobrado e não pede cartão, CPF, Pix nem troco', async () => {
     await login();
     await renderScreen(<CheckoutScreen />);
@@ -134,9 +142,19 @@ describe('Revisar pedido no modo do teste (WB-400)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Ver pedido' }));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/order/[id]', params: { id: ORDER } });
 
-    mockPlace.mockRejectedValueOnce(problem(422, 'ORDERS_BLOCKED', 'Fale com o suporte para voltar a pedir.'));
+    // Corpo como a API manda (SEC-235): o bloqueio é da loja e `orderId` aponta o pedido onde se pede a revisão
+    const detail = 'Esta loja registrou que você não recebeu pedidos anteriores. Você pode pedir em outras lojas ou abrir o pedido e pedir uma revisão.';
+    mockPlace.mockRejectedValueOnce(problem(422, 'ORDERS_BLOCKED', detail, { orderId: ORDER }));
     await fireEvent.press(screen.getByTestId('checkout.submit'));
-    expect(await screen.findByTestId('checkout.blocked-account-banner')).toBeOnTheScreen();
+    expect(await screen.findByText(detail)).toBeOnTheScreen();
+    router.push.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver pedido e pedir revisão' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/order/[id]', params: { id: ORDER } });
+
+    // sem `orderId`: o caminho é o suporte
+    mockPlace.mockRejectedValueOnce(problem(422, 'ORDERS_BLOCKED'));
+    await fireEvent.press(screen.getByTestId('checkout.submit'));
+    expect(await screen.findByText(/Pedidos bloqueados só nesta loja/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Falar com o suporte' }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/help'));
 

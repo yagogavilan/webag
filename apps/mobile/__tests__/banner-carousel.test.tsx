@@ -100,6 +100,15 @@ describe('BannerCarousel: troca automática (DEC-151)', () => {
     expect(current()).toBe('Banner 3 de 3');
   });
 
+  it('rolagem vertical que começa no banner cancela o toque (Android) e a troca volta (DEC-161)', async () => {
+    await renderScreen(<BannerCarousel banners={three()} onOpen={jest.fn()} />);
+    const list = screen.getByTestId('home.banner-list');
+    await fireEvent(list, 'touchStart');
+    await fireEvent(list, 'touchCancel');
+    await advance(BANNER_RESUME_MS);
+    expect(current()).toBe('Banner 2 de 3');
+  });
+
   it('"Pausar" para na sessão, mesmo remontando; "Continuar" retoma', async () => {
     const view = await renderScreen(<BannerCarousel banners={three()} onOpen={jest.fn()} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Pausar troca automática' }));

@@ -27,7 +27,8 @@ export type CheckoutFailure =
   /** Modo direto: total acima do teto do teste; `message` traz o valor. */
   | { kind: 'test-limit'; message: string }
   /** Modo direto: bloqueado por não comparecimento. */
-  | { kind: 'orders-blocked' }
+  /** Bloqueio por faltas repetidas: vale só na loja que as registrou (SEC-235). `orderId` = pedido onde se pede a revisão. */
+  | { kind: 'orders-blocked'; message: string | null; orderId: string | null }
   /** Teste fechado (SEC-234): a conta não está na lista de convidados. */
   | { kind: 'not-invited' }
   /** O admin mudou o modo de pagamento com o checkout aberto: reler a sacola. */
@@ -83,7 +84,7 @@ export function toCheckoutFailure(error: unknown): CheckoutFailure {
     case 'DIRECT_ORDER_LIMIT':
       return { kind: 'test-limit', message: error.detail ?? t('checkout.testLimitNoValue') };
     case 'ORDERS_BLOCKED':
-      return { kind: 'orders-blocked' };
+      return { kind: 'orders-blocked', message: error.detail?.trim() || null, orderId: typeof error.body.orderId === 'string' && UUID.test(error.body.orderId) ? error.body.orderId : null };
     case 'NOT_INVITED':
       return { kind: 'not-invited' };
     case 'PAYMENT_UNAVAILABLE':

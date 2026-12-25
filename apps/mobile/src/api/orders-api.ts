@@ -7,6 +7,7 @@ import {
   getOrderPayment,
   listOrders,
   reportOrderNotReceived,
+  requestNoShowReview,
   requestOrderCancel,
   type CancelRequest,
   type CardIntent,
@@ -62,3 +63,7 @@ export const askOrderCancel = (orderId: string, reason?: string): Promise<Cancel
  * (`Order.delay.cancelRequest`). Idempotente (toque duplo: um só efeito). Devolve o pedido atualizado.
  */
 export const cancelOrderForDelay = (orderId: string): Promise<Order> => request((init) => cancelOrderLate(orderId, {}, init), { retry: true });
+
+/** "Não foi isso?" sobre a falta registrada pela loja (SEC-235, LGPD art. 20). Repetir não duplica: pode repetir em rede ruim. */
+export const askNoShowReview = (orderId: string, message?: string): Promise<Order> =>
+  request((init) => requestNoShowReview(orderId, message ? { message } : {}, init), { retry: true });

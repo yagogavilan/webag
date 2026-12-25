@@ -83,6 +83,7 @@ export function BannerCarousel({ banners, onOpen, visible = true }: BannerCarous
         onMomentumScrollEnd={(e) => setCurrent(Math.max(0, Math.min(count - 1, Math.round(e.nativeEvent.contentOffset.x / step))))}
         onScrollBeginDrag={hold}
         onScrollEndDrag={release}
+        onTouchCancel={release}
         onTouchEnd={release}
         onTouchStart={hold}
         ref={list}

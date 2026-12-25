@@ -25,6 +25,7 @@ import { CompensationTicket } from '../../../src/features/coupons/CompensationTi
 import { refundOf } from '../../../src/features/orders/refund';
 import { RefundBlock } from '../../../src/features/orders/RefundBlock';
 import { OrderNotice } from '../../../src/features/orders/OrderNotice';
+import { NoShowBlock } from '../../../src/features/orders/NoShowBlock';
 import { SUPPORT_WHATSAPP } from '../../../src/features/checkout/config';
 import { TextField } from '../../../src/components/TextField';
 import { useNow } from '../../../src/lib/useNow';
@@ -256,6 +257,8 @@ export default function OrderScreen() {
           waiting={waiting}
         />
       ) : null}
+
+      <NoShowBlock order={order} />
 
       <RefundBlock refund={refund} />
       <CompensationTicket compensation={order.compensation ?? null} onOpen={() => router.push('/coupons' as never)} />
