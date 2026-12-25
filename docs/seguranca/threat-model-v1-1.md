@@ -1203,3 +1203,6 @@ SEC-234 a SEC-238 e SEC-240 foram verificados no código e nos e2e (`v12-securit
 - **Novo SEC-245 (Baixa, aberto):** com o teste fechado, "corrigir e-mail" leva a conta para um e-mail fora da lista (não pede; vira lojista, segue lojas, denuncia). Não bloqueia o teste fechado.
 - **Condições do §21.6 para o go-live:** 1 (SEC-234) **cumprida** com o SEC-241; 2 (SEC-237) e 3 (SEC-235, SEC-236) cumpridas no código; **4 (textos de privacidade) segue aberta**. Com isso o veto do Security ao go-live do teste depende só da condição 4.
 - **Antes do go-live (operação):** conferir na tela de convidados linhas sem e-mail ou reservadas por conta desconhecida (dado anterior a `7a7148d`), §8.7-1.
+
+### 21.9 Parecer G4 do v1.2 (2026-12-25, sobre `03bff40`)
+G4 do código **APROVADO COM RESSALVAS**; SEC-245 **Corrigido**; correções da R1.0 (BUG-051 storage pela rede interna, BUG-053 resolver do nginx, BUG-056 trava consultiva no estorno) sem superfície nova, provadas no smoke da composição de produção. A condição 4 do §21.6 (textos de privacidade) passa a ser condição do go-live/G5, com P1 decidido antes do build das lojas. Detalhe e condições: `revisao-v1-2-leva-b-2026-12-25.md` §9.

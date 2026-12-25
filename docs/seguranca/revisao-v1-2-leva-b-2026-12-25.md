@@ -3,6 +3,7 @@
 - **Autor:** security-engineer. **Base:** `f74f258` (main) até `527c00a` (HEAD de `claude/admiring-lamport-62tq1a`).
 - **Parecer:** **APROVADO COM RESSALVAS** para o G4 do teste fechado (sem Crítica nem Alta). Duas Médias (SEC-241, SEC-244) eram **condição para o go-live**. Detalhe em §7.
 - **Re-revisão (2026-12-25, sobre `0107ff9`):** SEC-241 a SEC-244 **Corrigidos**; veto do Security ao go-live **levantado** nas partes SEC-241 e SEC-244 (segue a condição dos textos de privacidade). Novo SEC-245 (Baixa). Ver §8.
+- **Parecer G4 (2026-12-25, sobre `03bff40`):** **APROVADO COM RESSALVAS** para o código do v1.2. SEC-245 **Corrigido**. Sem achado novo com SEC. Go-live do teste segue vetado só pelos textos de privacidade (§9.6).
 - Contexto lido: DEC-150 a DEC-163, threat model v1.1 §20 e §21, ADR-021, ADR-022, revisão do TL `v1-2-leva-a-2026-12-25.md`, guia `docs/deploy/guia-go-live-teste-v1-2.md`.
 
 ## 1. Escopo
@@ -42,7 +43,7 @@ Fora: `docs/` de outros papéis, marketing, protótipos; alterações não commi
 | SEC-242 | Baixa | Corrigido (3b0f04b + endurecimento §8.3) | `APP_DOWNLOAD_HOSTS` compara só o host; o guia manda acrescentar `expo.dev` (qualquer conta Expo hospeda APK ali) | backend-dev; guia WB-420 |
 | SEC-243 | Baixa | Corrigido (30bdbb6; §8) | `store_notice_recipients` (quem recebeu cada aviso) fica até a exclusão da conta; o teto por cliente só precisa de 7 dias | backend-dev |
 | SEC-244 | Média | Corrigido (9afb0ae; §8) | `engine.io` 6.6.11 e `ws` 8.21.3 com DoS públicos (GHSA-v775-f652-7rv6, GHSA-c8pq-854x-25q2, GHSA-37g9-w4hg-h9qr) no gateway Socket.IO exposto | backend-dev |
-| SEC-245 | Baixa | Aberto | Teste fechado: "corrigir e-mail" leva a conta para um e-mail fora da lista (conta não convidada existe, confirma e vira lojista; o pedido segue barrado). Variante do SEC-241, §8.2 | backend-dev; mobile-dev e web para a mensagem |
+| SEC-245 | Baixa | Corrigido (544ca59; §9.4) | Teste fechado: "corrigir e-mail" leva a conta para um e-mail fora da lista (conta não convidada existe, confirma e vira lojista; o pedido segue barrado). Variante do SEC-241, §8.2 | backend-dev; mobile-dev e web para a mensagem |
 
 #### SEC-241 | Severidade: Média | Status: Corrigido (ver §8)
 - **Onde:** `apps/api/src/modules/admin/test-access.service.ts:40-52` (`claim` casa `email_key` OU `phone`), `:44` (celular, nunca verificado no sistema), `:55` (`claimAtSignup` com e-mail ainda não confirmado), `:66`; `identity/auth.service.ts:93` (reivindica na transação do cadastro); `identity/auth.service.ts:142-158` (`correctEmail` troca o e-mail não confirmado e não revê o convite); `orders/orders.service.ts:198` (`assertCanOrder` só olha `claimed_by_user_id`).
@@ -150,7 +151,7 @@ Escopo: `7a7148d` (SEC-241), `9afb0ae` (SEC-244), `3b0f04b` (SEC-242), `30bdbb6`
 | d | Celular | OK. Convite sem e-mail = 400; celular é anotação e não abre conta nem pedido; painel e guia (6.6, 5.7) dizem isso | `test-access.controller.ts:11-21`; `test-guests-page.tsx:27-32`; guia linhas 464-522 |
 | e | "Conta sem convite existe corrigindo o e-mail, mas não pede" | **Aceitável para o go-live, com dono (SEC-245).** Confirmado na PoC (e): a conta corrige para um e-mail livre, confirma, ganha o papel de lojista (`cadastro_lojista` nasce ligado e o guia precisa dele para as lojas) e pode seguir lojas e denunciar; o pedido dá 403. O ativo do SEC-234 (pedidos falsos contra as lojas) está protegido no pedido; loja nova passa pela análise manual do admin | PoC (e); `auth.service.ts:468-479`; `feature-flags.definitions.ts:21` |
 
-#### SEC-245 | Severidade: Baixa | Status: Aberto
+#### SEC-245 | Severidade: Baixa | Status: Corrigido (544ca59; ver §9.4)
 - **Onde:** `apps/api/src/modules/identity/auth.service.ts:155-180` (`correctEmail` não confere a lista com o teste fechado); variante do SEC-241 (a porta do cadastro confere o e-mail num momento só, outro caminho troca o e-mail depois).
 - **Problema:** com `teste_fechado` ligado, a conta criada com um e-mail convidado pode trocar para qualquer outro e-mail ainda não confirmado. Fica uma conta confirmada fora da lista, que não pede, mas vira lojista, envia cadastro de loja com documentos, segue lojas e denuncia conteúdo.
 - **Cenário:** quem conhece um e-mail convidado cria a conta com ele (não precisa da caixa), corrige para o próprio e manda cadastros de loja falsos ou denúncias em série. Custo para o atacante baixo; impacto limitado a ruído na fila do admin e dado pessoal de não convidado guardado. Por isso Baixa.
@@ -184,3 +185,57 @@ Escopo: `7a7148d` (SEC-241), `9afb0ae` (SEC-244), `3b0f04b` (SEC-242), `30bdbb6`
 - **Continua condição:** textos de privacidade do teste publicados (§7 condição 3; threat model §21.6-4; rascunho `docs/produto/legal/aditivo-teste-fechado-v1-2.md`).
 - **Com dono, sem bloquear o teste fechado:** SEC-245 (Baixa), observações 8.7-1 (conferir a lista antes do go-live) e 8.6; as de §6 seguem.
 - **Limites:** revisão de código e e2e locais; não testei e-mail real, provedores de e-mail, Play/TestFlight reais nem o servidor de produção. Pentest antes de abrir ao público continua recomendado.
+
+## 9. Parecer G4 do v1.2 (2026-12-25, sobre `03bff40`)
+
+Escopo: `69f020d..03bff40` (25 commits, 105 arquivos). Lidos por inteiro, risco alto: `f356f44` (storage, nginx, compose, scripts, CI), `9238d22` (estorno), `544ca59` (SEC-245). Passada de risco médio: `cc71380` e `66c787d` (CSV do extrato e do admin), `04fe20d` (banners), `81a0256`, a rota `admin/direct-orders/unblocked` usada pelo web (`@AdminOnly('users:read')`). Passada rápida: diffs do app e do web (sem token, log, storage local nem URL nova), docs. **Não lidos:** evidências do QA (`docs/qa/evidencias/r1-0-v1-2/*.mjs`), testes de UI, Playwright. Contexto: DEC-164 a DEC-169, BUG-051 a BUG-056, R1.0, revisão do TL, guias.
+
+### 9.1 Testes executados (Docker local)
+| Teste | Resultado |
+|---|---|
+| `sh infra/scripts/check-nginx-headers.sh` | 14/14 ok (Permissions-Policy por host e caminho) |
+| Sonda própria num nginx com os modelos reais (rede sem `api`/`web`: o 502 prova o caminho) | Resposta 502 de `api`, `admin` e `arquivos` com HSTS, `nosniff`, `X-Frame-Options DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP (e CSP na API): os cabeçalhos **não** dependem do upstream. PUT, DELETE, PATCH em `arquivos` = 403. SNI `api` com `Host: evil.com` ou `Host: storage:9000` = 404 do servidor padrão (não chega à API nem ao storage). PUT com SNI `api` e `Host: arquivos` = 403. URI absoluta `GET http://169.254.169.254/...` = 404. SNI desconhecido = handshake recusado |
+| `sh infra/scripts/smoke-prod-compose.sh` (com `SMOKE_EXTRA_OVERRIDE` só para a CA do proxy de saída desta sandbox no build; nada do compose do produto mudou) | **SMOKE OK**: 8 serviços no ar pelo `init-tls.sh`; banner e foto de produto enviados e processados; PUT e DELETE externos 403; banner recusado apagado; exportação gravada e lida pela API; exclusão de conta apaga foto de troca e exportação do storage; 200 nos 4 hosts depois de recriar API/web 2x (IPs trocados), de `--force-recreate` e de religar tudo com o nginx por último |
+| Sonda anônima contra o storage pelo nginx, com o smoke no ar | Listar buckets, listar `webag-public`/`webag-private`, POST de formulário sem política, `POST ?uploads`, `/rustfs/admin` e `/minio/admin`: 403. `POST ?delete` (DeleteObjects) chega ao RustFS e volta `AccessDenied` por chave nos dois buckets. Portas: só o nginx publica (80/443); `storage` 9000/9001 só na rede interna; console do RustFS desligado |
+| e2e como `webag_app` (`TEST_DB_AS_APP=1`): `sec-241-guest-claim`, `finance` (inclui 4 estornos simultâneos), `qa-onda3-5-concorrencia`, `refund-queue` | 4 arquivos, 38/38 |
+| unit `s3.storage.spec`, `infra-config.spec` | 22/22 |
+| `pnpm audit --prod` | 1 crítica, 4 altas, 14 moderadas, 2 baixas: igual a §8.1 (lockfile sem mudança no range; triagem do SEC-244 vale) |
+| Busca de segredos no diff (`APP_USR-`, `-----BEGIN`, `AKIA`, `ghp_`, `sk_live`) | Nada |
+
+### 9.2 BUG-051: armazenamento pela rede interna. OK
+- **Separação correta:** `s3.storage.ts:35-36`: `signer` (host público) só assina o POST de envio (`:44`) e o GET de leitura (`:87-88`), sem chamada de rede; `client` (interno) faz `put/get/deleteObject`. A assinatura continua presa ao host público, então link assinado não serve contra `storage:9000` (inalcançável de fora de qualquer jeito).
+- **Exposição:** `storage` sem `ports` (compose); 9000 só na rede `webag`; `arquivos.<domínio>` aceita só GET, HEAD, POST, OPTIONS (`default.conf.template:198`). Credenciais do storage sorteadas pelo `gen-secrets.sh`, o boot de produção recusa as de dev (`env.ts:283`). Bucket público: política só `s3:GetObject` (sem listar); privado sem política; GET privado assinado, curto e com `attachment`. HTTP em claro só dentro da rede do Docker no mesmo servidor: aceitável.
+- **Se a variável faltar (falha fechado: sim):** a API grava pelo host público e o nginx devolve 403. Envio de foto dá erro; a exclusão de conta lança antes de anonimizar, conta falhas e alerta o admin (`account-deletion.service.ts:355-363`, SEC-160); o original de banner recusado fica no storage porque `media.service.ts:182` engole o erro. Nada fica mais aberto; o dano é operacional e de prazo LGPD, visível. `env.prod.example` já traz `http://storage:9000` e o guia tem a linha de diagnóstico.
+
+### 9.3 BUG-053: resolver do Docker e upstream por variável. OK
+- As variáveis são constantes (`set $webag_api http://api:3000`, `:44`, `:90`, `:122`, `:155`, `:228`): nenhuma parte vem da requisição, então não há SSRF pelo `proxy_pass`. `Host` repassado continua `$host` (`proxy-common.conf`) nos painéis e na API, e `$http_host` só no bloco de arquivos (SigV4), como antes. `resolver 127.0.0.11` (`00-global.conf.template:9`) só responde dentro da rede do Docker; envenenar exige já estar nela.
+- **`ip_range: 172.30.0.128/25`** (`docker-compose.prod.yml:31`): IP automático nunca cai no `.10` do nginx, que é o único confiado em `TRUST_PROXY` (`:196`). Reforça o SEC-114 (nenhum outro contêiner assume o IP confiado).
+- Cabeçalhos de segurança intactos (9.1).
+
+### 9.4 BUG-056 e SEC-245
+- **BUG-056: sem corrida de estorno duplo.** `ledger.service.ts:57-59`: `pg_advisory_xact_lock(hashtextextended('ledger:<pedido>'))` antes de ler venda, chave de idempotência e já estornado, nos três caminhos (estorno, chargeback, cobertura). Em READ COMMITTED cada comando depois da trava vê o que o anterior gravou; a trava só solta no fim da transação. Os 3 chamadores (`orders.service.ts:867`, `:883`, `:1126`) recebem `Tx` da transação do pagamento. Defesas extras continuam: `dedupe_key` única, `refundLines` recusa passar do total (teste "r3"). Teste de 4 estornos simultâneos verde como `webag_app`. Colisão de hash só serializa a mais. O dinheiro que sai (pedido de estorno ao provedor) é controlado em `payment_refunds`, não mudou, e no teste com `none` não há estorno.
+- **SEC-245: Corrigido.** `auth.service.ts:162` lê `closed` antes da transação; `:173` chama `assertCanSignup` depois do `release`; sem convite, 403 `NOT_INVITED` e a transação desfaz a troca. O limite de envio roda antes (gasta o intervalo de 60 s; segura enumeração). Contrato 0.10.1, app (`verify-email.tsx:112`) e web (`email-code-step.tsx:181`) tratam o código. e2e verde como `webag_app`.
+
+### 9.5 CI: `smoke-prod` e e2e como `webag_app`. OK
+Gatilho `push` no `main` e `pull_request` (sem `pull_request_target`); `permissions: contents: read` no topo; nenhum `secrets.*`; o smoke sorteia tudo na hora, não publica portas no host e não usa o `.env` da raiz; a senha do Postgres do CI é descartável. Em repositório público, PR de fork roda sem segredo e sem token de escrita: o risco é só minutos de Actions. Pendências antigas, sem bloquear: actions por tag e não por SHA (DT-013); imagens `:latest` (certbot, aws-cli, mailpit) puxadas no smoke e na produção.
+
+### 9.6 Condição §21.6-4 (textos de privacidade) e o G4
+- **O G4 do código pode ser aprovado com essa condição para o go-live/G5.** Ela não depende de código da API, e sem ela nenhuma das ameaças do §21 reabre.
+- **Fica uma ressalva sobre P1:** se o fundador escolher a opção A ("paga a loja por fora"), a frase do app "nada será cobrado" precisa mudar ("nada é cobrado **no app**"). Isso é texto embutido no app, então pede build novo. Decidir P1 **antes** de congelar o build que vai para TestFlight/Play.
+- **O go-live (primeiro convite) continua vetado pelo Security até:** P1 a P3 decididos; os 4 documentos publicados com a versão do teste (aditivo §0) e linkados no app; e P4 (abrir sem advogado) registrado em `docs/decisoes.md`, se for o caso. Sou eu que confiro a publicação, não o jurídico (não sou advogado).
+
+### 9.7 Observações (sem SEC; dono indicado)
+1. **POST com query no host de arquivos** (`?delete`, `?uploads`) chega ao RustFS. Hoje quem barra é a autenticação do storage (provado na sonda), não o nginx. Endurecer a borda para a DEC-168 valer também aí: recusar `POST` com `$args` não vazio no bloco de arquivos (o POST assinado do navegador vai sem query). Dono: backend-dev, antes de abrir ao público.
+2. **Trava contra erro de configuração:** `prod.sh` (ou o boot) avisar/recusar `up` quando `COMPOSE_PROFILES` tem `storage-local` e `S3_INTERNAL_ENDPOINT` está vazio. Hoje a falha é fechada e visível (9.2), por isso não é SEC. Dono: backend-dev.
+3. **`recordRefund/Chargeback/Coverage` aceitam `DbOrTx`:** chamado com `this.db` (fora de transação), a trava consultiva solta no fim do próprio comando e a serialização some sem erro. Hoje todos passam `Tx`. Estreitar o tipo para `Tx`. Dono: backend-dev (armadilha de API, não falha atual).
+4. **`check-nginx-headers.sh` só confere `Permissions-Policy`.** Conferi o resto à mão (9.1). Acrescentar HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy` e COOP ao script, para o CI pegar regressão. Dono: backend-dev.
+
+### 9.8 Parecer
+- **G4 do v1.2 (código): APROVADO COM RESSALVAS.** Nenhuma Crítica ou Alta aberta; nenhum controle enfraquecido no range; BUG-051/053/056 corrigidos sem abrir superfície (smoke e sondas acima); SEC-245 Corrigido.
+- **Condições para o go-live do teste (veto do Security):**
+  1. Textos de privacidade conforme 9.6 (P1 decidido antes do build das lojas).
+  2. 2ª rodada do QA verde no mesmo commit que vai ao `main`, com os jobs `smoke-prod` e e2e como `webag_app` verdes no CI.
+  3. No servidor: `S3_INTERNAL_ENDPOINT=http://storage:9000` com `COMPOSE_PROFILES=storage-local` (ou vazio com R2); só 80/443 abertos no firewall; conferir `curl -X PUT https://arquivos.<domínio>/webag-public/x` = 403 depois da subida.
+  4. Lista de convidados conferida (8.7-1) antes do primeiro convite.
+- **Com dono, sem bloquear o teste fechado:** 9.7-1 a 4; as pendências de §6, 8.6 e 8.7; DT-013.
+- **Limites:** revisão de código, e2e e smoke em sandbox Docker. Não testei o servidor real, DNS/Let's Encrypt, firewall do provedor, e-mail real, Play/TestFlight nem builds das lojas. Pentest antes de abrir ao público continua recomendado.
