@@ -140,7 +140,8 @@ export const adminApi = {
   resetParameter: (key: string, reason: string) => apiRequest<Parameter>(A, `admin/parameters/${key}/reset`, { method: 'POST', body: { reason } }),
 
   flags: () => apiRequest<Page<FeatureFlag>>(A, 'admin/feature-flags'),
-  setFlag: (key: string, enabled: boolean) => apiRequest<FeatureFlag>(A, `admin/feature-flags/${key}`, { method: 'PUT', body: { enabled } }),
+  /** `reason` e `confirm` só valem para `pagamento_no_app` (ADR-021); as demais flags seguem com `{ enabled }`. */
+  setFlag: (key: string, enabled: boolean, extra: { reason?: string; confirm?: boolean } = {}) => apiRequest<FeatureFlag>(A, `admin/feature-flags/${key}`, { method: 'PUT', body: { enabled, ...extra } }),
 
   legalVersions: (type: LegalType) => apiRequest<Page<LegalDocument>>(A, `admin/legal/${type}`),
   publishLegal: (type: LegalType, body: { title: string; content: string; effectiveAt: string; relevantChange: boolean }) => apiRequest<LegalDocument>(A, `admin/legal/${type}`, { method: 'POST', body }),

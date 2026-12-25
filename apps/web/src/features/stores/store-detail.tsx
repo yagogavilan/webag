@@ -19,6 +19,7 @@ import { OpenViewAsDialog } from '@/features/view-as/open-dialog';
 import { useViewAsState } from '@/features/view-as/use-view-as';
 import { viewAsKeys } from '@/lib/api/view-as';
 import { DocumentViewer } from './doc-viewer';
+import { StoreLocationCard, hasStorePoint } from './store-location';
 import { EditProfileDialog, PauseDialog, ResumeDialog } from './edit-dialogs';
 import { HistoryTab, HoursPauseTab, OverviewTab } from './store-ficha';
 import type { StoreTabId } from './store-tabs';
@@ -113,6 +114,7 @@ export function StoreDetail({ detail, initialTab = 'resumo' }: { detail: AdminSt
       {store.status === 'suspended' && store.decisionReason ? <Banner tone="danger">Motivo da suspensão: {store.decisionReason}</Banner> : null}
       {store.status === 'rejected' && store.decisionReason ? <Banner tone="warning">Motivo da recusa: {store.decisionReason}</Banner> : null}
       {detail.sameDocument.length > 0 ? <Banner tone="warning">Há outra loja com o mesmo CPF/CNPJ.</Banner> : null}
+      {!hasStorePoint(store) ? <Banner tone="warning" testId={T('no-location')}>Loja sem localização: ela não aparece na busca por distância. Informe o ponto na aba Dados.</Banner> : null}
       <Tabs label="Seções da loja" value={tab} onChange={setTab} tabs={tabs} />
       <TabPanel id={tab}>
         {tab === 'resumo' || tab === 'horario' ? (
@@ -127,24 +129,27 @@ export function StoreDetail({ detail, initialTab = 'resumo' }: { detail: AdminSt
           )
         ) : null}
         {tab === 'dados' ? (
-          <dl className={s.dataList} data-testid={T('data')}>
-            <dt className={cx('wb-text-caption-strong', ui.muted)}>Tipo</dt>
-            <dd>{store.documentType === 'cnpj' ? 'CNPJ' : 'CPF'}</dd>
-            {store.legalName ? (
-              <>
-                <dt className={cx('wb-text-caption-strong', ui.muted)}>Razão social</dt>
-                <dd>{store.legalName}</dd>
-              </>
-            ) : null}
-            <dt className={cx('wb-text-caption-strong', ui.muted)}>Responsável</dt>
-            <dd>{detail.owner.name}</dd>
-            <dt className={cx('wb-text-caption-strong', ui.muted)}>Conta de recebimento</dt>
-            <dd>{detail.paymentAccount ? (detail.paymentAccount.holderMatchesStore ? `Conectada, titular ${detail.paymentAccount.holderDocumentMasked}` : 'Titular diferente do cadastro') : 'Não conectada'}</dd>
-            <dt className={cx('wb-text-caption-strong', ui.muted)}>Endereço</dt>
-            <dd>{store.address ? `${store.address.street ?? ''}, ${store.address.number ?? ''} - ${store.address.neighborhood ?? ''}, ${store.address.city ?? ''}/${store.address.state ?? ''}` : 'Sem endereço'}</dd>
-            <dt className={cx('wb-text-caption-strong', ui.muted)}>Cadastro criado</dt>
-            <dd>{formatDateTime(store.createdAt)}</dd>
-          </dl>
+          <div className={ui.stack}>
+            <dl className={s.dataList} data-testid={T('data')}>
+              <dt className={cx('wb-text-caption-strong', ui.muted)}>Tipo</dt>
+              <dd>{store.documentType === 'cnpj' ? 'CNPJ' : 'CPF'}</dd>
+              {store.legalName ? (
+                <>
+                  <dt className={cx('wb-text-caption-strong', ui.muted)}>Razão social</dt>
+                  <dd>{store.legalName}</dd>
+                </>
+              ) : null}
+              <dt className={cx('wb-text-caption-strong', ui.muted)}>Responsável</dt>
+              <dd>{detail.owner.name}</dd>
+              <dt className={cx('wb-text-caption-strong', ui.muted)}>Conta de recebimento</dt>
+              <dd>{detail.paymentAccount ? (detail.paymentAccount.holderMatchesStore ? `Conectada, titular ${detail.paymentAccount.holderDocumentMasked}` : 'Titular diferente do cadastro') : store.paymentAccountRequired === false ? 'Não é exigida no modo de teste' : 'Não conectada'}</dd>
+              <dt className={cx('wb-text-caption-strong', ui.muted)}>Endereço</dt>
+              <dd>{store.address ? `${store.address.street ?? ''}, ${store.address.number ?? ''} - ${store.address.neighborhood ?? ''}, ${store.address.city ?? ''}/${store.address.state ?? ''}` : 'Sem endereço'}</dd>
+              <dt className={cx('wb-text-caption-strong', ui.muted)}>Cadastro criado</dt>
+              <dd>{formatDateTime(store.createdAt)}</dd>
+            </dl>
+            <StoreLocationCard detail={detail} />
+          </div>
         ) : null}
         {tab === 'documentos' && canDocuments ? <DocumentViewer storeId={store.id} documents={current} reason={ACCESS_REASON_FOR.other} selectedId={selectedDoc} onSelect={setSelectedDoc} /> : null}
         {tab === 'historico' ? (

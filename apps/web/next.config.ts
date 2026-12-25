@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
           ...(process.env.NODE_ENV === 'production' ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }] : []),
         ],
       },
+      // WB-421: "Usar minha localização" existe só nos painéis (própria origem, a partir de um toque). Vem depois para prevalecer.
+      ...['/admin/:path*', '/lojista/:path*'].map((source) => ({ source, headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=()' }] })),
     ];
   },
 };

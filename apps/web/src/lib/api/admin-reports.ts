@@ -31,7 +31,7 @@ export const reportsKeys = {
 
 /** Definições em uma linha (RN-15), mostradas ao tocar no `Info` de cada indicador. */
 export const KPI_DEFINITION = {
-  orders: 'Pedidos que chegaram a "Recebido" (já tem pagamento), contados pelo dia do pagamento em Brasília.',
+  orders: 'Pedidos que chegaram a "Recebido" (pagos no app ou, no teste, confirmados sem pagamento), contados pelo dia em Brasília.',
   gmv: 'Total dos pedidos não cancelados, recusados nem expirados.',
   gmvDone: 'Total só dos pedidos entregues.',
   ticket: 'GMV concluído dividido pelos pedidos entregues.',

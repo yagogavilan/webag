@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
 import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
 import { useSession } from '@/components/panel/session-context';
+import { DirectStanding } from '@/features/direct-mode/direct-standing';
 import { Badge, Banner, Button, ErrorState, NoAccessState, SkeletonRows, cx, useToast } from '@/components/ui';
 import { MODE_LABEL, adminOpsApi, adminOpsKeys, ADMIN_ORDER_STATUS_LABEL, type AdminUserBlockResult, type AdminUserDetail } from '@/lib/api/admin-ops';
 import { ApiError } from '@/lib/api/errors';
@@ -114,6 +115,8 @@ export function UserDetailPage({ id }: { id: string }) {
           )}
         </section>
       </div>
+
+      {user.roles.includes('customer') ? <DirectStanding userId={user.id} name={user.name} /> : null}
 
       <section className={s.block} aria-labelledby="us-orders" data-testid={T('detail-orders')}>
         <h2 id="us-orders" className="wb-text-title2">Pedidos recentes</h2>

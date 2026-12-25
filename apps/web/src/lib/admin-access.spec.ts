@@ -3,7 +3,7 @@ import { bottomNav, canEdit, canOpenStoreDocuments, canView, safeNext, visibleNa
 
 describe('matriz de menu do admin (onda-1b §AD0)', () => {
   it('super admin vê tudo e edita o que é editável', () => {
-    expect(visibleNav('super_admin').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'disputas', 'estornos', 'moderacao', 'denuncias', 'ajuda', 'comissoes', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'push', 'regioes', 'categorias', 'parametros_entrega', 'parametros', 'manutencao', 'flags', 'termos', 'titulares', 'auditoria', 'admins']);
+    expect(visibleNav('super_admin').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'usuarios', 'disputas', 'estornos', 'moderacao', 'denuncias', 'ajuda', 'financeiro', 'comissoes', 'frete', 'relatorios', 'trocas', 'banners', 'cupons', 'push', 'regioes', 'categorias', 'parametros_entrega', 'parametros', 'manutencao', 'versao_app', 'flags', 'termos', 'titulares', 'auditoria', 'admins']);
     expect(canEdit('super_admin', 'parametros')).toBe(true);
     expect(canEdit('super_admin', 'auditoria')).toBe(false);
   });
@@ -20,7 +20,7 @@ describe('matriz de menu do admin (onda-1b §AD0)', () => {
     expect(canEdit('support', 'lojas')).toBe(false);
     expect(canOpenStoreDocuments('support')).toBe(false);
     expect(canOpenStoreDocuments('operations')).toBe(true);
-    expect(visibleNav('finance').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'estornos', 'comissoes', 'frete', 'relatorios', 'trocas', 'cupons']);
+    expect(visibleNav('finance').map((i) => i.section)).toEqual(['inicio', 'alertas', 'logistica', 'pedidos', 'lojas', 'estornos', 'financeiro', 'comissoes', 'frete', 'relatorios', 'trocas', 'cupons']);
   });
 
   it('Onda 6: marketing é só de super e operação; cupons o financeiro lê sem editar; titulares só o super', () => {

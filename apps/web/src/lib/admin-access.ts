@@ -4,7 +4,7 @@ import type { AdminProfile } from './session-types';
  * Matriz de menu e edição do admin (onda-1b-contas.md §AD0, alinhada a `permissions.ts` da API).
  * Só decide o que desenhar; quem barra de verdade é a API (403).
  */
-export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao';
+export type AdminSection = 'inicio' | 'lojas' | 'logistica' | 'estornos' | 'frete' | 'comissoes' | 'trocas' | 'moderacao' | 'regioes' | 'categorias' | 'parametros' | 'parametros_entrega' | 'flags' | 'termos' | 'auditoria' | 'admins' | 'banners' | 'push' | 'cupons' | 'relatorios' | 'denuncias' | 'ajuda' | 'titulares' | 'disputas' | 'alertas' | 'pedidos' | 'usuarios' | 'manutencao' | 'financeiro' | 'versao_app';
 
 const ALL_PROFILES: readonly AdminProfile[] = ['super_admin', 'operations', 'finance', 'support'];
 
@@ -40,6 +40,9 @@ const VIEW: Record<AdminSection, readonly AdminProfile[]> = {
   pedidos: ALL_PROFILES,
   usuarios: ['super_admin', 'operations', 'support'],
   manutencao: ['super_admin'],
+  // v1.2: comissão simulada x real (`reports:finance`) e versão mínima do app (`maintenance:*`).
+  financeiro: ['super_admin', 'finance'],
+  versao_app: ['super_admin'],
 };
 
 const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
@@ -72,6 +75,8 @@ const EDIT: Record<AdminSection, readonly AdminProfile[]> = {
   pedidos: ['super_admin', 'finance'],
   usuarios: ['super_admin', 'operations'],
   manutencao: ['super_admin'],
+  financeiro: [],
+  versao_app: ['super_admin'],
 };
 
 export function canView(profile: AdminProfile | null, section: AdminSection): boolean {
@@ -133,6 +138,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'moderacao', label: 'Moderação', href: '/admin/moderacao', group: 'operation' },
   { section: 'denuncias', label: 'Denúncias', href: '/admin/denuncias', group: 'operation' },
   { section: 'ajuda', label: 'Ajuda', href: '/admin/ajuda', group: 'operation' },
+  { section: 'financeiro', label: 'Financeiro', href: '/admin/financeiro', group: 'money' },
   { section: 'comissoes', label: 'Comissões', href: '/admin/comissoes', group: 'money' },
   { section: 'frete', label: 'Frete por região', href: '/admin/frete', group: 'money' },
   { section: 'relatorios', label: 'Relatórios', href: '/admin/relatorios', group: 'money' },
@@ -145,6 +151,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'parametros_entrega', label: 'Parâmetros de entrega', shortLabel: 'Parâmetros', href: '/admin/parametros/entrega', group: 'system' },
   { section: 'parametros', label: 'Todos os parâmetros', href: '/admin/parametros', group: 'system' },
   { section: 'manutencao', label: 'Modo manutenção', shortLabel: 'Manutenção', href: '/admin/manutencao', group: 'system' },
+  { section: 'versao_app', label: 'Versão do app', href: '/admin/versao-app', group: 'system' },
   { section: 'flags', label: 'Feature flags', href: '/admin/flags', group: 'system' },
   { section: 'termos', label: 'Termos e privacidade', href: '/admin/termos', group: 'system' },
   { section: 'titulares', label: 'Pedidos de titulares', href: '/admin/titulares', group: 'system' },

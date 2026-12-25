@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
 import { useSession } from '@/components/panel/session-context';
-import { Banner, Button, EmptyState, ErrorState, NoAccessState, SelectField, SkeletonRows, TextField, cx, ui, useToast } from '@/components/ui';
+import { Badge, Banner, Button, EmptyState, ErrorState, NoAccessState, SelectField, SkeletonRows, TextField, cx, ui, useToast } from '@/components/ui';
 import k from '@/components/panel/kit.module.css';
 import { adminApi, keys } from '@/lib/api/admin';
 import { adminStoresApi } from '@/lib/api/admin-stores';
@@ -201,11 +201,24 @@ export function ReportsPage() {
             <section aria-labelledby="rev-title" data-testid={T('revenue')}>
               <h2 id="rev-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Receita do Webag no período</h2>
               <ul className={k.kpis}>
-                <li className={k.kpi}><span className="wb-text-caption">Comissão</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.commission?.amount ?? 0)}</p></li>
+                <li className={k.kpi}><span className="wb-text-caption">Comissão real</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.commission?.amount ?? 0)}</p></li>
                 <li className={k.kpi}><span className="wb-text-caption">Taxa de serviço</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.serviceFee?.amount ?? 0)}</p></li>
                 <li className={k.kpi}><span className="wb-text-caption">Taxa de entrega</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.deliveryFee?.amount ?? 0)}</p></li>
               </ul>
               <p className={cx('wb-text-caption', k.muted)}>Fonte: pedidos do período; o livro-razão fecha com o mesmo total.</p>
+            </section>
+          ) : null}
+          {showRevenue && data.revenue.simulated && data.revenue.simulated.orders > 0 ? (
+            <section aria-labelledby="sim-title" data-testid={T('simulated')}>
+              <h2 id="sim-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Pedidos de teste (sem pagamento)</h2>
+              <ul className={k.kpis}>
+                <li className={k.kpi}>
+                  <span className="wb-text-caption">Comissão dos {data.revenue.simulated.orders} pedidos entregues</span>
+                  <p className={k.kpiValue}>{formatCents(data.revenue.simulated.commission.amount)}</p>
+                  <Badge tone="warning">Simulada, não cobrada</Badge>
+                </li>
+              </ul>
+              <p className={cx('wb-text-caption', k.muted)}>Nunca somada à comissão real.</p>
             </section>
           ) : null}
           {showOrders ? (
@@ -219,7 +232,7 @@ export function ReportsPage() {
                   <table className={ui.table}>
                     <caption className={ui.srOnly}>Pedidos</caption>
                     <thead><tr><th>Pedido</th><th>Loja</th><th>Estado</th><th>Total</th><th>Comissão</th><th>Pago em</th></tr></thead>
-                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(o.commission.amount)}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>)}</tbody>
+                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(o.commission.amount)}{o.commissionSimulated ? <span className="wb-text-caption"> (simulada)</span> : null}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>)}</tbody>
                   </table>
                   {orders.hasNextPage ? <Button variant="secondary" loading={orders.isFetchingNextPage} loadingLabel="Carregando…" onClick={() => void orders.fetchNextPage()}>Carregar mais</Button> : null}
                 </div>
