@@ -16,7 +16,9 @@ export interface PickedImage {
 /** Imagem 2:1 do admin (banner e página de promoção): confere tipo e tamanho, recorta, envia e guarda o recorte se o envio falhar. */
 export function BannerImageField({ preview, title, onUploaded, onBusy, error, onError, testId }: { preview: string | null; title: string; onUploaded: (image: PickedImage) => void; onBusy: (busy: boolean) => void; error?: string | undefined; onError: (message: string) => void; testId: (id: string) => string }) {
   const [picked, setPicked] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
+  // O recorte aparece já durante o envio: a prévia ocupa o lugar dela antes de a pessoa mirar em um campo abaixo (BUG-063).
+  const [sending, setSending] = useState<string | null>(null);
+  const uploading = sending !== null;
   const [failed, setFailed] = useState<{ blob: Blob; message: string } | null>(null);
 
   async function choose(file: File) {
@@ -36,27 +38,31 @@ export function BannerImageField({ preview, title, onUploaded, onBusy, error, on
   async function upload(blob: Blob) {
     setPicked(null);
     setFailed(null);
-    setUploading(true);
+    const local = URL.createObjectURL(blob);
+    setSending(local);
     onBusy(true);
     try {
       const assetId = await marketingApi.uploadBannerImage(blob, 'banner.jpg');
-      onUploaded({ assetId, preview: URL.createObjectURL(blob) });
+      onUploaded({ assetId, preview: local });
       onError('');
     } catch (caught) {
+      URL.revokeObjectURL(local);
       setFailed({ blob, message: caught instanceof Error && !('status' in caught) ? caught.message : 'A imagem não subiu. O que você preencheu continua aqui.' });
     } finally {
-      setUploading(false);
+      setSending(null);
       onBusy(false);
     }
   }
+
+  const shown = sending ?? preview;
 
   return (
     <div>
       <p className="wb-text-label" style={{ margin: '0 0 4px' }}>Imagem (proporção 2 por 1)</p>
       <p className={cx('wb-text-caption', k.muted)} style={{ margin: '0 0 8px' }}>1200 x 600 px. JPG, PNG ou WebP, até 5 MB. Deixe o texto longe das bordas.</p>
-      {preview ? (
+      {shown ? (
         <div data-testid={testId('preview')}>
-          <PhonePreview slides={[{ id: 'new', title, url: preview }]} />
+          <PhonePreview slides={[{ id: 'new', title, url: shown }]} />
         </div>
       ) : null}
       <label className={cx(ui.button, ui.secondary)} style={{ marginTop: 8, cursor: 'pointer' }}>

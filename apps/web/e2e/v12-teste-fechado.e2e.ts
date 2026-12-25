@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { FAKE_API, login, loginLojista, seedMerchant, seedStoreInReview } from './helpers';
 
 /** v1.2 (ADR-021): teste fechado sem pagamento no app, no admin e no painel do lojista (API falsa, contrato 0.6/0.7). */
@@ -7,6 +7,13 @@ async function post<T = { id: string }>(path: string, body: unknown): Promise<T>
   const response = await fetch(`${FAKE_API}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return (await response.json()) as T;
+}
+
+/** Espera o recorte fechar e o envio terminar: até lá o diálogo do recorte cobre o formulário (BUG-063). */
+async function cropAndUpload(page: Page) {
+  await page.getByRole('button', { name: 'Usar recorte' }).click();
+  await expect(page.getByRole('dialog', { name: /^Recortar/ })).toBeHidden();
+  await expect(page.getByText('Trocar imagem')).toBeVisible();
 }
 
 /** PNG cinza do tamanho pedido (o banner exige pelo menos 800 x 400). */
@@ -110,9 +117,11 @@ test.describe('Admin no teste fechado', () => {
     await page.getByTestId('admin.banners.image-upload').setInputFiles(png(600, 300));
     await expect(page.getByText(/A imagem tem 600 x 300/)).toBeVisible();
     await page.getByTestId('admin.banners.image-upload').setInputFiles(png(1200, 600));
-    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await cropAndUpload(page);
     await page.getByTestId('admin.banners.title-input').fill('Semana do bairro');
-    await page.getByTestId('admin.banners.dest-none').check({ force: true });
+    // Como a pessoa faz: clica no rótulo visível (o rádio em si é escondido).
+    await page.getByTestId('admin.banners.form').getByText('Sem destino').click();
+    await expect(page.getByTestId('admin.banners.dest-none')).toBeChecked();
     await page.getByTestId('admin.banners.end-input').fill('2099-12-31T23:00');
     await page.getByTestId('admin.banners.submit').click();
     await page.getByTestId('admin.banners.publish-confirm').click();
@@ -133,7 +142,7 @@ test.describe('Admin no teste fechado', () => {
     await post('/__test/seed-merchant', { name: 'Loja da Campanha', direct: true });
     await page.getByTestId('admin.banners.new-promo').click();
     await page.getByTestId('admin.promocoes.image-upload').setInputFiles(png(1200, 600));
-    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await cropAndUpload(page);
     await page.getByTestId('admin.promocoes.title-input').fill('Volta às aulas');
     await page.getByTestId('admin.promocoes.search').fill('Campanha');
     await page.getByRole('button', { name: /^Escolher Loja da Campanha/ }).first().click();
@@ -141,7 +150,7 @@ test.describe('Admin no teste fechado', () => {
     await page.getByTestId('admin.banners.promo-published-banner').click();
     await expect(page.getByTestId('admin.banners.dest-promo')).toBeChecked();
     await page.getByTestId('admin.banners.image-upload').setInputFiles(png(1200, 600));
-    await page.getByRole('button', { name: /Usar (esta )?(imagem|foto)|Usar recorte|Confirmar/ }).click();
+    await cropAndUpload(page);
     await page.getByTestId('admin.banners.submit').click();
     await page.getByTestId('admin.banners.publish-confirm').click();
     await expect(page.getByTestId('admin.banners.live-count')).toContainText('1 de 6 no ar');

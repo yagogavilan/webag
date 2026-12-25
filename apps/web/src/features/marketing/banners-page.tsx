@@ -449,7 +449,7 @@ function BannerForm({ banner, fromPage, cities, onClose }: { banner: AdminBanner
         testId={T('form')}
         actions={
           <>
-            <Button onClick={submit} loading={busy} loadingLabel="Salvando…" data-testid={T('submit')}>{scheduled ? 'Agendar banner' : 'Publicar banner'}</Button>
+            <Button onClick={submit} loading={busy} loadingLabel="Salvando…" disabled={uploading} data-testid={T('submit')}>{scheduled ? 'Agendar banner' : 'Publicar banner'}</Button>
             <Button variant="secondary" onClick={savePaused} disabled={busy || uploading} data-testid={T('save-paused')}>Salvar pausado</Button>
             <Button variant="text" onClick={close} disabled={busy}>Cancelar</Button>
           </>
