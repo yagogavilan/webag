@@ -1460,7 +1460,7 @@ export interface TestSummaryRow {
   delivered: number;
   refused: number;
   cancelledByCustomer: number;
-  /** Sem as marcas de "cliente ausente" (essas estão em `noShows`) */
+  /** Sem as faltas de "cliente ausente" em aberto (essas estão em `noShows`); falta desfeita pelo admin volta a contar aqui */
   cancelledByStore: number;
   cancelledBySystem: number;
   cancelledByAdmin: number;

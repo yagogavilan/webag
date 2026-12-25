@@ -13151,7 +13151,7 @@ components:
         delivered: { type: integer }
         refused: { type: integer }
         cancelledByCustomer: { type: integer }
-        cancelledByStore: { type: integer, description: 'Sem as marcas de "cliente ausente" (essas estão em `noShows`)' }
+        cancelledByStore: { type: integer, description: 'Sem as faltas de "cliente ausente" em aberto (essas estão em `noShows`); falta desfeita pelo admin volta a contar aqui' }
         cancelledBySystem: { type: integer }
         cancelledByAdmin: { type: integer }
         noShows: { type: integer }

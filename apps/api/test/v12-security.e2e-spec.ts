@@ -231,6 +231,13 @@ describe('v1.2: correções de segurança do modo direto', () => {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
       const report = (await ctx.http.get(`/v1/admin/reports/test-summary?from=${today}&to=${today}`).set(auth(ops)).expect(200)).body;
       expect(report.data.find((r: { storeId: string }) => r.storeId === shop.store.id)).toMatchObject({ orders: 3, refused: 1, cancelledByStore: 1, noShows: 1 });
+
+      // BUG-060: falta desfeita pelo admin deixa de ser "não compareceu" e volta a contar como cancelamento da loja; nenhum pedido some.
+      await ctx.http.post(`/v1/admin/users/${first.user.userId}/direct-orders/unblock`).set(auth(ops)).send({ reason: 'cliente estava em casa' }).expect(200);
+      const after = (await ctx.http.get(`/v1/admin/reports/test-summary?from=${today}&to=${today}`).set(auth(ops)).expect(200)).body;
+      const row = after.data.find((r: { storeId: string }) => r.storeId === shop.store.id);
+      expect(row).toMatchObject({ orders: 3, refused: 1, cancelledByStore: 2, noShows: 0 });
+      expect(row.delivered + row.refused + row.cancelledByCustomer + row.cancelledByStore + row.cancelledBySystem + row.cancelledByAdmin + row.noShows).toBe(row.orders);
     });
   });
 

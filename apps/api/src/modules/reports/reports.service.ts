@@ -302,7 +302,8 @@ export class ReportsService {
              count(o.id) filter (where o.status = 'delivered')::int as delivered,
              count(o.id) filter (where o.status = 'refused')::int as refused,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'customer')::int as cancelled_by_customer,
-             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'store' and o.no_show_at is null)::int as cancelled_by_store,
+             -- Falta em aberto fica só em no_shows; desfeita pelo admin volta a ser cancelamento da loja (BUG-060: nenhum pedido some).
+             count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'store' and (o.no_show_at is null or o.no_show_waived_at is not null))::int as cancelled_by_store,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'system')::int as cancelled_by_system,
              count(o.id) filter (where o.status = 'cancelled' and o.cancelled_by = 'admin')::int as cancelled_by_admin,
              count(o.id) filter (where o.no_show_at is not null and o.no_show_waived_at is null)::int as no_shows,
