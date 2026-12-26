@@ -39,7 +39,7 @@ Use os mesmos valores no `.env` (guia §3). `MP_LEGAL_NAME` não entra: os trech
 - Depois do teste, publicar nova versão sem o bloco, marcada "mudança relevante" (pede novo aceite).
 - Os blocos usam só o que o `markdown-lite` mostra (títulos, parágrafos, listas, negrito, links).
 - O admin **não preenche variáveis**: recusa (422) qualquer chave dupla que não seja `{{SITE_URL}}`, `{{VERSAO}}` ou `{{VIGENCIA}}`. Os textos base têm as outras e precisam sair com o valor escrito.
-- O admin **aceita** `[PREENCHER: ...]`, `[DECIDIR: ...]` e `[REVISAR JURÍDICO ...]`. Nada barra campo esquecido: antes de publicar cada texto, procure por `[PREENCHER`, `[DECIDIR`, `[REVISAR` e "a definir".
+- O admin **recusa** (422 `LEGAL_PENDING_MARKER`, com marcador e linha) texto com `[PREENCHER`, `[DECIDIR`, `[REVISAR` ou "RASCUNHO — revisão jurídica" (commit `fe7d55c`). Mesmo assim, antes de publicar, procure por "a definir" (DEC-174).
 
 ## 1. Decisões que travam o texto (fundador e CEO)
 
