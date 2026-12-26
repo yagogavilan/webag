@@ -376,3 +376,43 @@ Só testes (`bug017`, `logistics-report`, `wb262`, mobile `catalog-stale-time`):
 - **Achados novos:** 0 Crítica, 0 Alta, 0 Média, 1 Baixa (SEC-246, anterior ao PR, não é regressão). Nenhum controle foi enfraquecido no range.
 - **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `685c485`.** As condições do go-live de 9.8 e 9.6 continuam valendo sem mudança.
 - **Limites:** revisão de código, unit e o e2e `legal-texts` locais. Não rodei a suíte e2e inteira, o smoke nem um teste de carga real de upload. O tamanho do OOM em SEC-246 é estimativa (buffer vezes quantidade), não foi medido.
+
+## 13. Re-revisão de SEC-246 (2026-12-26, `7284118..1aee0c5`, branch `claude/admiring-lamport-62tq1a`)
+Revisão diferencial. Risco Alto: `media/media.service.ts` (upload, concorrência), migração `0071` e a reversão `down/0071.sql`. Médio: `media/db/schema.ts`. Baixo: testes e2e (`media-complete-concurrency`, `migrations-down`, `qa-r13-exploratorio`). Fora do escopo: `docs/gestao/board.md`, `docs/status.md` e o snapshot gerado do Drizzle (não lidos linha a linha). Também li, sem mudança no range: `image.processor.ts`, `s3.storage.ts` (`getObject`), `media.controller.ts`, `rate-limit.guard.ts` e `problem.filter.ts`.
+
+### 13.1 Testes executados (neste container, PostgreSQL e Redis locais, banco `_test`)
+| Teste | Resultado |
+|---|---|
+| e2e `media-complete-concurrency` (6 casos: repetição depois do WebP, 5 simultâneos, recusa simultânea, reserva de outro processo e reserva vencida, falha passageira, teto por conta e global) | 6/6 |
+| e2e `stores-onboarding` filtrado por `complete`/`O2-DOC` (inclui `complete` de upload de outro usuário -> 404) | 11/11 |
+
+### 13.2 SEC-246: Fechado
+| Parte do achado | Como ficou | Evidência |
+|---|---|---|
+| Vários `complete` do mesmo asset baixam e processam cada um | No mesmo processo, a repetição recebe a mesma promessa (`media.service.ts:138-139`). Entre processos, `UPDATE ... SET processing_until WHERE status='pending' AND (processing_until IS NULL OR < now()) RETURNING` antes de qualquer leitura do storage (`:151-157`). Quem não reserva recebe o estado final ou 503 sem baixar (`:158-162`) | e2e "5 simultâneos": 1 `getObject`; e2e "reservado no banco": 503 sem `getObject` |
+| Recusa ou conclusão por quem não processou | `ready` e `reject` só gravam com `id`, `status='pending'` e `processing_until = lease` desta chamada (`:172-174`, `:239-258`). Sem a reserva, `reject` não apaga o objeto | e2e "recusa simultânea": 1 `deleteObject` |
+| Fila sem teto, memória sem limite | Admissão ANTES de baixar: no máximo 8 `complete` por processo e 4 por conta (`:140-141`). `getObject` lê no máximo `maxBytes + 1` (`s3.storage.ts:59`, `Range`). O sharp continua com 2 vagas | e2e "fila cheia": o 9º não chama `getObject` |
+
+**Memória máxima agora é limitada.** Pior caso por processo: 8 buffers de download (8 x `upload_max_mb`: 40 MB no padrão de 5 MB, 160 MB no teto de 20 MB), mais até 2 buffers de trabalhos do sharp que estouraram os 10 s e seguem rodando depois de o pedido sair do mapa (ocupam uma das 2 vagas, então não acumulam), mais a decodificação de no máximo 2 imagens (limitada por `limitInputPixels`: 40 MP, 25 MP no PNG). Antes: cerca de 120 x 5 MB por IP por hora, sem teto. A conta é estimativa a partir do código, não foi medida.
+
+### 13.3 Respostas às perguntas
+1. **Dá para contornar o teto por conta com várias contas e IPs?** Sim, em parte, e não importa no teste fechado. Duas contas enchem as 8 vagas do processo, e quem chegar depois recebe 503 com `Retry-After: 5` enquanto durar. O efeito agora é **indisponibilidade só do envio de fotos**, não OOM da API (pedido, pagamento e painel continuam). Manter as vagas cheias exige assets novos o tempo todo: cada `complete` termina o asset, `create` é limitado a 60 por hora por IP (`media.controller.ts:36`) e `complete` a 120 (`:44`). Seriam dezenas de IPs e contas para sustentar mais que alguns minutos. As contas são convidadas e identificáveis (`media_assets.owner_user_id`), então dá para revogar. **Antes de abrir o cadastro ao público** (mesma condição de 12.4): limite de `create` e `complete` também por conta, não só por IP (`rate-limit.guard.ts:57-58`).
+2. **A reserva trava asset de outro usuário (IDOR ou DoS)?** Não. `ownedAsset` filtra por `owner_user_id` (`media.service.ts:123-127`) e roda antes do mapa e da reserva: quem não é dono recebe 404 sem tocar em nada. O ID é UUID aleatório. Uma reserva presa (processo que caiu) só afeta o próprio dono, e por no máximo 3 min (risco residual já declarado).
+3. **O 503 vaza algo?** Não. Corpo fixo (`SERVICE_UNAVAILABLE`, título e detalhe genéricos, `media.service.ts:35-40`), o mesmo para o teto por conta, o teto global e a reserva de outro processo, e só depois da checagem de dono. Não diz quantas vagas há nem de quem são. `processing_until` não sai na API (`presentMedia` é explícito, `media.controller.ts:19-30`). O único sinal é "o processo está ocupado agora", sem valor prático.
+4. **Memória máxima limitada?** Sim (13.2).
+
+### 13.4 Regressões verificadas
+- **SEC-195 (EXIF):** o original privado agora é regravado DEPOIS das variantes (`:230-231`). As variantes continuam saindo da versão recodificada (`source`), então nada com EXIF vai para o público. Se a regravação falhar, o asset fica `pending` com o original no bucket privado, igual a antes do `complete`, e não pode ser usado em produto (`drafts.service.ts:391-402`, `UPLOAD_NOT_READY`). Não é regressão.
+- **SEC-050 / O2-DOC-05 (dono, tamanho, magic bytes):** checagens iguais, só passaram a receber `lease`. O 404 para outro usuário continua coberto.
+- Nenhum guard, `@RateLimit` ou validação foi removido no range.
+
+### 13.5 Observações (sem SEC, backlog)
+1. **Sem sinal de saturação:** o 503 do teto não gera log nem métrica, e o teste não mostra quem encheu as vagas. Para detectar abuso, registrar um evento (`media.complete_busy`, com `userId` e ocupação, limitado por janela como `http.db_saturated`). Dono: backend-dev.
+2. **[suspeita] `S3Client` sem `requestTimeout`** (`s3.storage.ts:28-34`). Se o storage travar a leitura, o `complete` não termina e a vaga não volta: com 8 travados, o envio fica em 503 naquele processo até reiniciar (a reserva no banco vence em 3 min, a vaga em memória não). Não é provocável por um usuário. Verificar o padrão do SDK 3.1171 e, se não houver, definir um timeout de leitura menor que o lease (ex.: 30 s). Dono: backend-dev.
+3. Falta um caso e2e "outro usuário chama `complete` durante a reserva do dono -> 404 e a conclusão do dono não muda". Hoje a ordem do código garante isso. Seria um teste de regressão barato.
+
+### 13.6 Parecer
+- **SEC-246: Fechado** sobre `1aee0c5`.
+- **Achados novos:** 0 Crítica, 0 Alta, 0 Média, 0 Baixa. 3 observações de backlog (13.5).
+- **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `1aee0c5`.** As condições de 9.6 e 9.8 continuam valendo. Para abrir o cadastro ao público, soma-se o limite por conta em `create`/`complete` (13.3 item 1).
+- **Limites:** revisão de código e e2e focados. Não fiz teste de carga, não medi a memória e não rodei a suíte e2e inteira nem a migração `0071` em banco com dados reais.
