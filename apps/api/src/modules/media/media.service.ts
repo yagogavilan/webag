@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { Principal } from '../../platform/auth/decorators.js';
 import { adminHasPermission, memberHasStorePermission, type StorePermissionName } from '../../platform/auth/permissions.js';
@@ -31,9 +31,12 @@ export const MAX_COMPLETES_PER_USER = 4;
 /** Validade da reserva do asset no banco: só importa se o processo morrer no meio (depois disso outro `complete` retoma). */
 const PROCESSING_LEASE_MS = 180_000;
 const BUSY_RETRY_AFTER_SECONDS = 5;
+/** DT-130: o aviso de ocupação é agregado, uma linha por motivo e janela, com a contagem (como `http.db_saturated`). */
+const BUSY_LOG_WINDOW_MS = 10_000;
+type BusyReason = 'process_limit' | 'user_limit' | 'asset_reserved';
 
 /** 503 sem tocar no asset nem no objeto: repetir o mesmo `complete` conclui o envio. */
-const busy = () =>
+const busyError = () =>
   new AppError(503, 'SERVICE_UNAVAILABLE', 'Muitas imagens sendo processadas', {
     detail: 'O arquivo foi recebido. Tente de novo em instantes.',
     retryAfterSeconds: BUSY_RETRY_AFTER_SECONDS,
@@ -68,6 +71,8 @@ export class UploadRejectedError extends AppError {
 export class MediaService {
   /** `complete` em andamento neste processo, por asset: a repetição espera o mesmo resultado em vez de processar de novo (BUG-067). */
   private readonly completing = new Map<string, { userId: string; result: Promise<MediaAsset> }>();
+  private readonly logger = new Logger('Media');
+  private readonly busyLog = new Map<BusyReason, { pending: number; loggedAt: number }>();
 
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
@@ -138,7 +143,8 @@ export class MediaService {
     const running = this.completing.get(id);
     if (running) return running.result;
     const mine = [...this.completing.values()].filter((entry) => entry.userId === principal.userId).length;
-    if (this.completing.size >= MAX_COMPLETES_IN_FLIGHT || mine >= MAX_COMPLETES_PER_USER) throw busy();
+    if (this.completing.size >= MAX_COMPLETES_IN_FLIGHT) throw this.busy('process_limit', principal.userId);
+    if (mine >= MAX_COMPLETES_PER_USER) throw this.busy('user_limit', principal.userId);
     const result = this.reserveAndProcess(asset).finally(() => this.completing.delete(id));
     this.completing.set(id, { userId: principal.userId, result });
     return result;
@@ -158,7 +164,7 @@ export class MediaService {
     if (!claimed) {
       const current = await this.current(asset.id);
       if (current.status !== 'pending') return current;
-      throw busy();
+      throw this.busy('asset_reserved', asset.ownerUserId);
     }
     try {
       return await this.process(claimed, lease);
@@ -167,6 +173,20 @@ export class MediaService {
       await this.db.update(mediaAssets).set({ processingUntil: null }).where(this.reserved(asset.id, lease)).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Registra a ocupação (só motivo, contagens e id interno de quem pediu) e devolve o 503. */
+  private busy(reason: BusyReason, userId: string): AppError {
+    const window = this.busyLog.get(reason) ?? { pending: 0, loggedAt: 0 };
+    this.busyLog.set(reason, window);
+    window.pending += 1;
+    const now = Date.now();
+    if (now - window.loggedAt >= BUSY_LOG_WINDOW_MS) {
+      this.logger.warn({ event: 'media.complete_busy', reason, userId, inFlight: this.completing.size, count: window.pending, windowMs: BUSY_LOG_WINDOW_MS }, 'complete recusado por ocupação: 503');
+      window.pending = 0;
+      window.loggedAt = now;
+    }
+    return busyError();
   }
 
   private reserved(id: string, lease: Date) {

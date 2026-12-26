@@ -1,6 +1,10 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Logger } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { MAX_COMPLETES_IN_FLIGHT, MAX_COMPLETES_PER_USER, MediaService } from '../src/modules/media/media.service.js';
 import { mediaAssets } from '../src/platform/database/schema.js';
+import { S3ObjectStorage } from '../src/platform/storage/s3.storage.js';
 import { bearer, createTestApp, type TestContext } from './helpers/app.js';
 import { createCustomer, createMerchant, createStoreViaApi, ensureLegalDocs, jpegBuffer, memoryStorage } from './helpers/fixtures.js';
 
@@ -100,8 +104,12 @@ describe('POST /v1/uploads/{id}/complete: repetição, concorrência e teto', ()
     const { id, key } = await sent(user, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
     const read = hold('getObject');
     const remove = vi.spyOn(memoryStorage(ctx), 'deleteObject');
+    const service: unknown = ctx.app.get(MediaService);
+    const owned = vi.spyOn(service as { ownedAsset: (...args: unknown[]) => Promise<unknown> }, 'ownedAsset');
     const calls = [complete(user, id), complete(user, id)];
+    // A leitura só é liberada com as 2 chamadas dentro: se a 2ª chegasse depois da recusa, responderia 200 `rejected` (teste instável).
     await vi.waitFor(() => expect(read.spy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(owned.mock.settledResults.filter((r) => r.type === 'fulfilled')).toHaveLength(2));
     read.open();
     const results = await Promise.all(calls);
     expect(results.map((r) => [r.status, r.body.code])).toEqual([[422, 'UPLOAD_REJECTED'], [422, 'UPLOAD_REJECTED']]);
@@ -164,17 +172,23 @@ describe('POST /v1/uploads/{id}/complete: repetição, concorrência e teto', ()
     const theirs = await uploads(second, MAX_COMPLETES_PER_USER);
     const [late] = await uploads(third, 1);
     const read = hold('getObject');
+    const service: unknown = ctx.app.get(MediaService);
+    (service as { busyLog: Map<string, unknown> }).busyLog.clear();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
     const running = mine.slice(0, MAX_COMPLETES_PER_USER).map((u) => complete(first, u.id));
     await vi.waitFor(() => expect(read.spy).toHaveBeenCalledTimes(MAX_COMPLETES_PER_USER));
     const overUser = mine[MAX_COMPLETES_PER_USER]!;
     const refusedByUser = await complete(first, overUser.id);
     expect([refusedByUser.status, refusedByUser.body.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    const busyWarnings = () => warn.mock.calls.map(([first]) => first as unknown);
+    expect(busyWarnings()).toContainEqual(expect.objectContaining({ event: 'media.complete_busy', reason: 'user_limit', inFlight: MAX_COMPLETES_PER_USER }));
 
     running.push(...theirs.map((u) => complete(second, u.id)));
     await vi.waitFor(() => expect(read.spy).toHaveBeenCalledTimes(MAX_COMPLETES_IN_FLIGHT));
     const refusedGlobal = await complete(third, late!.id);
     expect([refusedGlobal.status, refusedGlobal.body.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    expect(busyWarnings()).toContainEqual(expect.objectContaining({ event: 'media.complete_busy', reason: 'process_limit', inFlight: MAX_COMPLETES_IN_FLIGHT }));
     expect(Number(refusedGlobal.headers['retry-after'])).toBeGreaterThan(0);
     expect(read.spy).toHaveBeenCalledTimes(MAX_COMPLETES_IN_FLIGHT); // o recusado não baixou o arquivo
 
@@ -185,5 +199,84 @@ describe('POST /v1/uploads/{id}/complete: repetição, concorrência e teto', ()
       expect(memoryStorage(ctx).has('private', upload.key)).toBe(true);
       expect((await complete(user, upload.id)).body.status).toBe('ready');
     }
+  });
+
+  it('outro usuário durante a reserva do dono: 404 sem efeito, e a conclusão do dono não muda', async () => {
+    const [owner, other] = await Promise.all([createCustomer(ctx), createCustomer(ctx)]);
+    const { id, key } = await sent(owner);
+    const read = hold('getObject');
+    const remove = vi.spyOn(memoryStorage(ctx), 'deleteObject');
+    const running = complete(owner, id);
+    await vi.waitFor(() => expect(read.spy).toHaveBeenCalledTimes(1));
+    const reserved = await row(id);
+    expect(reserved.processingUntil).not.toBeNull();
+
+    const intruder = await complete(other, id);
+    expect([intruder.status, intruder.body.code]).toEqual([404, 'NOT_FOUND']); // nem 503 (revelaria que existe) nem o resultado do dono
+    expect(await row(id)).toEqual(reserved);
+    expect(read.spy).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalled();
+
+    read.open();
+    const done = await running;
+    expect([done.status, done.body.status]).toEqual([200, 'ready']);
+    expect(memoryStorage(ctx).has('private', key)).toBe(true);
+    expect((await complete(other, id)).status).toBe(404);
+  });
+
+  it('armazenamento travado não prende a vaga: o prazo vence, a reserva é solta e o upload volta a andar (DT-130)', async () => {
+    const user = await createCustomer(ctx);
+    const list = [];
+    for (let i = 0; i <= MAX_COMPLETES_PER_USER; i++) list.push(await sent(user));
+    const late = list[MAX_COMPLETES_PER_USER]!;
+
+    // Servidor S3 que aceita a conexão e nunca responde; o driver é o de produção, só com prazos curtos.
+    const server = createServer((req) => void req.resume());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stalled = new S3ObjectStorage({
+      endpoint, region: 'us-east-1', accessKey: 'key', secretKey: 'secret', bucketPublic: 'pub', bucketPrivate: 'priv', publicUrl: endpoint, forcePathStyle: true,
+      timeouts: { connectMs: 500, idleMs: 2_000, totalMs: 3_000 },
+    });
+    const storage = memoryStorage(ctx);
+    const realGet = storage.getObject.bind(storage);
+    let down = true;
+    const read = vi.spyOn(storage, 'getObject').mockImplementation((bucket, key, options) => (down ? stalled.getObject(bucket, key, options) : realGet(bucket, key, options)));
+
+    try {
+      const running = list.slice(0, MAX_COMPLETES_PER_USER).map((u) => complete(user, u.id));
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(MAX_COMPLETES_PER_USER));
+      expect((await complete(user, late.id)).status).toBe(503); // vagas da conta cheias
+
+      expect((await Promise.all(running)).map((r) => r.status)).toEqual(Array.from({ length: MAX_COMPLETES_PER_USER }, () => 500));
+      down = false;
+      for (const upload of [late, list[0]!]) {
+        const retry = await complete(user, upload.id);
+        expect([retry.status, retry.body.status]).toEqual([200, 'ready']);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  }, 20_000);
+
+  it('503 por ocupação deixa evento de log agregado por janela, só com o id interno', async () => {
+    const user = await createCustomer(ctx);
+    const { id } = await sent(user);
+    await ctx.db.update(mediaAssets).set({ processingUntil: new Date(Date.now() + 60_000) }).where(eq(mediaAssets.id, id));
+    const userId = (await row(id)).ownerUserId;
+    const service: unknown = ctx.app.get(MediaService);
+    const windows = (service as { busyLog: Map<string, { loggedAt: number }> }).busyLog;
+    windows.clear(); // os testes anteriores já abriram janelas
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const events = () => warn.mock.calls.map(([first]) => first as unknown).filter((entry) => (entry as { event?: string }).event === 'media.complete_busy');
+
+    expect((await complete(user, id)).status).toBe(503);
+    expect((await complete(user, id)).status).toBe(503);
+    expect(events()).toEqual([{ event: 'media.complete_busy', reason: 'asset_reserved', userId, inFlight: 1, count: 1, windowMs: 10_000 }]);
+
+    windows.get('asset_reserved')!.loggedAt -= 10_000; // a janela passou
+    expect((await complete(user, id)).status).toBe(503);
+    expect(events()[1]).toMatchObject({ count: 2 });
   });
 });
