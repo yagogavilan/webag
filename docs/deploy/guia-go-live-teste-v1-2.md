@@ -1,25 +1,58 @@
 # Guia para colocar o teste real do Webag no ar (v1.2)
 
-Para o fundador, usando Windows. Teste fechado: ~10 lojas, ~30 clientes, iPhone e Android, **nada é cobrado**, comissão de 10% simulada (DEC-148, DEC-154, DEC-155). Escrito em 2026-12-25 (WB-420).
+Para o fundador, usando Windows. Teste fechado: ~10 lojas, ~30 clientes, iPhone e Android, **nada é cobrado**, comissão de 10% simulada (DEC-148, DEC-154, DEC-155). Escrito em 2026-12-25 (WB-420); atualizado em 2026-12-26 (DEC-172).
 
 - Preços, prazos e telas de terceiros marcados `[HIPÓTESE]` vêm de memória, **não foram conferidos** nesta data. Confira antes de pagar.
-- **Nada deste guia foi executado em servidor ou aparelho real.** Se um passo falhar, pare e mande a mensagem de erro ao time (sem o `.env`).
+- **Nada deste guia foi executado em servidor ou aparelho real.** A subida do sistema do zero foi testada só em Docker, pelo time. Se um passo falhar, pare e mande a mensagem de erro ao time (sem o `.env`).
 - Detalhes de servidor: [`guia-deploy.md`](guia-deploy.md). Onde os dois divergirem, para o teste vale este.
 - Troque sempre `SEU-DOMINIO` (ex.: `webag.com.br`) e `IP_DO_SERVIDOR`.
 
-## 0. Antes de começar: o que o time precisa entregar
+## 0. Onde estamos e o que é com você
 
-Você pode criar as contas (seção 1) desde já. **Não suba o servidor antes dos itens 1 e 2.**
+**Em 2026-12-26:** a v1.2 está na `main` (`9e1c5c6`, CI verde) e o G4 foi aprovado com ressalvas por QA, Security e Tech Lead (DEC-171, DEC-172). **Não há nada pendente do time para você começar.** O go-live (G5) ainda não está liberado: depende dos passos abaixo, e o Security mantém o veto ao primeiro convite até os textos e o servidor serem conferidos.
 
-| # | Pendência do time | Situação em 2026-12-25 |
+### Seus passos, na ordem
+
+Os códigos `G5-##` são os do board (`docs/gestao/board.md`, marco G5).
+
+| Board | Você faz | Onde | O time faz em seguida |
+|---|---|---|---|
+| G5-01 | Responde P1 a P4 (abaixo). **Antes de gerar qualquer app** | Aqui | Monta os textos finais (cerca de 1 dia `[HIPÓTESE]`). G5-02: se P1 = A, troca frases no app e no painel (mais 1 dia `[HIPÓTESE]`) |
+| G5-03 | Autoriza por escrito o gasto e a subida (texto abaixo) | Aqui | Registra em `docs/decisoes.md` |
+| G5-04 | Cria as contas. **Comece pela Apple**, é a mais demorada | Seção 1 | |
+| G5-05 | Contrata servidor, domínio, e-mail e backup | Seções 1 e 2.1 | |
+| G5-06 | Manda o `projectId` do Expo e o seu domínio (não são segredos) | Seção 5.1 | Grava no app e avisa |
+| G5-07 | Preenche o `.env` **antes do seed** e guarda uma cópia fora do servidor | Seções 2.4 e 3 | |
+| G5-08 | Sobe o sistema e faz as conferências do servidor | Seções 2.5 e 2.6 | Security confere |
+| G5-09 | Publica os 4 textos do teste no admin | Seção 6.4 | Security confere |
+| G5-10 | Configura o admin, cadastra convidados e aprova as lojas | Seção 6 | |
+| G5-11 | Revê a lista de convidados | Seção 6.6 | |
+| G5-12 | Gera os apps (APK, Play teste interno, TestFlight) | Seção 5 | Apoia |
+| G5-13 | Faz o roteiro em 1 Android e 1 iPhone, em dados móveis | Seção 7.2 | QA registra |
+| G5-14 | Autoriza os convites, **só então** manda os links aos amigos | Seção 7.3 | QA, Security e PO dão os pareceres finais |
+
+O que segura o prazo: G5-03, conta Apple, TestFlight, roteiro, G5-14. Servidor e textos andam em paralelo. Estimativa do PM, do seu início ao primeiro convite: **3 a 14 dias, provável 7**, com 8 a 12 horas suas `[HIPÓTESE]`. Datas propostas para G5-01 e G5-03: 2026-12-29.
+
+### P1 a P4 (G5-01)
+
+Detalhe em `docs/produto/legal/aditivo-teste-fechado-v1-2.md`, seção 1.
+
+| # | Pergunta | Recomendação |
 |---|---|---|
-| 1 | Versão v1.2 na `main`, com CI verde e G4 (QA e Security, incluindo a parte 2 do escopo e a subida do zero com Docker) | **Não feito.** A v1.2 está só no branch de trabalho |
-| 2 | Termos e Política de Privacidade dizendo que é teste, que nada é cobrado, o que a loja vê, como funciona o bloqueio e como pedir revisão | **Não feito.** O app tem a tela "Pedidos, bloqueio e revisão", mas os textos publicados não falam do teste |
-| 3 | Gravar no app o seu domínio (`apps/mobile/eas.json`) e o id do projeto Expo (`app.config.ts`) | Depende de você mandar os dois (seção 5.1). Não são segredos |
+| P1 | O cliente paga a loja por fora (**A**) ou ninguém paga nada (**B**)? | Decidir primeiro. Hoje o app diz "nada será cobrado"; se for A, a frase precisa mudar antes de gerar os apps |
+| P2 | Quem opera o Webag no teste: empresa (CNPJ) ou você, pessoa física? | Nome completo e contato reais, mesmo sem CNPJ |
+| P3 | O que acontece com os dados no fim do teste, e em quantos dias? | 90 dias. A rotina de apagar ainda não existe; o time cria antes do fim |
+| P4 | Abrir sem advogado revisar os textos? | Se sim, o risco fica registrado. Melhor revisar ao menos P1 e as perguntas T1 a T3 do mesmo documento |
 
-Depois do item 1, **autorize por escrito** (o time registra em `docs/decisoes.md`). Texto sugerido: "Autorizo colocar no ar o teste fechado da v1.2 e publicar no teste interno da Play e no TestFlight. Estou ciente do SEC-200 (muitas pessoas na mesma rede móvel podem esbarrar no limite de tentativas)."
+### Autorização (G5-03)
+
+Escreva ao time, ajustando o valor se quiser:
+
+> "Autorizo contratar os itens da seção 1 do guia (cerca de R$ 770 a 900 no primeiro mês e R$ 40 a 170 por mês depois), subir o ambiente do teste fechado da v1.2 e enviar os apps ao teste interno da Play e ao TestFlight. Estou ciente do SEC-200: muitas pessoas na mesma rede móvel podem esbarrar no limite de tentativas. Os convites eu autorizo depois do roteiro."
 
 ## 1. O que comprar e criar, nesta ordem
+
+Depois da autorização (seção 0, G5-03).
 
 | Ordem | Item | Para quê | Custo `[HIPÓTESE]` | Demora `[HIPÓTESE]` |
 |---|---|---|---|---|
@@ -45,6 +78,8 @@ Opções de servidor (mínimo **2 vCPU, 4 GB de RAM, 40 GB SSD**; o limite é a 
 Use um e-mail seu dedicado ao negócio em todas as contas e ligue a verificação em 2 etapas.
 
 ## 2. Servidor
+
+Tenha a resposta de P2 (seção 0) antes do seed: ele grava o nome de quem opera dentro dos textos.
 
 Os comandos "no PC" rodam no **PowerShell** do Windows; os "no servidor", dentro da conexão SSH.
 
@@ -156,11 +191,13 @@ Cole a linha em GitHub > `yagogavilan/webag` > Settings > Deploy keys, **sem** "
 git clone git@github.com:yagogavilan/webag.git
 ```
 
+(Na primeira conexão ele pergunta se confia no GitHub: digite `yes`.)
+
 ```bash
 cd webag
 ```
 
-Confira se é a v1.2. Se der "No such file", **pare**: a `main` ainda não tem a versão do teste (seção 0, item 1).
+Confira se veio a v1.2 (deve mostrar o nome do arquivo). Se der "No such file", pare e chame o time.
 
 ```bash
 ls apps/api/drizzle/0070_v12_round_c.sql
@@ -236,6 +273,36 @@ Se a API não subir, este comando diz qual variável está errada:
 sh infra/scripts/prod.sh logs --tail 100 api
 ```
 
+#### Conferências de segurança (obrigatórias, G5-08)
+
+Faça depois do certificado verdadeiro e mande o resultado ao time, para o Security conferir.
+
+1. Ninguém de fora grava arquivos. No PC (é `curl.exe`, com o `.exe`); a resposta tem de ser **403**:
+
+```powershell
+curl.exe -i -X PUT https://arquivos.SEU-DOMINIO/webag-public/x
+```
+
+2. Só o `nginx` publica portas (80 e 443). No servidor; nenhuma outra linha pode mostrar `0.0.0.0:`:
+
+```bash
+docker ps --format '{{.Names}}  {{.Ports}}'
+```
+
+3. Firewall: só 80 e 443, mais a 22 (seu acesso por SSH). O Security ainda vai confirmar a 22 como exceção; deixe-a aberta, com acesso só por chave (`guia-deploy.md`, seção 12). Confira no servidor e também no painel do provedor:
+
+```bash
+sudo ufw status
+```
+
+4. A API grava as fotos por dentro do servidor. Têm de aparecer `http://storage:9000` e `storage-local`:
+
+```bash
+grep -E '^(S3_INTERNAL_ENDPOINT|COMPOSE_PROFILES)=' .env
+```
+
+O script `infra/scripts/smoke-prod-compose.sh` é o ensaio automático do time (roda no CI). **Não rode no servidor.**
+
 ### 2.6 Backup diário e como restaurar
 
 No R2, crie o bucket **privado** `webag-backups` e uma chave só para ele. Preencha `BACKUP_S3_*` no `.env` e aplique:
@@ -307,6 +374,7 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | **`PAYMENT_PROVIDER`** | **`none`** | Vem como `mercadopago`: **troque** |
 | `MP_*` de pagamento (chaves e OAuth) | Vazias | `MP_LEGAL_NAME` é só texto (abaixo) |
 | `PUSH_PROVIDER` | `expo` | Vem como `log` (não envia nada): **troque** |
+| `PLAY_STORE_URL`, `APP_STORE_URL` | Vazias no teste | São os botões de download do site público |
 | `APP_DOWNLOAD_HOSTS` | Deixe como vem (página e teste da Play do app Webag) | São os **começos de link** aceitos em "Atualize o app", não domínios. O do TestFlight entra depois (6.5). Não use link do Expo |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Porta `587`; remetente do seu domínio | Painel do Brevo ou Resend (`guia-deploy.md`, 6.3); cadastre no DNS o SPF e o DKIM que ele pedir |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Seu e-mail e uma senha longa | Só no primeiro uso; apague depois |
@@ -358,6 +426,8 @@ Os dois arquivos vão para o Expo na seção 5.3. Nenhum vai para o Git.
 Nada a criar antes. Na primeira build do iPhone o Expo pede o login da Apple e pergunta se quer configurar notificações: responda **sim**.
 
 ## 5. Gerar os apps e convidar os amigos
+
+**Só gere os apps depois de:** P1 respondida (e, se for A, o time avisar que trocou as frases), textos publicados (6.4) e o time avisar que gravou o `projectId` e o domínio (5.1). Texto dentro do app só muda com build nova. **Não mande link a ninguém antes do G5-14 (seção 7.3).**
 
 ### 5.1 Preparar o PC (uma vez)
 
@@ -427,13 +497,23 @@ eas credentials --platform android
 
 No menu: perfil `production` > Google Service Account > "Push Notifications (FCM V1)" > enviar o JSON `[HIPÓTESE: nomes do menu mudam]`. Depois guarde o JSON no gerenciador de senhas e apague de Downloads.
 
+WhatsApp de suporte dentro do app (botão "Falar com a Webag"; sem isso ele não aparece ou leva à Ajuda). Só dígitos, com 55 e DDD:
+
+```powershell
+eas env:create --environment preview --name EXPO_PUBLIC_SUPPORT_WHATSAPP --value 55DDDNUMERO --visibility plaintext
+```
+
+```powershell
+eas env:create --environment production --name EXPO_PUBLIC_SUPPORT_WHATSAPP --value 55DDDNUMERO --visibility plaintext
+```
+
 ### 5.4 Android: primeiro o APK (para você)
 
 ```powershell
 eas build --profile preview --platform android
 ```
 
-No fim aparece um link. Abra no celular, permita "instalar apps desconhecidos" e instale. Faça o roteiro da seção 7 antes de convidar alguém.
+No fim aparece um link. Abra no celular, permita "instalar apps desconhecidos" e instale.
 
 ### 5.5 Android: teste interno da Play (para os amigos)
 
@@ -445,8 +525,8 @@ eas build --profile production --platform android
 
 1. Baixe o arquivo `.aab` pelo link.
 2. Play Console > Criar app (nome Webag, app, gratuito) > Teste > **Teste interno** > criar versão > enviar o `.aab` (a primeira vez é manual).
-3. Aba "Testadores": lista com o Gmail de cada amigo (até 100) `[HIPÓTESE]`. Publique a versão.
-4. Copie o **link de participação** e mande aos amigos: aceitam e instalam pela Play.
+3. Aba "Testadores": por enquanto, só o seu Gmail (cabem até 100 `[HIPÓTESE]`). Publique a versão e instale pelo **link de participação**.
+4. Depois do G5-14, acrescente o Gmail de cada amigo e mande o mesmo link.
 
 Quem instalou o APK precisa **desinstalar** antes de instalar pela Play (assinaturas diferentes).
 
@@ -464,13 +544,13 @@ eas submit --profile production --platform ios
 
 1. https://appstoreconnect.apple.com > Webag > TestFlight. Espere o processamento.
 2. Crie um grupo de **teste externo** (não use "interno": ele dá aos amigos acesso à sua conta).
-3. Preencha "Informações do teste": e-mail de contato, URL `https://SEU-DOMINIO/privacidade`, e-mail e senha de um **convidado de revisão** (crie antes, em 6.6) e a nota: "App de teste fechado para Francisco Morato (SP, Brasil). Nada é cobrado. O pedido só conclui com endereço na região." Anexe um vídeo curto do pedido: o revisor está fora da região `[HIPÓTESE: pode ser pedido]`.
+3. Preencha "Informações do teste": e-mail de contato, URL `https://SEU-DOMINIO/privacidade`, e-mail e senha de um **convidado de revisão** (convide em 6.6, **crie a conta e confirme o código você mesmo** antes de enviar; use um e-mail separado, não um apelido do seu) e a nota: "App de teste fechado para Francisco Morato (SP, Brasil). Nada é cobrado. O pedido só conclui com endereço na região." Anexe um vídeo curto do pedido: o revisor está fora da região `[HIPÓTESE: pode ser pedido]`.
 4. Envie para a **revisão beta** (em geral cerca de 1 dia `[HIPÓTESE]`).
-5. Ative o **link público** e mande aos amigos: instalam o app "TestFlight" e abrem o link.
+5. Ative o **link público** (ele vai no `.env`, ver 6.5). Mande aos amigos **só depois do G5-14**: instalam o app "TestFlight" e abrem o link.
 
 Cada build do TestFlight vale 90 dias `[HIPÓTESE]`.
 
-### 5.7 Mensagem para os convidados
+### 5.7 Mensagem para os convidados (depois do G5-14)
 
 > Você foi convidado para testar o Webag. É um **teste: nada é cobrado**. Me mande o **e-mail** que vai usar; só depois crie a conta com esse e-mail e **confirme com o código** que chega nele (olhe o spam). No Android, mande também seu Gmail da Play. Cadastre o endereço **estando em casa** e permita a localização. Aceite as notificações. Dúvidas: (seu WhatsApp).
 
@@ -508,7 +588,12 @@ Não crie cupons.
 
 ### 6.4 Textos
 
-**Termos e privacidade:** abra e confira que os dados são os seus (nada "a definir" ou "exemplo") e que o texto do teste está lá (seção 0, item 2).
+Os textos que o seed grava **não falam do teste**. Depois do G5-01 o time entrega os 4 textos finais: termos do cliente, termos do lojista, privacidade e trocas. Não cole direto o arquivo `aditivo-teste-fechado-v1-2.md`: é rascunho.
+
+1. Admin > **Termos e privacidade** > em cada um dos 4, **Nova versão** > cole o texto > publique. Versão publicada não se edita; para corrigir, publique outra.
+2. Antes de publicar, confira: nenhum `[DECIDIR]` ou `[REVISAR JURÍDICO]`, nada "a definir" ou "exemplo". Entre chaves duplas só podem ficar `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}`; o resto (e-mail, WhatsApp) tem de vir escrito, senão o admin recusa.
+3. Abra os textos no app e no site.
+4. Se P4 = abrir sem advogado, peça ao time para registrar em `docs/decisoes.md`.
 
 ### 6.5 Versão do app
 
@@ -545,21 +630,22 @@ Peça antes a cada loja: CPF (foto do documento, frente e verso, e comprovante d
 
 ### 6.9 Banners e promoções
 
-**Banners e destaques:** imagem 1200 x 600 (2 por 1), JPG, PNG ou WebP até 5 MB, texto longe das bordas; até 6 no ar. Publique **pelo menos 2** (para o carrossel deslizar). Para campanha, crie primeiro a **Página de promoção** e ligue um banner a ela. Não anuncie desconto, prazo ou frete que o app não cumpra.
+**Banners e destaques:** imagem 1200 x 600 (2 por 1), JPG, PNG ou WebP até 5 MB, texto longe das bordas; até 6 no ar. Publique **pelo menos 2** (para o carrossel deslizar). Para campanha, crie primeiro a **Página de promoção** e ligue um banner a ela. Não anuncie desconto, prazo ou frete que o app não cumpra. Espere a imagem terminar de enviar antes de trocá-la e confira a prévia (BUG-064: a imagem descartada pode ser publicada).
 
 ## 7. Pronto para abrir
 
 ### 7.1 Checklist
 
-- [ ] G4 aprovado e autorização registrada (seção 0)
+- [ ] P1 a P4 respondidas e autorização registrada (seção 0; o G4 já está aprovado)
 - [ ] `https://api.SEU-DOMINIO/health` ok; serviços no ar como na seção 2.5
+- [ ] Certificado verdadeiro e as 4 conferências de segurança da seção 2.5 (PUT = 403; só 80 e 443, mais SSH), conferidas pelo Security
 - [ ] **Enviar uma foto:** numa loja de teste, um produto com foto; no admin, um banner. As duas imagens aparecem (prova o armazenamento)
 - [ ] `.env` guardado fora do servidor
 - [ ] Backup na nuvem **e** `test-restore` OK (anote a data)
 - [ ] E-mail com código chega (Gmail e outro provedor, olhar o spam)
 - [ ] Admin com segundo fator; modo de teste e teste fechado conferidos
 - [ ] Parâmetros, cidades e tabela de frete
-- [ ] Textos com seus dados e o aviso de teste
+- [ ] Os 4 textos do teste publicados e abrindo no app
 - [ ] Lojas aprovadas, com horário, entrega e produtos
 - [ ] Convidados cadastrados
 - [ ] 2 banners ou mais no ar
@@ -585,10 +671,35 @@ Precisa: um Android, um iPhone, um computador (admin e lojista) e uma loja de te
 
 Depois **volte `cliente_ausente_espera_min` para 10**. Repita no outro aparelho o que só foi feito em um (instalação, push). O link do push abre o app; links de site `https://` não abrem o app nesta versão.
 
+**Também faça** (exigido pelo QA para o G5; se puder, use um Android simples, de 2 GB):
+
+| Faça | Tem que acontecer |
+|---|---|
+| Código de confirmação no Gmail e em outro provedor | Chega nos dois |
+| Cadastro de loja com "Usar minha localização" no Chrome e no Safari, negando e depois permitindo | Funciona nos dois |
+| Tocar duas vezes em confirmar; confirmar em modo avião e tentar de novo | Nasce **um** pedido só |
+| Negar notificação e localização; letra no tamanho máximo; leitor de tela (TalkBack e VoiceOver) | Dá para usar e o leitor anuncia os botões |
+| No Android, em 3G/4G: navegar, sacola, endereço com o teclado aberto | Não trava e o botão principal fica visível |
+| Testar a versão mínima (6.5) e **apagar** depois | O link abre a loja certa |
+| No PC com Windows, abrir o extrato CSV no Excel | Acentos e decimais certos |
+
+Se falhar um passo de pedido ou de notificação, pare e mande ao time: volta para o QA.
+
+### 7.3 Autorizar os convites (G5-14)
+
+Peça ao time os pareceres finais do QA, do Security e do PO. Com os três favoráveis, escreva:
+
+> "Autorizo convidar os participantes do teste fechado da v1.2."
+
+O time registra em `docs/decisoes.md`. Só então mande os links (5.5, 5.6) e a mensagem (5.7).
+
 ## 8. Se der errado
 
 | Situação | O que fazer |
 |---|---|
+| "Muitas tentativas" para quem não insistiu (limite por rede, SEC-200) | Esperar um pouco e tentar em outra rede (Wi-Fi). Avise o time com o horário |
+| Painel com erro depois de atualizar a página várias vezes | Aguardar alguns segundos e tocar em **Tentar de novo** (BUG-059) |
+| Acentos estranhos no modelo de planilha de produtos aberto no Excel | Falha conhecida (BUG-062): no Excel, abrir por Dados > De Texto/CSV escolhendo UTF-8, ou cadastrar os produtos pelo painel |
 | Parar pedidos novos agora | Admin > **Modo manutenção** > Ligar |
 | Uma loja com problema | Pausar a loja (painel do lojista) ou suspender em **Lojas** |
 | Aviso impróprio ou loja enviando demais | **Notificações das lojas**: desligar o envio |
@@ -655,7 +766,7 @@ Para atualizar de novo depois, rode antes `git checkout main`.
 | Servidor, DNS, `.env` e guarda das cópias | Backup cifrado diário, teste e restauração |
 | Firebase, APNs, builds e envio às lojas | Perfis de build, ícones e telas do app |
 | Convidar, aprovar lojas, banners, limites, frete | Modo sem pagamento, comissão simulada, teste fechado, antiabuso |
-| Autorizar por escrito (seção 0) e dar suporte | Painéis do admin e do lojista para tudo acima |
-| Revisão jurídica dos textos (ou aceitar o risco por escrito) | Minutas dos textos, sem revisão de advogado |
+| Autorizar por escrito (seção 0 e 7.3) e dar suporte | Painéis do admin e do lojista para tudo acima |
+| Responder P1 a P4; revisão jurídica (ou aceitar o risco por escrito) | Minutas dos textos, sem revisão de advogado; a versão final sai depois das suas respostas |
 
 Limitações conhecidas: não há atualização do app sem nova build; o app não envia erros a um serviço de monitoramento (só a API, com `SENTRY_DSN`); o pagamento real nunca foi testado.
