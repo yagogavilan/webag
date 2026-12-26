@@ -1,6 +1,6 @@
 # PRD: v1.2 Teste real do app do cliente
 
-Status: construção encerrada (DEC-167), em revisão e G4 | Dono: product-owner | Data: 2026-12-25 | Histórias: WB-400 a WB-421
+Status: G4 aprovado com ressalvas (DEC-171), no `main` (DEC-172), aceite do PO registrado na §14 (2026-12-26); G5 pendente | Dono: product-owner | Data: 2026-12-25 | Histórias: WB-400 a WB-421
 
 Atualizado em 2026-12-25 com DEC-151, DEC-154 a DEC-157, DEC-159, DEC-161 a DEC-167 e a decisão do CEO sobre o `BUG-054`. **O QA testa os critérios deste texto.**
 
@@ -427,3 +427,45 @@ Histórico: a construção foi encerrada (DEC-167). Todas as histórias têm cri
 | P2 | Respondida: comissão padrão de 10% (DEC-154) | Fundador | Ajustável no admin |
 | P3 | Há CNPJ ou outra identificação para os textos legais? | Fundador e jurídico | Sem identificação, não abrir a terceiros |
 | P4 | Plataformas respondidas: iPhone e Android (DEC-155). Segue: onde o fundador viu 1 banner só e o app sem menus? | Fundador e mobile-dev | Conferir as duas no roteiro em aparelho do QA |
+
+## 14. Aceite do PO — 2026-12-26
+Base: `main` (PR #4, DEC-172). Evidência: QA `../../qa/relatorios/g4-v1-2-2026-12-25.md` e `g4-v1-2-3a-rodada-2026-12-25.md` (IDs `G4-*` abaixo sem o prefixo), casos do plano `../../qa/planos/g4-v1-2-teste-fechado.md`, testes do repositório e, onde indicado, leitura de código pelo PO (não executei nada). "Passo N" = roteiro do fundador na §5 do plano.
+
+**Resultado: 7 aceitas, 14 aceitas com ressalva, 1 não aceita.** Não reabre o G4; a WB-406 e os itens condicionados seguram o G5.
+
+| História | Aceite | Evidência | Ressalva ou critério violado | Condicionado ao roteiro do G5 |
+|---|---|---|---|---|
+| WB-400 | ACEITA COM RESSALVA | PD-01 a 07, CV-02, CV-03; `m/direct-mode`, `m/cart` (C7) | C3 "posso trocar" sem teste (só leitura: `DirectCheckout.tsx` leva a `/profile`) | C4 modo avião (passos 7, 11); C6 código por e-mail real (passo 2) |
+| WB-401 | ACEITA COM RESSALVA | PD-08, PD-09, OP-01; `v12-payment-switch` | C5: "o painel dessas lojas mostra o que falta" sem evidência; só importa ao ligar o pagamento | Não |
+| WB-402 | ACEITA COM RESSALVA | PD-02, LJ-01 a 05, AU-01, AU-02; `orders.spec` (C7) | Aviso ao cliente não visto em aparelho | C2, C4, C5 aviso ao cliente (passos 8, 9, 14) |
+| WB-403 | ACEITA | TR-01, TR-02, LJ-05; `v12-direct-mode` | C2 e C5 só por teste automatizado (TR-03) | Não |
+| WB-404 | ACEITA | PD-10, AU-02 a 05; `m/direct-mode` (C6), `v12-direct-mode` | — | Não |
+| WB-405 | ACEITA | AD-01; `v12-notices`, `test-summary.spec`, `v12-leva-b` | — | Não |
+| WB-406 | **NÃO ACEITA** | C1 OP-06; C5 VR-01; C6 CV-01; C7 CV-05; C8 CV-06; C9 só tela (`test-guests-page.tsx`) | **C2** (CV-07): privacidade e termos sem o aviso do teste e com campos "a definir". **C3**: o site público promete "PIX ou cartão" sem condição (`apps/web/app/(publico)/page.tsx`, linhas 6 e 52; leitura do PO, fora do que o QA varreu) | C4 [go-live] (passos 1, 2, 7), ainda não testado |
+| WB-407 | ACEITA COM RESSALVA | DS-01, DS-02; `m/home` (colunas por largura e fonte) | Layout nunca visto em tela real | C1 a C3 (passos 4, 13) |
+| WB-408 | ACEITA COM RESSALVA | DS-03, DS-04; `m/home`, `m/search`, `api/search` | "Sem rolagem lateral" não se prova sem aparelho | C1 (passo 4) |
+| WB-409 | ACEITA | FV-01 a 03; `m/favorites`, `m/store` | — | Não |
+| WB-410 | ACEITA COM RESSALVA | DS-05 a 07; `m/banner-carousel` | Gesto e leitor de tela só simulados; P4 (fundador viu 1 banner só) continua aberto | C1, C5, C6 (passos 4, 13) |
+| WB-411 | ACEITA COM RESSALVA | BN-01, BN-02, BN-04; BUG-063 fechado; `banners-page.tsx` (C7) | BUG-064: trocar a imagem durante o envio pode publicar a descartada | Não |
+| WB-412 | ACEITA COM RESSALVA | BN-03 só automatizado: `v12-promo-pages`, `m/promo` | **C4**: sem item disponível o app mostra "Esta promoção terminou.", não "Sem itens disponíveis agora.". A API responde 410 `PROMO_ENDED` nos dois casos (`promo-pages.service.ts`, `publicPage`); o teste do app simula lista vazia, que a API não envia | Não |
+| WB-413 | ACEITA COM RESSALVA | AV-01, AV-03, FV-03; `v12-notices`, `m/notices` | Permissão do sistema não vista em aparelho | C2, C3 (passos 6, 13) |
+| WB-414 | ACEITA COM RESSALVA | AV-05 a 08, AV-12; `v12-notices`, `news.spec` | C9 "loja suspensa não envia" sem teste (só código: `notices.service.ts`, `STORE_NOT_ACTIVE`). AV-08 só automatizado, mais o agendamento após 20h visto ao vivo | Entrega no celular: ver WB-415 |
+| WB-415 | ACEITA COM RESSALVA | `v12-notices` (C1 a C3, C5), `m/notices` (C4), `m/push-open` | **C6 não executado (AV-10)**: nenhum push real chegou a um aparelho. Se o passo 10 falhar, vira NÃO ACEITA | C1, C6 (passo 10, antes das 20h) |
+| WB-416 | ACEITA | AV-11 só automatizado: `v12-notices`, `store-notices.spec`, `content.spec` | C3: a tela diz "Nenhuma denúncia para analisar" (fila única); o PO aceita no lugar de "Nada para revisar" | Não |
+| WB-417 | ACEITA COM RESSALVA | FN-01 a 04; `v12-direct-mode`, `v12-payment-switch`; FN-05 automatizado | **C8** provado só com o provedor `fake`, não com Mercado Pago em sandbox. Refazer antes de plugar o pagamento (não é do G5) | Não |
+| WB-418 | ACEITA | AV-02; `v12-notices`, `news.spec` | C6 por leitura (`followers-page.tsx`), sem teste | Não |
+| WB-419 | ACEITA | AV-04, AV-05; `v12-notices`, `store-notices.spec` | — | Não |
+| WB-420 | ACEITA COM RESSALVA | OP-01 a 05; guia `../../deploy/guia-go-live-teste-v1-2.md` | C4: voltar à versão anterior nunca ensaiado (guia §8 `[HIPÓTESE]`). C5: `eas.json` configurado, nenhum build gerado | C5, C6 (passo 1 e guia §7) |
+| WB-421 | ACEITA COM RESSALVA | LC-01 (só Chromium), LC-02, LC-03; `v12-teste-fechado`, `v12-security` | Safari e Chrome do celular não testados | C1, C3 (passos 3, 16) |
+
+### 14.1 O que vale para o conjunto
+| Lacuna | Efeito | Dono |
+|---|---|---|
+| Nenhum dos 8 eventos da §9 está instrumentado (busca no código em 2026-12-26) | DoD não atendida. Não bloqueia o teste: as métricas da §3 saem do banco. Perde-se uso dos atalhos, abertura de promoção e de aviso. Recomendação do PO: adiar para a coleta de eventos (R1.4) | CEO decide; devs |
+| §8: Android de entrada em 3G/4G (TX-03), leitor de tela e fonte máxima (TX-05, TX-06), carga (OP-10) não executados | Desempenho e acessibilidade sem evidência | fundador (G5); QA |
+| O resumo do roteiro no relatório da 3ª rodada (§6, 9 passos) omite carrossel, categorias, atalhos, favoritas, desistência e cliente ausente | Para fechar os condicionados acima, o G5 usa o roteiro **completo** da §5 do plano, mais o passo 7 do resumo (Android em 3G/4G) | qa-engineer, fundador |
+
+### 14.2 Para fechar a WB-406
+1. Fundador responde P1 a P4 de `../legal/aditivo-teste-fechado-v1-2.md`; privacidade e termos publicados sem "a definir".
+2. mobile-dev (web) tira ou condiciona a promessa de PIX e cartão no site público, na mesma leva do texto do item 1.
+3. QA retesta C2 e C3 e executa C4 no G5.
