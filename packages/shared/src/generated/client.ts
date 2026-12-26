@@ -24,9 +24,10 @@
  * Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
  * Patch 0.10.2 (DEC-168, review v1.2 R1 e R4, BUG-054 e 055): documenta os códigos que a API já devolvia (`OPEN_ORDER_LIMIT` e `ORDERS_BLOCKED` com `orderId`, `DIRECT_ORDER_LIMIT`, `DELIVERY_UNAVAILABLE`, `PICKUP_NOT_AVAILABLE`, `PAYMENT_UNAVAILABLE`); no modo direto o extrato (JSON e CSV) e o CSV de faturamento do admin zeram o pedido que não foi entregue, `total_pago` sai 0,00 e o CSV do admin ganha a coluna final `situacao`; banner com destino produto some se a loja não puder vender no modo atual. Sem campo removido nem renomeado.
  * Patch 0.10.3 (DEC-169, sem mudança de schema): no modo direto a lista e o CSV de pedidos dos relatórios do admin (`/v1/admin/reports/orders` e `orders.csv`) zeram a comissão do pedido que não foi entregue, e o CSV ganha a coluna final `situacao`. Sem campo removido nem renomeado.
+ * Patch 0.11.1 (DT-128/DT-130, sem mudança de schema): `POST /v1/uploads/{id}/complete` declara o 503 `SERVICE_UNAVAILABLE` com `Retry-After` que a API já devolve quando há envios demais em processamento; repetir o mesmo `complete` depois do prazo conclui o envio.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.11.0
+ * OpenAPI spec version: 0.11.1
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -12149,7 +12150,7 @@ export type UnprocessableResponse = Problem;
 export type TooManyRequestsResponse = Problem;
 
 /**
- * Indisponibilidade momentânea sob saturação (pool do banco esgotado ou consulta cancelada por tempo, BUG-035): `code` `SERVICE_UNAVAILABLE`, `Retry-After` em segundos, sem pilha nem SQL. O app tenta de novo depois do prazo. Não é erro do pedido
+ * Indisponibilidade momentânea sob saturação (pool do banco esgotado ou consulta cancelada por tempo, BUG-035; ou fila de imagens cheia em `completeUpload`, DT-128): `code` `SERVICE_UNAVAILABLE`, `Retry-After` em segundos, sem pilha nem SQL. O app tenta de novo depois do prazo. Não é erro do pedido
  */
 export type ServiceUnavailableResponse = Problem;
 
@@ -21641,10 +21642,15 @@ export type completeUploadResponse429 = {
   status: 429
 }
 
+export type completeUploadResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type completeUploadResponseSuccess = (completeUploadResponse200) & {
   headers: Headers;
 };
-export type completeUploadResponseError = (completeUploadResponse401 | completeUploadResponse404 | completeUploadResponse409 | completeUploadResponse422 | completeUploadResponse429) & {
+export type completeUploadResponseError = (completeUploadResponse401 | completeUploadResponse404 | completeUploadResponse409 | completeUploadResponse422 | completeUploadResponse429 | completeUploadResponse503) & {
   headers: Headers;
 };
 
@@ -21659,7 +21665,7 @@ export const getCompleteUploadUrl = (id: string,) => {
 }
 
 /**
- * Confere dono, tamanho e magic bytes; mede a imagem (máx. 40 MP); recusa SVG, HTML e GIF animado; gera variantes WebP 160/400/800/1600 sem EXIF/GPS no bucket público (logo, capa, produto). **v1.1 R1 (SEC-195, C-CAD-02):** nenhum objeto da foto de produto, variantes OU original, mantém EXIF/GPS (o original é substituído pela versão recodificada sem metadados, ou apagado depois das variantes). Documento fica só no bucket privado. Idempotente: repetir devolve o resultado. 422 `UPLOAD_REJECTED` com o motivo (o objeto é apagado).
+ * Confere dono, tamanho e magic bytes; mede a imagem (máx. 40 MP); recusa SVG, HTML e GIF animado; gera variantes WebP 160/400/800/1600 sem EXIF/GPS no bucket público (logo, capa, produto). **v1.1 R1 (SEC-195, C-CAD-02):** nenhum objeto da foto de produto, variantes OU original, mantém EXIF/GPS (o original é substituído pela versão recodificada sem metadados, ou apagado depois das variantes). Documento fica só no bucket privado. Idempotente: repetir devolve o resultado. 422 `UPLOAD_REJECTED` com o motivo (o objeto é apagado). 503 `SERVICE_UNAVAILABLE` com `Retry-After` quando há imagens demais sendo processadas (no total ou desta conta) ou este upload já está em processamento: nada é apagado nem recusado; repita o mesmo `complete` depois do prazo, sem reenviar o arquivo.
  * @summary Concluir o upload (valida e processa)
  */
 export const completeUpload = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<completeUploadResponse> => {
