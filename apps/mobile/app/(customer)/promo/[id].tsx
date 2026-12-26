@@ -25,7 +25,10 @@ import { theme } from '../../../src/theme';
 
 /**
  * Página de promoção (WB-412), aberta pelo banner. Título, texto, imagem e itens na ordem do admin, com o preço vigente (a página
- * não muda preço, RN-T10). O servidor já tira o que está indisponível; 410 = promoção encerrada.
+ * não muda preço, RN-T10). O servidor já tira o que está indisponível.
+ *
+ * O 410 `PROMO_ENDED` vale tanto para "período encerrado" quanto para "sem item disponível", sem nada que os separe. Por isso
+ * "terminou" só aparece quando o app sabe que a data de fim passou; nos demais casos o texto não afirma o motivo (WB-412 C4).
  */
 export default function PromoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -35,22 +38,24 @@ export default function PromoScreen() {
   const online = useOnline();
   const { width } = useWindowDimensions();
   const query = useQuery({ queryKey: ['promo-page', pageId], queryFn: ({ signal }) => fetchPromoPage(pageId, signal), staleTime: 60_000, retry: false });
-  const ended = query.error instanceof ApiError && (query.error.status === 410 || query.error.status === 404 || query.error.status === 400);
+  const data = query.data;
+  const gone = query.error instanceof ApiError && (query.error.status === 410 || query.error.status === 404 || query.error.status === 400);
+  const ended = gone && !!data?.endsAt && Date.parse(data.endsAt) <= query.errorUpdatedAt;
+  const nothingToShow = gone || data?.items.length === 0;
 
-  // Promoção encerrada: o banner sai do carrossel na próxima olhada (WB-412 C4)
+  // Sem o que mostrar: o banner sai do carrossel na próxima olhada (WB-412 C4)
   useEffect(() => {
-    if (ended) void client.invalidateQueries({ queryKey: ['banners'] });
-  }, [ended, client]);
+    if (nothingToShow) void client.invalidateQueries({ queryKey: ['banners'] });
+  }, [nothingToShow, client]);
 
   const header = <Header title={t('promo.header')} />;
   const toOffers = () => router.replace({ pathname: '/results', params: { promo: '1', sort: 'discount', title: t('results.discountsTitle') } });
   const imageWidth = Math.min(width, 720) - theme.layout.screenPaddingX * 2;
-  const data = query.data;
 
-  if (ended) {
+  if (gone) {
     return (
       <Screen header={header}>
-        <EmptyState actionLabel={t('promo.seeOffers')} icon={Tag} onAction={toOffers} testID="promo.ended" title={t('promo.ended')} />
+        <EmptyState actionLabel={t('promo.seeOffers')} icon={Tag} onAction={toOffers} testID={ended ? 'promo.ended' : 'promo.unavailable'} title={t(ended ? 'promo.ended' : 'promo.unavailable')} />
       </Screen>
     );
   }

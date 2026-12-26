@@ -109,6 +109,7 @@ Aberta pelo banner: voltar · imagem 2:1 · título (até 40) · texto (até 200
 | Carregando | Skeleton de imagem, título e 3 linhas |
 | Sem item disponível | "Sem itens disponíveis agora." / "Ver ofertas" (o banner sai do carrossel) |
 | Período encerrado | "Esta promoção terminou." / "Ver ofertas" |
+| Indisponível sem motivo conhecido (410/404) | "Esta promoção não está disponível agora." / "Ver ofertas" [texto do mobile-dev, revisar: designer]. A API responde igual para período encerrado e sem item; até ela separar, "terminou" só aparece se o app já sabe que a data de fim passou |
 | Erro / sem conexão | Padrão §0 |
 Item esgotado, pausado, removido ou de loja indisponível some. Sem contagem regressiva.
 

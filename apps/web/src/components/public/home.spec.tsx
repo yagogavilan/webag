@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Home from '../../../app/(publico)/page';
+import Home, { metadata } from '../../../app/(publico)/page';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -24,5 +24,15 @@ describe('Home do site: botões das lojas', () => {
     expect(screen.getByTestId('public.home.play')).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
     expect(screen.getByTestId('public.home.apple')).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
     expect(screen.queryByTestId('public.home.soon')).toBeNull();
+  });
+});
+
+describe('Home do site: sem promessa de forma de pagamento (WB-406 C3)', () => {
+  const PROMISE = /\bpix\b|cart[aã]o|mercado pago/i;
+
+  it('nem a página nem os metadados citam PIX, cartão ou Mercado Pago', () => {
+    const { container } = render(<Home />);
+    expect(container.textContent).not.toMatch(PROMISE);
+    expect(JSON.stringify(metadata)).not.toMatch(PROMISE);
   });
 });
