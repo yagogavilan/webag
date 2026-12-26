@@ -26,7 +26,7 @@
  * Patch 0.10.3 (DEC-169, sem mudança de schema): no modo direto a lista e o CSV de pedidos dos relatórios do admin (`/v1/admin/reports/orders` e `orders.csv`) zeram a comissão do pedido que não foi entregue, e o CSV ganha a coluna final `situacao`. Sem campo removido nem renomeado.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.10.3
+ * OpenAPI spec version: 0.11.0
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -1353,6 +1353,7 @@ export interface PromoPage {
   image: NoticeImage;
   /** @nullable */
   endsAt: string | null;
+  /** Vazia quando não há item disponível agora */
   items: PromoItem[];
 }
 
@@ -18177,7 +18178,7 @@ export const getPublishLegalDocumentUrl = (type: 'customer_terms' | 'merchant_te
 }
 
 /**
- * Versões são imutáveis. `relevantChange: true` obriga os usuários a aceitar no próximo uso. SEC-187: o texto deve vir com os valores contratuais já escritos; só `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}` podem ficar como variável. Qualquer outro `{{...}}` (ou chave sem par) é recusado com 422 `LEGAL_VARIABLE_NOT_ALLOWED` e nada é gravado; trocar um valor é publicar uma versão nova. A auditoria guarda o SHA-256 do texto. Permissão de admin: `legal:write` (tabela em apps/api/src/platform/auth/permissions.ts).
+ * Versões são imutáveis. `relevantChange: true` obriga os usuários a aceitar no próximo uso. SEC-187: o texto deve vir com os valores contratuais já escritos; só `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}` podem ficar como variável. Qualquer outro `{{...}}` (ou chave sem par) é recusado com 422 `LEGAL_VARIABLE_NOT_ALLOWED` e nada é gravado; trocar um valor é publicar uma versão nova. DEC-173/174: campo pendente em `title`, `content` ou `changeSummary` (`[PREENCHER`, `[DECIDIR`, `[REVISAR`, `RASCUNHO — revisão jurídica`, `a definir`, sem diferenciar caixa) é recusado com 422 `LEGAL_PENDING_MARKER`; `detail` e `errors` dizem o marcador e a linha (até 20). A auditoria guarda o SHA-256 do texto. Permissão de admin: `legal:write` (tabela em apps/api/src/platform/auth/permissions.ts).
  * @summary Publicar nova versão
  */
 export const publishLegalDocument = async (type: 'customer_terms' | 'merchant_terms' | 'privacy' | 'exchange_policy',
@@ -41432,7 +41433,7 @@ export const getGetPromoPageUrl = (pageId: string,) => {
 }
 
 /**
- * Só itens disponíveis agora, na ordem do admin. 410 `PROMO_ENDED` ("Essa promoção acabou") fora do período, desativada ou sem item disponível.
+ * Só itens disponíveis agora, na ordem do admin. Publicada e dentro do período mas sem item disponível: 200 com `items: []` (desde 0.11.0; antes era 410). 410 `PROMO_ENDED` ("Essa promoção acabou") só fora do período (não começou ou encerrou) ou desativada.
  * @summary Página de promoção (WB-412), preço vigente
  */
 export const getPromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getPromoPageResponse> => {

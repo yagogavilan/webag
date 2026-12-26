@@ -285,3 +285,43 @@ O script ganhou limites e recusas, mas ainda confere só `Permissions-Policy` en
 - **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `a35e052`.** Nenhum achado novo (0 Crítica, 0 Alta, 0 Média, 0 Baixa); nenhum controle enfraquecido; 9.7-1, 9.7-2 e 9.7-3 Corrigidos; `audit --prod` sem Crítica/Alta pela primeira vez no v1.2; gitleaks verde.
 - **Condições do go-live (9.8) continuam todas valendo**; a 2 passa a se referir ao commit que o QA aprovar na 3ª rodada.
 - **Limites:** sondas em nginx e Next locais com upstream falso; não testei o servidor real, Cloudflare/CDN à frente (mudaria o IP visto pelo `limit_req`), nem a rede de verdade. Pentest antes de abrir ao público continua recomendado.
+
+## 11. PR #5 (2026-12-26, `origin/main..072022a`, draft)
+
+Escopo: ajustes do aceite do PO (DEC-173, DEC-174), 29 arquivos. Lidos por inteiro, risco alto: `b8cf9c9` (`seed/onda1.ts`, `legal-variables.ts`, `promo-pages.service.ts`), `fe7d55c` (`legal.service.ts`), compose, `env.prod.example`, `smoke-prod-compose.sh`. Passada de risco médio: `seed/index.ts`, `users.service.ts` (aceite sem termo publicado), `feature-flags.service.ts`, OpenAPI. Passada rápida: `66b653d` (site público e app), docs, cliente gerado. **Não lidos:** board, status, PRD, backlog, guia de go-live (só docs).
+
+### 11.1 Testes executados (neste container)
+| Teste | Resultado |
+|---|---|
+| unit `legal-variables.spec`, `contract-r2.spec` | 90/90 |
+| e2e `legal-texts`, `v12-promo-pages` (PostgreSQL e Redis locais, banco próprio `_test`) | 14/14 |
+| Bancada de regex própria: as 5 expressões de `pendingLegalMarkers` com 200 mil caracteres adversariais (`[` repetido, `[` + espaços, `RASCUNHO` + espaços, `a` + espaços, NFD, 200 mil quebras de linha) | Linear: 1,5 a 7 ms; pior caso 207 ms com 200 mil linhas vazias (custo do `split`, não retrocesso) |
+| Busca de segredos e dado pessoal no diff (`APP_USR-`, `-----BEGIN`, `AKIA`, `ghp_`, `sk_live`, CPF, CNPJ, e-mail) | Só `00.000.000/0001-00` e e-mails `@webag.test` (fictícios) |
+| Smoke de produção | Não rodado: há um smoke de outra sessão no ar neste Docker; não mexi nele. O passo novo do smoke fica coberto pelo job `smoke-prod` do CI |
+
+### 11.2 (a) Seed de produção sem valores legais. OK, falha fechado
+- **Antes de gravar:** `onda1.ts:97-108` calcula o que falta e lança antes de parâmetros, flags, categorias, admin e textos. Produção = `NODE_ENV=production`, definido no serviço `seed` (`docker-compose.prod.yml:441`) e na imagem (`apps/api/Dockerfile:23`, `:29`).
+- **Mensagem:** só nomes de variável e a dica do nome alternativo; nunca o valor. `seed/index.ts` imprime só `error.message`. `resolveCompanyValues` roda o detector sobre todo o `process.env` (inclui segredos), mas sem log nem retorno do valor.
+- **Valor de exemplo e marcador contam como ausente:** `(exemplo`, CNPJ zerado, `[PREENCHER...`, `a definir` (unit cobre). Segunda passada no próprio texto (`onda1.ts:171-173`) recusa qualquer marcador em produção.
+- **Deploy não fica inseguro:** a API sobe independente do seed, mas sem termo publicado o cadastro devolve 503 `LEGAL_NOT_PUBLISHED` (`users.service.ts:47-51`) e flag ausente lança erro (`feature-flags.service.ts:99`), então o teste fechado não abre por falta de linha. No primeiro deploy também não há admin: dano só operacional, visível.
+- **Smoke:** só valores fictícios (`Ficticia`, `@webag.test`, `não há`), num `.env` em `mktemp -d` (`smoke-prod-compose.sh:13-15`), não no `.env` da raiz. Prova a recusa com `FORO_COMARCA` vazio e o texto `Nada foi gravado`.
+
+### 11.3 (b) `LEGAL_PENDING_MARKER`. OK
+- **ReDoS:** nenhuma expressão tem quantificador aninhado nem alternância ambígua; bancada linear (11.1). Entrada limitada antes do serviço: `content` até 200 mil caracteres, `title` 120 e `changeSummary` 500 (`admin.controllers.ts:65-71`), e só `legal:write` (super admin) chega lá. O 422 lista no máximo 20 ocorrências.
+- **Cobertura:** `title`, `content` e `changeSummary`, antes da validação de variáveis e sem gravar (e2e). Os dois únicos caminhos que inserem em `legal_documents` são `legal.service.ts:69` e o seed (`git grep`), e os dois checam. Sem diferenciar caixa, com espaço após o colchete, `\[` do Markdown, NFD, hífen ou meia-risca. Os formatos do aditivo (`` `[PREENCHER: ...]` ``, `[DECIDIR: P3]`, `[REVISAR JURÍDICO T..]`) são todos pegos.
+- **Desvios possíveis, fora do modelo:** caractere invisível ou largo (`[\u200BPREENCHER`, `［PREENCHER`), negrito dentro do colchete (`[**PREENCHER**]`) e `RASCUNHO:` sem travessão não são detectados (sonda própria). O controle serve contra esquecimento, não contra super admin mal-intencionado, que publica o que quiser. Também passam valores reais ruins no `.env` (`TBD`, `xxx`): depende do fundador e do jurídico. Sem SEC.
+
+### 11.4 (c) `GET /v1/promo-pages/{id}` com `items: []`. OK
+`promo-pages.service.ts:119-120`: inexistente = 404, `isLive` falso (despublicada, não começou, encerrada) = 410 **antes** de ler itens, e o 410 não traz título nem texto. Só a página publicada e no período chega ao 200, e esse conteúdo já é público (o banner apontava para ela). Removido só o `throw` de lista vazia; os filtros de disponibilidade de produto e loja não mudaram. A diferença 404/410 já existia e o ID é UUID aleatório (`gen_random_uuid()`). e2e cobre despublicada e futura com item = 410.
+
+### 11.5 (d) Site e Open Graph. OK
+`page.tsx`: só texto institucional (sem forma de pagamento, telefone, e-mail ou dado de empresa); Open Graph = título, descrição e `/`. Links das lojas continuam só `https:` (`config.ts:88-96`). App: nova chave de texto `promo.unavailable`, sem dado.
+
+### 11.6 Observações (sem SEC; dono indicado)
+1. **"Nada foi gravado" vale só para a falta de variável.** A segunda verificação (`onda1.ts:171-173`) roda dentro do laço, depois de parâmetros, admin e textos anteriores. Hoje é inalcançável em produção (unit garante textos do seed sem marcador), mas se alguém colar um marcador em `seed/legal/*.md`, o seed para no meio. Sugestão: mover essa verificação para antes da primeira gravação, junto da `missingForProduction`. Dono: backend-dev, sem bloquear.
+2. **Produção decidida só por `NODE_ENV`.** `pnpm db:seed` rodado de uma máquina de dev contra o banco de produção sem `NODE_ENV` gravaria "a definir" (e os dados de demonstração das ondas 2 e 3). Já era assim antes do PR e está documentado. Pelo guia, o seed só roda pelo serviço do compose. Dono: backend-dev, backlog.
+
+### 11.7 Parecer
+- **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `072022a`.** Nenhum achado novo (0 Crítica, 0 Alta, 0 Média, 0 Baixa). Nenhum controle enfraquecido: o único `throw` removido (promoção sem item) não protegia dado, e os controles novos falham fechado.
+- **DEC-174 (2) atende a condição do G5 do lado do código:** texto com marcador ou "a definir" não vai ao ar pelo painel nem pelo seed de produção. As condições do go-live (9.8 e 9.6) continuam valendo. Eu confiro a publicação dos 4 documentos com os valores reais antes do primeiro convite.
+- **Limites:** revisão de código, unit e e2e locais. Não rodei o smoke (11.1), não testei o servidor real nem o conteúdo jurídico dos textos (não sou advogado).

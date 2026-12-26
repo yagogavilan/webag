@@ -1668,6 +1668,7 @@ export const ptBR = {
     seeStore: 'Ver loja',
     noItems: 'Sem itens disponíveis agora.',
     ended: 'Esta promoção terminou.',
+    unavailable: 'Esta promoção não está disponível agora.',
     seeOffers: 'Ver ofertas',
   },
   testPrivacy: {

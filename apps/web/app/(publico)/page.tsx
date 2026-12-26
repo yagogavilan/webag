@@ -3,7 +3,8 @@ import Link from 'next/link';
 import s from '@/components/public/home.module.css';
 import { storeLinks } from '@/server/config';
 
-const DESCRIPTION = 'O Webag reúne lojas de produtos do dia a dia em um só aplicativo. Escolha, pague com PIX ou cartão e acompanhe o pedido até receber ou retirar.';
+// WB-406 C3: o site não promete forma de pagamento. O pagamento no app pode estar desligado (ADR-021) e o texto vale nos dois modos.
+const DESCRIPTION = 'O Webag reúne lojas de produtos do dia a dia em um só aplicativo. Escolha, faça o pedido e acompanhe até receber ou retirar.';
 
 export const metadata: Metadata = {
   title: { absolute: 'Webag: compre de lojas parceiras pelo aplicativo' },
@@ -48,8 +49,8 @@ export default function Home() {
             <span>Veja lojas e produtos, compare e monte a sua sacola.</span>
           </li>
           <li>
-            <strong>Pague</strong>
-            <span>PIX ou cartão, com o pagamento feito pelo Mercado Pago.</span>
+            <strong>Faça o pedido</strong>
+            <span>Escolha entrega ou retirada. A forma de pagamento aparece antes de você confirmar.</span>
           </li>
           <li>
             <strong>Acompanhe</strong>

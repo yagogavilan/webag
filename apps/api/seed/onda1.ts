@@ -4,7 +4,7 @@ import { desc, eq } from 'drizzle-orm';
 import { PasswordService } from '../src/modules/identity/password.service.js';
 import { initialTemplateFor } from '../src/modules/admin/category-templates.js';
 import { FEATURE_FLAG_DEFINITIONS } from '../src/modules/admin/feature-flags.definitions.js';
-import { fillCompanyVariables, forbiddenLegalVariables, resolveCompanyValues } from '../src/modules/admin/legal-variables.js';
+import { fillCompanyVariables, forbiddenLegalVariables, missingForProduction, PENDING, pendingLegalMarkers, resolveCompanyValues } from '../src/modules/admin/legal-variables.js';
 import { PARAMETER_DEFINITIONS } from '../src/modules/admin/parameters.definitions.js';
 import type { Db } from '../src/platform/database/database.module.js';
 import {
@@ -45,7 +45,7 @@ const CATEGORIES: { name: string; icon: string; children: string[] }[] = [
  * Textos legais do v1.0 (DEC-080/081): PROPOSTA do PO para o advogado do fundador, não texto aprovado. O trecho público de cada arquivo de
  * `docs/produto/legal/` foi copiado para `seed/legal/<tipo>.md` SEM os marcadores `[REVISAR JURÍDICO ...]` (procedimento do LEIA-ME §2).
  * SEC-187: ao GRAVAR a versão, o seed escreve no texto os valores de empresa (foro, encarregado, CNPJ...) lidos do ambiente; falta de valor
- * vira "a definir" (visível). Só `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}` ficam como variável. Depois de gravada, a versão não muda
+ * vira "a definir" (visível) em dev/teste; em produção (`NODE_ENV=production`) o seed falha antes de gravar qualquer coisa (DEC-174). Só `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}` ficam como variável. Depois de gravada, a versão não muda
  * com o ambiente: trocar um valor é uma versão nova, publicada pelo admin. Enquanto o jurídico não aprovar (J1 a J16), o site e o admin
  * mostram "Versão para revisão". Mudou o texto jurídico: mude em `docs/produto/legal/` e regenere.
  */
@@ -68,8 +68,44 @@ export interface SeedOptions {
   env?: Record<string, string | undefined>;
 }
 
+/**
+ * Tipos de texto legal que precisam de versão nova: sem versão, ou cuja última ainda é a minuta técnica antiga ou traz variável de empresa sem
+ * valor escrito (seed anterior ao SEC-187).
+ */
+async function legalDocsToWrite(db: Db) {
+  const found = [];
+  for (const doc of LEGAL_DOCS) {
+    const [latest] = await db.select().from(legalDocuments).where(eq(legalDocuments.type, doc.type)).orderBy(desc(legalDocuments.version)).limit(1);
+    if (latest && !latest.content.startsWith(OLD_DRAFT_PREFIX) && forbiddenLegalVariables(latest.content).length === 0) continue;
+    found.push({ doc, latest });
+  }
+  return found;
+}
+
+/** Nome no `.env` de cada variável que aceita alternativa, para a mensagem de erro. */
+const ENV_HINTS: Record<string, string> = {
+  COMPANY_NAME: 'ou COMPANY_LEGAL_NAME',
+  COMPANY_CNPJ: 'sem CNPJ, escreva: não há',
+  SUPPORT_WHATSAPP: 'ou NEXT_PUBLIC_SUPPORT_WHATSAPP',
+};
+
 export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void> {
   const log = options.log ?? (() => undefined);
+  const env = options.env ?? process.env;
+  const production = env.NODE_ENV === 'production';
+
+  // DEC-174: em produção, falta de valor derruba o seed ANTES de qualquer gravação (a versão publicada é imutável).
+  const legalToWrite = await legalDocsToWrite(db);
+  if (production) {
+    const missing = missingForProduction(legalToWrite.map(({ doc }) => legalText(doc.type)), env);
+    if (missing.length > 0) {
+      const listed = missing.map((key) => (ENV_HINTS[key] ? `${key} (${ENV_HINTS[key]})` : key)).join(', ');
+      throw new Error(
+        `Nada foi gravado. Textos legais: variáveis ausentes, de exemplo ou em formato errado no .env: ${listed}. ` +
+          'Preencha e rode o seed de novo (docs/deploy/guia-go-live-teste-v1-2.md, seção 3).',
+      );
+    }
+  }
 
   // Parâmetros e feature flags: só o que falta (não sobrescreve o que o admin editou).
   await db
@@ -123,17 +159,18 @@ export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void
   }
   log(`${templated} modelos de categoria`);
 
-  // Textos legais: tipo sem versão ganha a v1 com o texto completo; tipo cuja última versão ainda é a minuta técnica antiga, ou que ainda traz
-  // variável de empresa sem valor escrito (seed anterior ao SEC-187), ganha a versão seguinte (a anterior continua no histórico, imutável).
+  // Textos legais: tipo sem versão ganha a v1 com o texto completo; os demais de `legalDocsToWrite` ganham a versão seguinte (a anterior
+  // continua no histórico, imutável).
   // Mudança comum, não "relevante": ainda não há usuário real (pré-G5) e esses textos nunca foram aprovados pelo jurídico. Rodar de novo não
   // duplica nem reescreve: a versão gravada não acompanha mudança do ambiente.
-  const company = resolveCompanyValues(options.env ?? process.env);
-  for (const doc of LEGAL_DOCS) {
-    const [latest] = await db.select().from(legalDocuments).where(eq(legalDocuments.type, doc.type)).orderBy(desc(legalDocuments.version)).limit(1);
-    if (latest && !latest.content.startsWith(OLD_DRAFT_PREFIX) && forbiddenLegalVariables(latest.content).length === 0) continue;
+  const company = resolveCompanyValues(env);
+  for (const { doc, latest } of legalToWrite) {
     const content = fillCompanyVariables(legalText(doc.type), company.values);
     const forbidden = forbiddenLegalVariables(content);
     if (forbidden.length > 0) throw new Error(`Texto legal ${doc.type} com variável não permitida: ${forbidden.join(', ')}`);
+    // "a definir" é o valor de dev/teste para o que falta no ambiente; em produção o seed já falhou acima.
+    const unfinished = pendingLegalMarkers(content).filter((hit) => production || hit.marker !== PENDING);
+    if (unfinished.length > 0) throw new Error(`Texto legal ${doc.type} com campo pendente: ${unfinished.map((hit) => `${hit.marker} (linha ${hit.line})`).join(', ')}`);
     const [created] = await db
       .insert(legalDocuments)
       .values({

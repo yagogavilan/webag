@@ -53,7 +53,8 @@ const ended = () => errors.gone('PROMO_ENDED', 'Essa promoção acabou', 'Essa p
 
 /**
  * WB-412: página de promoção (imagem, texto e lojas/produtos escolhidos). Não muda preço (RN-T11): mostra o vigente. Item esgotado,
- * pausado, removido ou de loja indisponível some; sem nenhum item, a página "acabou" (e o banner sai do carrossel).
+ * pausado, removido ou de loja indisponível some; sem nenhum item, a página responde com a lista vazia (e o banner sai do carrossel).
+ * 410 só para despublicada ou fora do período (WB-412 C4).
  */
 @Injectable()
 export class PromoPagesService {
@@ -137,7 +138,6 @@ export class PromoPagesService {
       if (!s) return [];
       return [{ type: 'store', id: s.id, name: s.name, image: this.image(s.logo_asset_id ? logos.get(s.logo_asset_id) : null), price: null, originalPrice: null, discountPercent: null, storeId: s.id, storeName: s.name }];
     });
-    if (data.length === 0) throw ended();
     return { id: row.page.id, title: row.page.title, text: row.page.text, image: this.image(row.asset), endsAt: row.page.endsAt?.toISOString() ?? null, items: data };
   }
 

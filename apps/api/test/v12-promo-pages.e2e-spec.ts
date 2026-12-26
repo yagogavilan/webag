@@ -64,20 +64,26 @@ describe('v1.2: páginas de promoção', () => {
     expect(linked.destination).toEqual({ type: 'promo', id: page.id, code: null });
     expect(await live()).toContain(linked.id);
 
-    // Loja suspensa some; sem nenhum item a página "acabou" e o banner sai do carrossel.
+    // Loja suspensa some; sem nenhum item a página continua publicada (200, lista vazia) e o banner sai do carrossel (WB-412 C4).
     await ctx.db.update(stores).set({ status: 'suspended' }).where(eq(stores.id, two.id));
     expect((await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(200)).body.items).toHaveLength(1);
     await ctx.db.update(products).set({ status: 'paused' }).where(eq(products.id, one.productIds[0]!));
-    const gone = await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(410);
-    expect(gone.body).toMatchObject({ code: 'PROMO_ENDED', detail: 'Essa promoção acabou.' });
+    const empty = await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(200);
+    expect(empty.body).toMatchObject({ id: page.id, title: 'Semana do jeans', items: [] });
     await ctx.http.patch(`/v1/admin/promo-pages/${page.id}`).set(auth(ops)).send({ text: 'ainda' }).expect(200); // edita o carrossel junto (cache)
     expect(await live()).not.toContain(linked.id);
 
     await ctx.db.update(products).set({ status: 'active' }).where(eq(products.id, one.productIds[0]!));
     await ctx.http.patch(`/v1/admin/promo-pages/${page.id}`).set(auth(ops)).send({ items: [{ type: 'product', id: one.productIds[0] }] }).expect(200);
     expect(await live()).toContain(linked.id);
+    // Despublicada, ainda não começou ou encerrada: 410, com ou sem item.
+    const goneNow = async () => expect((await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(410)).body).toMatchObject({ code: 'PROMO_ENDED', detail: 'Essa promoção acabou.' });
+    await ctx.db.update(promoPages).set({ active: false }).where(eq(promoPages.id, page.id));
+    await goneNow();
+    await ctx.db.update(promoPages).set({ active: true, startsAt: new Date(Date.now() + 3_600_000), endsAt: null }).where(eq(promoPages.id, page.id));
+    await goneNow();
     await ctx.db.update(promoPages).set({ startsAt: new Date(Date.now() - 7_200_000), endsAt: new Date(Date.now() - 3_600_000) }).where(eq(promoPages.id, page.id));
-    expect((await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(410)).body.code).toBe('PROMO_ENDED');
+    await goneNow();
     await banner({ destinationType: 'promo', destinationId: page.id }).expect(400);
     await ctx.http.delete(`/v1/admin/promo-pages/${page.id}`).set(auth(ops)).expect(204);
     await ctx.http.get(`/v1/promo-pages/${page.id}`).expect(404);

@@ -134,6 +134,32 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       expect(await versions('customer_terms')).toBe(before);
     });
 
+    it('DEC-173/174: campo pendente ([PREENCHER, [DECIDIR, [REVISAR, RASCUNHO, a definir) é 422 com marcador e linha, e nada é gravado', async () => {
+      const before = await versions('customer_terms');
+      const base = 'Texto de teste dos termos com mais de vinte caracteres.';
+      const cases = [
+        ['[PREENCHER: CNPJ]', '[PREENCHER'],
+        ['[decidir: P1]', '[DECIDIR'],
+        ['[REVISAR JURÍDICO T12]', '[REVISAR'],
+        ['**Rascunho — Revisão Jurídica obrigatória.**', 'RASCUNHO — revisão jurídica'],
+        ['Foro: **A Definir**.', 'a definir'],
+      ] as const;
+      for (const [bad, marker] of cases) {
+        const res = await publish('customer_terms', `${base}\n\n${bad}`).expect(422);
+        expect(res.body.code).toBe('LEGAL_PENDING_MARKER');
+        expect(res.body.detail).toContain(`${marker} (linha 3)`);
+        expect(res.body.errors).toEqual([{ field: 'content', message: `Marcador pendente na linha 3: ${marker}` }]);
+      }
+      // título e resumo da mudança também aparecem para o usuário
+      const meta = await publish('customer_terms', base, { title: 'Termos [PREENCHER]', changeSummary: 'Ajuste [DECIDIR: P2]' }).expect(422);
+      expect((meta.body.errors as { field: string }[]).map((e) => e.field)).toEqual(['title', 'changeSummary']);
+      // muitos marcadores: lista limitada, com a contagem do restante
+      const many = await publish('customer_terms', `${base}\n${'[PREENCHER: x]\n'.repeat(30)}`).expect(422);
+      expect(many.body.errors).toHaveLength(20);
+      expect(many.body.detail).toContain('e mais 10');
+      expect(await versions('customer_terms')).toBe(before);
+    });
+
     it('as três variáveis de exibição, com ou sem espaços, são aceitas e gravadas exatamente como enviadas', async () => {
       const content = `${'Texto de teste dos termos com mais de vinte caracteres.'} Versão {{VERSAO}}. Em vigor desde {{ VIGENCIA }}. [{{SITE_URL}}/termos]({{SITE_URL}}/termos). Foro: Comarca de Franco da Rocha.`;
       const res = await publish('customer_terms', content).expect(201);
@@ -196,6 +222,25 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       expect(await count()).toBe(total);
       const [same] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.id, fresh!.id));
       expect(same?.content).toBe(fresh?.content);
+    });
+
+    it('DEC-174: em produção o seed falha quando falta variável dos textos a gravar, e não grava "a definir"', async () => {
+      const count = async () => (await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy'))).length;
+      const [latest] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy')).orderBy(desc(legalDocuments.version)).limit(1);
+      await ctx.db.insert(legalDocuments).values({ type: 'exchange_policy', title: 'Política de Trocas e Reembolsos', content: legalText('exchange_policy'), version: (latest?.version ?? 0) + 1, effectiveAt: new Date(), relevantChange: false });
+      const total = await count();
+      const production = { ...ENV, NODE_ENV: 'production' };
+      await expect(seedOnda1(ctx.db, { env: { ...production, SUPPORT_EMAIL: '', SUPPORT_WHATSAPP: undefined } })).rejects.toThrow(/SUPPORT_EMAIL, SUPPORT_WHATSAPP.*seção 3/s);
+      expect(await count()).toBe(total);
+
+      await seedOnda1(ctx.db, { env: production });
+      expect(await count()).toBe(total + 1);
+      const [fresh] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy')).orderBy(desc(legalDocuments.version)).limit(1);
+      expect(fresh?.content).toContain(ENV.SUPPORT_EMAIL);
+      expect(fresh?.content).not.toMatch(/a definir/i);
+      // nada a gravar: rodar de novo sem as variáveis não falha
+      await seedOnda1(ctx.db, { env: { NODE_ENV: 'production' } });
+      expect(await count()).toBe(total + 1);
     });
 
     it('perfis sem legal:write continuam 403 (a validação não vaza para quem não publica) e sem token 401', async () => {

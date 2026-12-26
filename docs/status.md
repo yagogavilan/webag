@@ -1,6 +1,35 @@
-# Status da missão v1.0 — Webag
+# Status do Webag em 2026-12-26
 
-> **v1.2 (teste real fechado):** guia para colocar no ar em [`deploy/guia-go-live-teste-v1-2.md`](deploy/guia-go-live-teste-v1-2.md) (WB-420, 2026-12-25).
+## Saúde: VERMELHO para o go-live do teste
+
+O app está construído; o caminho até o 1º convite depende do fundador e ainda não tem data.
+
+**Meta atual:** abrir o teste fechado da v1.2 (~10 lojas, ~30 convidados, Android e iPhone, sem pagamento no app, comissão de 10% simulada).
+**Construção:** 22 de 22 histórias (WB-400 a 421) no `main` (PR #4, `9e1c5c6`), G4 aprovado com ressalvas. **Go-live: 0 de 14 itens** (`gestao/board.md`, "Marco G5").
+
+| | |
+|---|---|
+| Provado | Código, CI, e2e, subida com Docker em sandbox |
+| Não provado | Aparelho real, push real, servidor real, e-mail real, builds das lojas |
+| Bloqueado | Builds e textos: P1 a P4 (fundador). Servidor e lojas: contas, domínio e autorização (fundador). Sem data |
+| Próximo marco | G5: provável 2027-01-05 se o fundador começar em 2026-12-29 `[HIPÓTESE]` (O 3 / M 7 / P 14 dias) |
+| Abertos | 0 Crítico/Alto/Médio; Baixas: BUG-059, 062, 064, Security §9.7-4 |
+| Pausado | R2.3, R3, R4, R5 (DEC-147); material de divulgação (DEC-143) |
+
+**Precisa do fundador, nesta ordem (até 2026-12-29):**
+
+1. P1: o cliente paga a loja por fora, ou ninguém paga nada? (trava o build; `produto/legal/aditivo-teste-fechado-v1-2.md` §1)
+2. P2 a P4: quem opera, destino dos dados no fim, abrir sem advogado.
+3. Autorizar por escrito (texto pronto no guia §0).
+4. Pedir as contas Apple (a mais demorada), Google Play, Firebase e Expo.
+5. Contratar servidor, domínio, e-mail e backup.
+
+Passo a passo: [`deploy/guia-go-live-teste-v1-2.md`](deploy/guia-go-live-teste-v1-2.md). A seção 0 do guia está desatualizada: a v1.2 já está no `main` com G4 (A-18).
+**Riscos principais:** R-57 (termos sem resposta), R-58 (Apple/TestFlight), R-59 (push e aparelho), R-60 (servidor real).
+
+---
+
+# Histórico: status da missão v1.0 (2026-11-20) e v1.1
 
 > Mantido pelo PM a partir dos documentos e do `git log` (552 commits). Atualizado em 2026-11-20. **Código congelado em `036e791` (DEC-083); tip `3d40959` só tem documentos.** Detalhe: `gestao/board.md`. Plano: `gestao/plano-execucao.md` §3. Checklist do brief §8: `gestao/checklist-dod.md`.
 

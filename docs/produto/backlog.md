@@ -820,3 +820,18 @@ Todas Must. Nada é cortado sem estourar a linha de base **e** ter aprovação d
 | WB-416 | Moderar e denunciar avisos | Admin | B | WB-038, 124 | fora da lista |
 | WB-405 | Acompanhar o teste | Fundador | B | WB-108, 417 | 5 |
 | WB-420 | Guia de go-live | Fundador | B | R1.0 com Docker | nunca |
+
+### 11.1 Aceite e pendências (PO, 2026-12-26)
+
+Aceite por história em `prd/v1-2-teste-real-app-cliente.md` §14: 7 aceitas, 14 com ressalva, 1 não aceita (WB-406). Sem RICE: são correções de entrega já feita.
+
+| Item | História | O que é | Quando | Dono |
+|---|---|---|---|---|
+| Textos de privacidade e termos do teste (WB-406 C2) | 406 | Sem o aviso do teste e com "a definir" | **Bloqueia o G5** (depende de P1 a P4) | fundador, mobile-dev (web) |
+| Site público promete "PIX ou cartão" (WB-406 C3); sem ID de bug, QA abrir | 406 | CDC art. 30 `[validar com jurídico]` | **Antes do G5** | mobile-dev (web) |
+| Página sem itens diz "Esta promoção terminou." (WB-412 C4); sem ID de bug, QA abrir | 412 | Mensagem errada | Não bloqueia; próxima leva de correções | backend-dev, mobile-dev |
+| [BUG-062](../qa/bugs/BUG-062.md) | 065 | Modelo de importação sem BOM | Não bloqueia | backend-dev |
+| [BUG-064](../qa/bugs/BUG-064.md) | 411, 412 | Trocar imagem durante o envio pode publicar a descartada | Não bloqueia; até corrigir, o admin espera o envio terminar antes de escolher outra | mobile-dev (web) |
+| [BUG-059](../qa/bugs/BUG-059.md) residual | — | F5 repetido ou simultâneo ainda pode dar 429 em chamadas do painel ("Tentar de novo") | Não bloqueia; olhar 429 no log do nginx no 1º dia | backend-dev |
+| Eventos da §9 do PRD v1.2 não instrumentados | 400, 404, 408, 412 a 415 | DoD não atendida; métricas do teste saem do banco | Recomendação: junto da coleta de eventos (R1.4); CEO decide | devs |
+| Testes que faltam: WB-414 C9, WB-401 C5 (painel), WB-417 C8 com Mercado Pago sandbox | 401, 414, 417 | Sem evidência automatizada ou real | 417 antes de plugar o pagamento; demais sem prazo | devs, QA |

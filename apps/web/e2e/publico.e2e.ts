@@ -14,6 +14,11 @@ test.describe('Site público (sem login)', () => {
     await expect(page.getByTestId('public.home.play')).toHaveCount(0);
     await expect(page.getByTestId('public.home.apple')).toHaveCount(0);
     await expect(page.getByRole('main')).not.toContainText(/\[link da/);
+    // WB-406 C3: sem promessa de forma de pagamento, nem no texto nem na descrição para buscadores.
+    const promise = /\bpix\b|cart[aã]o|mercado pago/i;
+    await expect(page.getByRole('main')).not.toContainText(promise);
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', promise);
+    await expect(page.locator('meta[property="og:description"]')).not.toHaveAttribute('content', promise);
     for (const [name, href] of [['Política de privacidade', '/privacidade'], ['Termos de uso', '/termos'], ['Ajuda e perguntas frequentes', '/ajuda'], ['Excluir conta', '/excluir-conta']] as const) {
       await expect(page.getByRole('main').getByRole('link', { name })).toHaveAttribute('href', href);
     }

@@ -1,4 +1,6 @@
-import { fireEvent, screen } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import PromoScreen from '../app/(customer)/promo/[id]';
 import { ApiError } from '../src/api/problem';
 import { renderScreen } from '../src/test/render';
@@ -51,20 +53,42 @@ describe('Página de promoção (WB-412)', () => {
     expect(screen.getByTestId('promo.skeleton')).toBeOnTheScreen();
   });
 
-  it('encerrada (410): "Esta promoção terminou" e "Ver ofertas"', async () => {
-    mockPage.mockRejectedValue(new ApiError({ kind: 'problem', status: 410, code: 'PROMO_ENDED' }));
+  it.each([
+    [410, 'PROMO_ENDED'],
+    [404, 'NOT_FOUND'],
+  ])('%s sem motivo conhecido: não afirma que terminou e oferece "Ver ofertas" (WB-412 C4)', async (status, code) => {
+    mockPage.mockRejectedValue(new ApiError({ kind: 'problem', status, code }));
     await renderScreen(<PromoScreen />);
-    expect(await screen.findByText('Esta promoção terminou.')).toBeOnTheScreen();
+    expect(await screen.findByText('Esta promoção não está disponível agora.')).toBeOnTheScreen();
+    expect(screen.queryByText('Esta promoção terminou.')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Ver ofertas' }));
     expect(router.replace).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/results' }));
   });
 
-  it('erro com "Tentar de novo"; sem itens mostra o vazio', async () => {
+  it('410 com a data de fim já passada: "Esta promoção terminou."', async () => {
+    mockPage.mockResolvedValueOnce(page({ endsAt: '2020-01-31T15:00:00Z' })).mockRejectedValue(new ApiError({ kind: 'problem', status: 410, code: 'PROMO_ENDED' }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const view = await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 640 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <QueryClientProvider client={client}>
+          <PromoScreen />
+        </QueryClientProvider>
+      </SafeAreaProvider>,
+    );
+    expect(await screen.findByText('Semana de ofertas')).toBeOnTheScreen();
+    await act(() => client.refetchQueries({ queryKey: ['promo-page', 'pp1'] }));
+    expect(await screen.findByText('Esta promoção terminou.')).toBeOnTheScreen();
+    await view.unmount();
+    client.clear();
+  });
+
+  it('erro com "Tentar de novo"; página sem itens mostra "Sem itens disponíveis agora."', async () => {
     mockPage.mockRejectedValueOnce(new ApiError({ kind: 'server', status: 500, code: 'HTTP_500' })).mockResolvedValue(page({ items: [], endsAt: null }));
     await renderScreen(<PromoScreen />);
     expect(await screen.findByTestId('promo.error')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
     expect(await screen.findByText('Sem itens disponíveis agora.')).toBeOnTheScreen();
     expect(screen.queryByTestId('promo.ends')).toBeNull();
+    expect(screen.queryByText('Esta promoção terminou.')).toBeNull();
   });
 });
