@@ -1,4 +1,4 @@
-# Modelo de dados — Webag (estado atual: migrações 0000 a 0070)
+# Modelo de dados — Webag (estado atual: migrações 0000 a 0071)
 
 Dono: backend-dev | Revisado: 2026-11-19 (Tech Lead, Onda 7: mapa das migrações, Onda 2 e Onda 4 completas) | Fonte da verdade: `apps/api/src/modules/*/db/schema.ts` (Drizzle) + `apps/api/drizzle/*.sql` (migrações versionadas, aplicadas por `pnpm db:migrate`; nunca alterar banco à mão).
 
@@ -270,6 +270,9 @@ Também: `banners.destination_type` aceita `promo` e `campaign`; `media_assets.p
 | Vendas do teste x reais | Relatórios e financeiro filtram por `orders.settlement`; sem parâmetro, o do modo de pagamento atual. Razão contábil só tem `in_app` |
 
 Parâmetro novo: `pedidos_sem_pagamento_dia_max` (5). Sem backfill: devoluções `direct` concluídas antes da 0070 (só em bancos de desenvolvimento) não descontam. Reversão: `drizzle/down/0070.sql`.
+
+## Fila de imagens (migração 0071, SEC-246 e BUG-067)
+`media_assets.processing_until` (nula): reserva de quem está no `complete`; só outra chamada depois desse prazo (3 min, processo morto no meio) processa o mesmo asset. Não é status e não sai na API (`status` segue `pending`). `ready`/`rejected` só gravam com a reserva da própria chamada. Reversão: `drizzle/down/0071.sql`.
 
 ## Mapa das migrações (0000 a 0053)
 Aplicadas em ordem por `pnpm db:migrate` (Drizzle). O arquivo `apps/api/drizzle/<n>_*.sql` é a verdade; esta tabela só orienta a leitura.
