@@ -5,7 +5,7 @@
 O app está construído; o caminho até o 1º convite depende do fundador e ainda não tem data.
 
 **Meta atual:** abrir o teste fechado da v1.2 (~10 lojas, ~30 convidados, Android e iPhone, sem pagamento no app, comissão de 10% simulada).
-**Construção:** 22 de 22 histórias (WB-400 a 421) no `main` (PR #4, `9e1c5c6`), G4 aprovado com ressalvas. **Go-live: 0 de 14 itens** (`gestao/board.md`, "Marco G5").
+**Construção:** 22 de 22 histórias (WB-400 a 421) no `main` (PR #4, `9e1c5c6`), G4 aprovado com ressalvas. PR #6 no `main` (`3e939bc`): BUG-065 e BUG-066 fechados, G4 mantido. **Go-live: 0 de 14 itens** (`gestao/board.md`, "Marco G5").
 
 | | |
 |---|---|
@@ -13,7 +13,9 @@ O app está construído; o caminho até o 1º convite depende do fundador e aind
 | Não provado | Aparelho real, push real, servidor real, e-mail real, builds das lojas |
 | Bloqueado | Builds e textos: P1 a P4 (fundador). Servidor e lojas: contas, domínio e autorização (fundador). Sem data |
 | Próximo marco | G5: provável 2027-01-05 se o fundador começar em 2026-12-29 `[HIPÓTESE]` (O 3 / M 7 / P 14 dias) |
-| Abertos | 0 Crítico/Alto/Médio; Baixas: BUG-059, 062, 064, Security §9.7-4 |
+| Abertos | 0 Crítico/Alto/Médio; Baixas: BUG-059, 062, 064, 067, SEC-246, Security §9.7-4 |
+| Em andamento | backend-dev: BUG-067 e SEC-246/DT-128, antes do teste fechado (ainda falta TL, QA, CI e merge) |
+| Backlog novo | DT-129 e Security §11.6 item 2 |
 | Pausado | R2.3, R3, R4, R5 (DEC-147); material de divulgação (DEC-143) |
 
 **Precisa do fundador, nesta ordem (até 2026-12-29):**
@@ -23,6 +25,7 @@ O app está construído; o caminho até o 1º convite depende do fundador e aind
 3. Autorizar por escrito (texto pronto no guia §0).
 4. Pedir as contas Apple (a mais demorada), Google Play, Firebase e Expo.
 5. Contratar servidor, domínio, e-mail e backup.
+6. Decidir se o repositório fica privado (sem prazo definido).
 
 Passo a passo: [`deploy/guia-go-live-teste-v1-2.md`](deploy/guia-go-live-teste-v1-2.md). A seção 0 do guia está desatualizada: a v1.2 já está no `main` com G4 (A-18).
 **Riscos principais:** R-57 (termos sem resposta), R-58 (Apple/TestFlight), R-59 (push e aparelho), R-60 (servidor real).
