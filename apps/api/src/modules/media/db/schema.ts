@@ -40,6 +40,8 @@ export const mediaAssets = pgTable(
     completedAt: timestamp({ withTimezone: true }),
     /** Upload pendente vencido (o cliente tem 15 min para enviar). */
     expiresAt: timestamp({ withTimezone: true }).notNull(),
+    /** Reserva de quem está no `complete` (SEC-246, BUG-067): até quando outra chamada não pode processar. Nulo = livre. Não sai na API. */
+    processingUntil: timestamp({ withTimezone: true }),
   },
   (t) => [index('media_assets_owner_idx').on(t.ownerUserId, t.createdAt), index('media_assets_store_idx').on(t.storeId)],
 );

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { Principal } from '../../platform/auth/decorators.js';
 import { adminHasPermission, memberHasStorePermission, type StorePermissionName } from '../../platform/auth/permissions.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
@@ -22,6 +22,23 @@ const ORIGINAL_MAX_WIDTH = 1600;
 const EXCHANGE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 /** RN-T15: imagem da novidade da loja até 5 MB. */
 const NOTICE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * SEC-246 / DT-128: teto de `complete` em processamento ou esperando vaga no sharp. Cada um segura o arquivo inteiro na memória, então a admissão é ANTES de
+ * baixar (pior caso: 8 x `upload_max_mb`). O teto por conta impede que uma só ocupe tudo. Por processo, como o semáforo do sharp.
+ */
+export const MAX_COMPLETES_IN_FLIGHT = 8;
+export const MAX_COMPLETES_PER_USER = 4;
+/** Validade da reserva do asset no banco: só importa se o processo morrer no meio (depois disso outro `complete` retoma). */
+const PROCESSING_LEASE_MS = 180_000;
+const BUSY_RETRY_AFTER_SECONDS = 5;
+
+/** 503 sem tocar no asset nem no objeto: repetir o mesmo `complete` conclui o envio. */
+const busy = () =>
+  new AppError(503, 'SERVICE_UNAVAILABLE', 'Muitas imagens sendo processadas', {
+    detail: 'O arquivo foi recebido. Tente de novo em instantes.',
+    retryAfterSeconds: BUSY_RETRY_AFTER_SECONDS,
+  });
+
 const PURPOSE_MAX_BYTES: Partial<Record<MediaPurpose, number>> = { exchange_photo: EXCHANGE_PHOTO_MAX_BYTES, store_notice: NOTICE_IMAGE_MAX_BYTES };
 
 /** Quem pode enviar o quê: a permissão da loja que a finalidade exige (RN-13). */
@@ -49,6 +66,9 @@ export class UploadRejectedError extends AppError {
  */
 @Injectable()
 export class MediaService {
+  /** `complete` em andamento neste processo, por asset: a repetição espera o mesmo resultado em vez de processar de novo (BUG-067). */
+  private readonly completing = new Map<string, { userId: string; result: Promise<MediaAsset> }>();
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     @Inject(OBJECT_STORAGE) readonly storage: ObjectStorage,
@@ -113,19 +133,66 @@ export class MediaService {
   async complete(principal: Principal, id: string): Promise<MediaAsset> {
     const asset = await this.ownedAsset(principal, id);
     if (asset.status !== 'pending') return asset; // idempotente: repetir devolve o resultado já registrado
-    if (asset.expiresAt.getTime() < Date.now()) return this.reject(asset, 'O envio demorou demais. Envie de novo.');
+
+    // Sem `await` entre a consulta ao mapa e o `set`: a checagem e a entrada são atômicas no processo.
+    const running = this.completing.get(id);
+    if (running) return running.result;
+    const mine = [...this.completing.values()].filter((entry) => entry.userId === principal.userId).length;
+    if (this.completing.size >= MAX_COMPLETES_IN_FLIGHT || mine >= MAX_COMPLETES_PER_USER) throw busy();
+    const result = this.reserveAndProcess(asset).finally(() => this.completing.delete(id));
+    this.completing.set(id, { userId: principal.userId, result });
+    return result;
+  }
+
+  /**
+   * Reserva o asset no banco ANTES de ler o objeto (vale entre processos; o status público continua `pending`). Quem não reserva recebe o resultado final, se já houver,
+   * ou 503. `ready` e `reject` só gravam se a reserva ainda for desta chamada.
+   */
+  private async reserveAndProcess(asset: MediaAsset): Promise<MediaAsset> {
+    const lease = new Date(Date.now() + PROCESSING_LEASE_MS);
+    const [claimed] = await this.db
+      .update(mediaAssets)
+      .set({ processingUntil: lease })
+      .where(and(eq(mediaAssets.id, asset.id), eq(mediaAssets.status, 'pending'), or(isNull(mediaAssets.processingUntil), lt(mediaAssets.processingUntil, new Date()))))
+      .returning();
+    if (!claimed) {
+      const current = await this.current(asset.id);
+      if (current.status !== 'pending') return current;
+      throw busy();
+    }
+    try {
+      return await this.process(claimed, lease);
+    } catch (error) {
+      // Falha passageira (arquivo ainda não chegou, storage, banco): solta a reserva para a repetição não esperar o prazo. Recusado já não está `pending`.
+      await this.db.update(mediaAssets).set({ processingUntil: null }).where(this.reserved(asset.id, lease)).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private reserved(id: string, lease: Date) {
+    return and(eq(mediaAssets.id, id), eq(mediaAssets.status, 'pending'), eq(mediaAssets.processingUntil, lease));
+  }
+
+  private async current(id: string): Promise<MediaAsset> {
+    const [row] = await this.db.select().from(mediaAssets).where(eq(mediaAssets.id, id));
+    if (!row) throw errors.notFound();
+    return row;
+  }
+
+  private async process(asset: MediaAsset, lease: Date): Promise<MediaAsset> {
+    if (asset.expiresAt.getTime() < Date.now()) return this.reject(asset, lease, 'O envio demorou demais. Envie de novo.');
 
     const max = Math.min(await this.maxBytes(), PURPOSE_MAX_BYTES[asset.purpose] ?? Number.MAX_SAFE_INTEGER);
     const body = await this.storage.getObject('private', asset.objectKey, { maxBytes: max });
     if (!body) throw errors.conflict('UPLOAD_NOT_RECEIVED', 'Arquivo ainda não recebido', 'Envie o arquivo antes de concluir.');
-    if (body.length > max) return this.reject(asset, `O arquivo passa do limite de ${max / 1024 / 1024} MB.`);
+    if (body.length > max) return this.reject(asset, lease, `O arquivo passa do limite de ${max / 1024 / 1024} MB.`);
 
     const detected = detectType(body);
-    if (!detected) return this.reject(asset, 'Formato não reconhecido. Envie JPG, PNG, WebP ou PDF.');
-    if (detected !== asset.declaredContentType) return this.reject(asset, 'O conteúdo do arquivo não corresponde ao tipo informado.');
-    if (detected === 'application/pdf' && asset.purpose !== 'store_document') return this.reject(asset, 'PDF só vale para documentos.');
+    if (!detected) return this.reject(asset, lease, 'Formato não reconhecido. Envie JPG, PNG, WebP ou PDF.');
+    if (detected !== asset.declaredContentType) return this.reject(asset, lease, 'O conteúdo do arquivo não corresponde ao tipo informado.');
+    if (detected === 'application/pdf' && asset.purpose !== 'store_document') return this.reject(asset, lease, 'PDF só vale para documentos.');
 
-    if (!isImage(detected)) return this.ready(asset, detected, body.length, null, null);
+    if (!isImage(detected)) return this.ready(asset, lease, detected, body.length, null, null);
 
     try {
       const info = await inspectImage(body);
@@ -136,7 +203,7 @@ export class MediaService {
         // LGPD: foto de troca fica PRIVADA e sai re-codificada (WebP, sem EXIF/GPS); o original é substituído.
         const clean = await renderVariant(body, 1600);
         await this.storage.putObject('private', asset.objectKey, clean, 'image/webp');
-        return this.ready(asset, 'image/webp', clean.length, info, null);
+        return this.ready(asset, lease, 'image/webp', clean.length, info, null);
       }
       // SEC-195 (C-CAD-02, ADR-018 D5): a foto de PRODUTO vem de câmera de celular (EXIF com GPS). O ORIGINAL guardado (bucket privado) também é substituído pela versão
       // recodificada em WebP sem metadados, como na foto de troca, e as variantes saem DELA (uma decodificação só). Nenhum objeto do storage mantém a tag.
@@ -144,9 +211,9 @@ export class MediaService {
       let contentType: DetectedType = detected;
       let storedBytes = body.length;
       // A novidade da loja também vem da câmera do celular: o original guardado é substituído pela versão sem metadados.
-      if (asset.purpose === 'product_image' || asset.purpose === 'store_notice') {
+      const sanitizeOriginal = asset.purpose === 'product_image' || asset.purpose === 'store_notice';
+      if (sanitizeOriginal) {
         source = await renderVariant(body, ORIGINAL_MAX_WIDTH);
-        await this.storage.putObject('private', asset.objectKey, source, 'image/webp');
         contentType = 'image/webp';
         storedBytes = source.length;
       }
@@ -160,25 +227,32 @@ export class MediaService {
           variants[String(width)] = key;
         }
       }
-      return this.ready(asset, contentType, storedBytes, info, variants);
+      // O original só é regravado DEPOIS das variantes (BUG-067): se algo falhar antes, a repetição ainda encontra o arquivo no tipo declarado.
+      if (sanitizeOriginal) await this.storage.putObject('private', asset.objectKey, source, 'image/webp');
+      return this.ready(asset, lease, contentType, storedBytes, info, variants);
     } catch (error) {
-      if (error instanceof ImageRejected) return this.reject(asset, error.message);
+      if (error instanceof ImageRejected) return this.reject(asset, lease, error.message);
       throw error;
     }
   }
 
-  private async ready(asset: MediaAsset, contentType: DetectedType, sizeBytes: number, info: { width: number; height: number } | null, variants: Record<string, string> | null): Promise<MediaAsset> {
+  private async ready(asset: MediaAsset, lease: Date, contentType: DetectedType, sizeBytes: number, info: { width: number; height: number } | null, variants: Record<string, string> | null): Promise<MediaAsset> {
     const [row] = await this.db
       .update(mediaAssets)
-      .set({ status: 'ready', contentType, sizeBytes, width: info?.width ?? null, height: info?.height ?? null, variants, completedAt: new Date() })
-      .where(and(eq(mediaAssets.id, asset.id), eq(mediaAssets.status, 'pending')))
+      .set({ status: 'ready', contentType, sizeBytes, width: info?.width ?? null, height: info?.height ?? null, variants, completedAt: new Date(), processingUntil: null })
+      .where(this.reserved(asset.id, lease))
       .returning();
-    return row ?? asset;
+    return row ?? this.current(asset.id);
   }
 
-  /** Recusa: apaga o objeto (não fica lixo nem arquivo suspeito no storage) e responde 422 com o motivo. */
-  private async reject(asset: MediaAsset, reason: string): Promise<never> {
-    await this.db.update(mediaAssets).set({ status: 'rejected', rejectionReason: reason, completedAt: new Date() }).where(eq(mediaAssets.id, asset.id));
+  /** Recusa: apaga o objeto (não fica lixo nem arquivo suspeito no storage) e responde 422 com o motivo. Sem a reserva, não recusa nem apaga nada. */
+  private async reject(asset: MediaAsset, lease: Date, reason: string): Promise<MediaAsset> {
+    const [row] = await this.db
+      .update(mediaAssets)
+      .set({ status: 'rejected', rejectionReason: reason, completedAt: new Date(), processingUntil: null })
+      .where(this.reserved(asset.id, lease))
+      .returning();
+    if (!row) return this.current(asset.id);
     await this.storage.deleteObject('private', asset.objectKey).catch(() => undefined);
     throw new UploadRejectedError(reason);
   }
