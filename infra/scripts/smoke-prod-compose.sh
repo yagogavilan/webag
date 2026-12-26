@@ -60,6 +60,20 @@ set_env SMTP_HOST mailpit
 set_env SMTP_PORT 1025
 set_env SEED_ADMIN_EMAIL admin@webag.test
 set_env SEED_ADMIN_PASSWORD "$ADMIN_PW"
+# Valores FICTÍCIOS dos textos legais: em produção o seed falha se faltar algum ou se ficar o exemplo do env.prod.example (DEC-174).
+set_env COMPANY_LEGAL_NAME ''
+set_env COMPANY_NAME 'Operadora Ficticia do Smoke'
+set_env COMPANY_CNPJ 'não há'
+set_env COMPANY_ADDRESS 'Rua Ficticia, 1, Francisco Morato, SP'
+set_env FORO_COMARCA 'Comarca Ficticia'
+set_env DPO_NAME 'Encarregado Ficticio'
+set_env DPO_EMAIL privacidade@webag.test
+set_env SUPPORT_EMAIL ajuda@webag.test
+set_env SUPPORT_WHATSAPP 5511999990000
+set_env HOSTING_PROVIDER 'Hospedagem Ficticia'
+set_env EMAIL_PROVIDER 'Envio Ficticio'
+set_env MP_LEGAL_NAME 'Pagamentos Ficticios'
+set_env AVISO_MUDANCA_DIAS 15
 
 cat > "$TMP/override.yml" <<'YAML'
 services:
@@ -103,6 +117,10 @@ step "certificado da CA de teste e seed"
 $P run --rm --no-deps -v "$TMP/tls:/smoke-tls:ro" --entrypoint sh certbot -c \
   'cp /smoke-tls/fullchain.pem /smoke-tls/privkey.pem /etc/letsencrypt/live/webag/'
 $P exec -T nginx nginx -s reload
+# --build: `prod.sh build` não constrói serviços do perfil tools e uma imagem antiga do seed passaria despercebida.
+if refused=$($P run --rm --build -e FORO_COMARCA= seed 2>&1); then echo "FALHA o seed aceitou produção sem FORO_COMARCA" >&2; exit 1; fi
+printf '%s\n' "$refused" | grep -q 'Nada foi gravado.*FORO_COMARCA' || { printf 'FALHA o seed falhou por outro motivo:\n%s\n' "$refused" >&2; exit 1; }
+echo "ok    seed recusa produção com variável faltando (DEC-174)"
 $P run --rm seed
 
 client() { # etapa

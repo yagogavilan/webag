@@ -195,7 +195,7 @@ Se falhar: leia a mensagem. Causas comuns: DNS ainda não propagou, porta 80/443
 sh infra/scripts/prod.sh run --rm seed
 ```
 
-Cria o administrador, categorias, cidades/bairros, parâmetros e textos legais (só dados base: **nunca** lojas ou clientes de demonstração em produção). Em seguida **apague do `.env` as linhas `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD`** (`nano .env`).
+Cria o administrador, categorias, cidades/bairros, parâmetros e textos legais (só dados base: **nunca** lojas ou clientes de demonstração em produção). Antes, preencha os dados de empresa dos textos legais no `.env`: se faltar algum, o seed **para sem gravar nada** e lista os nomes (lista em `guia-go-live-teste-v1-2.md`, seção 3). Em seguida **apague do `.env` as linhas `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD`** (`nano .env`).
 
 ### Passo 9. Primeiro acesso e conferência
 

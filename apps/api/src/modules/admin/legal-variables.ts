@@ -36,12 +36,13 @@ export function forbiddenLegalVariables(content: string): string[] {
   return [...bad];
 }
 
-/** DEC-173: marcadores de rascunho (aditivo do teste fechado) que nunca podem ir ao ar. Sem diferenciar caixa. */
+/** DEC-173/174: marcadores de rascunho (aditivo do teste fechado) e o próprio "a definir" nunca vão ao ar. Sem diferenciar caixa. */
 const PENDING_MARKERS = [
   { marker: '[PREENCHER', pattern: /\[\s*PREENCHER/giu },
   { marker: '[DECIDIR', pattern: /\[\s*DECIDIR/giu },
   { marker: '[REVISAR', pattern: /\[\s*REVISAR/giu },
   { marker: 'RASCUNHO — revisão jurídica', pattern: /RASCUNHO\s*[—–-]\s*revisão\s+jurídica/giu },
+  { marker: PENDING, pattern: /(?<![\p{L}\p{N}_])a\s+definir(?![\p{L}\p{N}_])/giu },
 ] as const;
 
 export interface PendingMarker {
@@ -93,13 +94,17 @@ export interface CompanyValues {
 }
 
 /** Lê o ambiente do seed, valida e higieniza. Valor ausente ou inválido vira "a definir" (visível), nunca um chute. */
-export function resolveCompanyValues(env: Env): CompanyValues {
+export function resolveCompanyValues(source: Env): CompanyValues {
+  // Olha o valor cru: `plain()` tiraria os colchetes e "[PREENCHER: x]" passaria por dado real.
+  const env: Env = Object.fromEntries(Object.entries(source).filter(([, value]) => pendingLegalMarkers(value ?? '').length === 0));
   const name = (env.COMPANY_NAME?.trim() || env.COMPANY_LEGAL_NAME?.trim() || undefined)?.replace(/\s+/g, ' ');
-  const cnpj = env.COMPANY_CNPJ?.trim().toUpperCase();
+  const cnpj = env.COMPANY_CNPJ?.trim().normalize('NFC').toUpperCase();
+  // Operação sem empresa (pessoa física): o fundador declara "não há"; nunca se deduz do campo vazio.
+  const noCnpj = /^N[ÃA]O H[ÁA]$/u.test(cnpj ?? '');
   const days = Number.parseInt(env.AVISO_MUDANCA_DIAS ?? '', 10);
   const raw: Record<CompanyVariable, string | null> = {
     COMPANY_NAME: plain(name, 120),
-    COMPANY_CNPJ: cnpj && CNPJ.test(cnpj) ? cnpj : null,
+    COMPANY_CNPJ: noCnpj ? 'não há' : cnpj && CNPJ.test(cnpj) ? cnpj : null,
     COMPANY_ADDRESS: plain(env.COMPANY_ADDRESS, 200),
     FORO_COMARCA: plain(env.FORO_COMARCA, 80),
     DPO_NAME: plain(env.DPO_NAME, 120),
@@ -118,6 +123,15 @@ export function resolveCompanyValues(env: Env): CompanyValues {
     if (raw[key] === null) pending.push(key);
   }
   return { values, pending };
+}
+
+/** Valor copiado do `.env` de exemplo ("(exemplo)", CNPJ zerado): em produção conta como ausente, porque a versão gravada não se apaga. */
+const EXAMPLE_VALUE = /\(exemplo\b|^00\.?000\.?000/iu;
+
+/** DEC-174: variáveis usadas nos textos a gravar que não têm valor aceitável em produção (ausente, inválido, pendente ou de exemplo). */
+export function missingForProduction(contents: string[], env: Env): CompanyVariable[] {
+  const { values, pending } = resolveCompanyValues(env);
+  return COMPANY_VARIABLES.filter((key) => contents.some((content) => new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`).test(content)) && (pending.includes(key) || EXAMPLE_VALUE.test(values[key])));
 }
 
 /** Troca as variáveis de empresa pelo valor, em UMA passada (o valor nunca é reinterpretado). `SITE_URL`, `VERSAO` e `VIGENCIA` ficam como estão. */

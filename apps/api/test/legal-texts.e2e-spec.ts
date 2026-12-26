@@ -134,7 +134,7 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       expect(await versions('customer_terms')).toBe(before);
     });
 
-    it('DEC-173: campo pendente ([PREENCHER, [DECIDIR, [REVISAR, RASCUNHO) é 422 com marcador e linha, e nada é gravado', async () => {
+    it('DEC-173/174: campo pendente ([PREENCHER, [DECIDIR, [REVISAR, RASCUNHO, a definir) é 422 com marcador e linha, e nada é gravado', async () => {
       const before = await versions('customer_terms');
       const base = 'Texto de teste dos termos com mais de vinte caracteres.';
       const cases = [
@@ -142,6 +142,7 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
         ['[decidir: P1]', '[DECIDIR'],
         ['[REVISAR JURÍDICO T12]', '[REVISAR'],
         ['**Rascunho — Revisão Jurídica obrigatória.**', 'RASCUNHO — revisão jurídica'],
+        ['Foro: **A Definir**.', 'a definir'],
       ] as const;
       for (const [bad, marker] of cases) {
         const res = await publish('customer_terms', `${base}\n\n${bad}`).expect(422);
@@ -221,6 +222,25 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       expect(await count()).toBe(total);
       const [same] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.id, fresh!.id));
       expect(same?.content).toBe(fresh?.content);
+    });
+
+    it('DEC-174: em produção o seed falha quando falta variável dos textos a gravar, e não grava "a definir"', async () => {
+      const count = async () => (await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy'))).length;
+      const [latest] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy')).orderBy(desc(legalDocuments.version)).limit(1);
+      await ctx.db.insert(legalDocuments).values({ type: 'exchange_policy', title: 'Política de Trocas e Reembolsos', content: legalText('exchange_policy'), version: (latest?.version ?? 0) + 1, effectiveAt: new Date(), relevantChange: false });
+      const total = await count();
+      const production = { ...ENV, NODE_ENV: 'production' };
+      await expect(seedOnda1(ctx.db, { env: { ...production, SUPPORT_EMAIL: '', SUPPORT_WHATSAPP: undefined } })).rejects.toThrow(/SUPPORT_EMAIL, SUPPORT_WHATSAPP.*seção 3/s);
+      expect(await count()).toBe(total);
+
+      await seedOnda1(ctx.db, { env: production });
+      expect(await count()).toBe(total + 1);
+      const [fresh] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, 'exchange_policy')).orderBy(desc(legalDocuments.version)).limit(1);
+      expect(fresh?.content).toContain(ENV.SUPPORT_EMAIL);
+      expect(fresh?.content).not.toMatch(/a definir/i);
+      // nada a gravar: rodar de novo sem as variáveis não falha
+      await seedOnda1(ctx.db, { env: { NODE_ENV: 'production' } });
+      expect(await count()).toBe(total + 1);
     });
 
     it('perfis sem legal:write continuam 403 (a validação não vaza para quem não publica) e sem token 401', async () => {

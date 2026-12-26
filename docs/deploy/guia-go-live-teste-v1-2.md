@@ -257,6 +257,8 @@ Crie o administrador e os dados base:
 sh infra/scripts/prod.sh run --rm seed
 ```
 
+Se aparecer `Nada foi gravado. Textos legais: ...`, a mensagem lista os nomes que faltam no `.env` (ou que ficaram com o valor de exemplo, ou em formato errado). Preencha (seção 3) e rode o comando de novo.
+
 Depois apague as linhas `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` (`nano .env`). Confira os serviços:
 
 ```bash
@@ -380,11 +382,12 @@ Servidor perdido por inteiro: `guia-deploy.md`, seção 8.5 (use o **mesmo** `.e
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Seu e-mail e uma senha longa | Só no primeiro uso; apague depois |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Dados do R2 | Cloudflare > R2 > Manage API tokens |
 | `BACKUP_HEARTBEAT_URL` (recomendado) | URL de ping | healthchecks.io, grátis: avisa se o backup parar |
-| `COMPANY_LEGAL_NAME`, `COMPANY_CNPJ` | **Apague os valores de exemplo** (deixe vazio) ou ponha os reais | Exemplo gravado nos termos não se apaga |
-| `COMPANY_NAME`, `COMPANY_ADDRESS`, `DPO_NAME`, `DPO_EMAIL`, `SUPPORT_EMAIL`, `FORO_COMARCA`, `HOSTING_PROVIDER`, `EMAIL_PROVIDER` | Seus dados reais (`COMPANY_ADDRESS` é o endereço da sede) | Preencha **antes do seed**: ele grava isso dentro dos textos; mudar depois exige publicar versão nova no admin. Vazio sai escrito "a definir" |
+| **Textos legais** (as 5 linhas abaixo) | Todos obrigatórios | Preencha **antes do seed**: ele grava os valores dentro dos textos e, se faltar algum, **para sem gravar nada** e diz quais. Mudar depois exige publicar versão nova no admin |
+| `COMPANY_NAME` | Razão social ou, sem empresa, seu nome completo (P2) | Apague o exemplo de `COMPANY_LEGAL_NAME` (deixe vazio): é o nome antigo da mesma variável |
+| `COMPANY_CNPJ` | O CNPJ; sem empresa, escreva `não há` | Apague o exemplo zerado. Vazio não passa |
+| `COMPANY_ADDRESS`, `DPO_NAME`, `DPO_EMAIL`, `SUPPORT_EMAIL`, `FORO_COMARCA`, `HOSTING_PROVIDER`, `EMAIL_PROVIDER` | Seus dados reais (`COMPANY_ADDRESS` é a sede ou o endereço para contato) | E-mails em formato válido |
 | `NEXT_PUBLIC_SUPPORT_WHATSAPP` | WhatsApp de suporte, só dígitos com DDI (ex.: `55` + DDD + número) | Preencha **antes do `build` e do seed**: aparece no painel do lojista e nos textos. `SUPPORT_WHATSAPP` só se o número dos textos for outro |
-| `AVISO_MUDANCA_DIAS` | `15` `[HIPÓTESE: proposta do PO, confirmar com advogado]` | Antecedência do aviso de mudança nos Termos do Lojista; antes do seed |
-| `MP_LEGAL_NAME` | Razão social do Mercado Pago, copiada dos termos dele, ou vazio | Aparece na Política de Privacidade; vazio sai "a definir". Antes do seed |
+| `AVISO_MUDANCA_DIAS`, `MP_LEGAL_NAME` | `15` `[HIPÓTESE: proposta do PO, confirmar com advogado]` e a razão social do Mercado Pago, copiada dos termos dele | Também obrigatórios, mesmo sem pagamento no app: o texto inicial do seed cita os dois. O trecho do Mercado Pago sai nos textos do teste (6.4) |
 | `LEGAL_REVIEWED` | `false` | Só muda com parecer de advogado |
 
 **Sorteados pelo `gen-secrets.sh` (não edite):** `POSTGRES_PASSWORD`, `WEBAG_MIGRATOR_PASSWORD`, `WEBAG_APP_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `AUTH_HMAC_KEY`, `CODE_HMAC_KEY`, `RECOVERY_HMAC_KEY`, `MFA_ENC_KEY`, `COUPON_FRAUD_HMAC_KEY` (`_PREVIOUS` fica vazio), `BFF_SHARED_SECRET`, `PAYMENT_TOKEN_ENC_KEY`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BACKUP_PASSPHRASE`.
@@ -591,8 +594,8 @@ Não crie cupons.
 Os textos que o seed grava **não falam do teste**. Depois do G5-01 o time entrega os 4 textos finais: termos do cliente, termos do lojista, privacidade e trocas. Não cole direto o arquivo `aditivo-teste-fechado-v1-2.md`: é rascunho.
 
 1. Admin > **Termos e privacidade** > em cada um dos 4, **Nova versão** > cole o texto > publique. Versão publicada não se edita; para corrigir, publique outra.
-2. O admin **recusa texto com campos pendentes**: `[PREENCHER`, `[DECIDIR`, `[REVISAR` ou "RASCUNHO — revisão jurídica" (no texto ou no título), dizendo o marcador e a linha. Preencha ou apague e publique de novo.
-3. Confira à mão o que o admin **não** barra: nada "a definir" ou "exemplo". Entre chaves duplas só podem ficar `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}`; o resto (e-mail, WhatsApp) tem de vir escrito, senão o admin recusa.
+2. O admin **recusa texto com campos pendentes**: `[PREENCHER`, `[DECIDIR`, `[REVISAR`, "RASCUNHO — revisão jurídica" ou "a definir" (no texto, no título ou no resumo da mudança), dizendo o marcador e a linha. Preencha ou apague e publique de novo.
+3. Confira à mão o que o admin **não** barra: nada de "exemplo" nem dado inventado. Entre chaves duplas só podem ficar `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}`; o resto (e-mail, WhatsApp) tem de vir escrito, senão o admin recusa.
 4. Abra os textos no app e no site.
 5. Se P4 = abrir sem advogado, peça ao time para registrar em `docs/decisoes.md`.
 
