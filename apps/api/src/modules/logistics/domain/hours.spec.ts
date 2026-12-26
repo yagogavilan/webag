@@ -14,6 +14,12 @@ describe('Horário da logística (BUG-016)', () => {
     expect(isLogisticsOpen(hours, at('2026-11-21T15:00:00Z'))).toBe(true); // sábado
   });
 
+  it('BUG-066: 00:00-23:59 é operação contínua também no último minuto do dia (não fecha às 23:59); em dia fechado segue fechada', () => {
+    const allDay: LogisticsHours = { window: '00:00-23:59', days: 'seg_sab' };
+    expect(isLogisticsOpen(allDay, at('2026-11-19T02:59:30Z'))).toBe(true); // qua 23:59:30 BRT
+    expect(isLogisticsOpen(allDay, at('2026-11-23T02:59:30Z'))).toBe(false); // dom 23:59:30 BRT
+  });
+
   it('o dia civil é o de Brasília, não o UTC (23:30 BRT de terça ainda é terça)', () => {
     expect(isLogisticsOpen({ window: '09:00-23:59', days: 'seg_sex' }, at('2026-11-21T02:30:00Z'))).toBe(true); // sex 23:30 BRT = sáb 02:30 UTC
   });
