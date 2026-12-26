@@ -2,9 +2,9 @@
 
 > Mantido pelo `project-manager`. Fonte única do status. Plano: `plano-execucao.md`. Visão para o fundador: `../status.md`. Escopo: `docs/produto/backlog.md`. Fila técnica detalhada: `fila-backend-dev.md`. Retomada após reinício/limite de uso: primeira tarefa não `Aceito` da onda atual.
 
-**Atualizado:** 2026-12-26 (DEC-175). **Frente atual: v1.2, teste fechado.** No `main`: PR #4 (`9e1c5c6`), PR #5 (`975a983`) e PR #6 (`3e939bc`; CI verde nos 3 jobs em `f7ff400`; Tech Lead APROVADO; Security e QA mantêm G4 APROVADO COM RESSALVAS). **Próximo marco: G5 (go-live do teste), 0 de 14. Cor: VERMELHO para o go-live** (caminho crítico parado no fundador, sem data; veto de go-live do Security aberto até as condições 9.8). Ver a seção "v1.2". As seções v1.0 e v1.1 abaixo são histórico; R2.3, R3, R4 e R5 estão pausadas (DEC-147).
+**Atualizado:** 2026-12-26 (DEC-176). **Frente atual: v1.2, teste fechado.** No `main`: PR #4 (`9e1c5c6`), PR #5 (`975a983`) PR #6 (`3e939bc`) e PR #7 (`a286d76`; CI verde nos 3 jobs em `d6a9f7e`; Tech Lead APROVADO; contrato 0.11.1; Security fechou SEC-246; QA mantém G4 APROVADO COM RESSALVAS). Sem frente nova de código até as respostas P1 a P4. **Próximo marco: G5 (go-live do teste), 0 de 14. Cor: VERMELHO para o go-live** (caminho crítico parado no fundador, sem data; veto de go-live do Security aberto até as condições 9.8). Ver a seção "v1.2". As seções v1.0 e v1.1 abaixo são histórico; R2.3, R3, R4 e R5 estão pausadas (DEC-147).
 
-**Bugs/achados abertos do v1.2:** nenhum Crítico, Alto ou Médio. Baixas: BUG-062, BUG-064, BUG-067, BUG-059 (residual), SEC-246, Security §9.7-4. Fechados no PR #6: BUG-065, BUG-066.
+**Bugs/achados abertos do v1.2:** nenhum Crítico, Alto ou Médio. Baixas: BUG-062, BUG-064, BUG-069, BUG-059 (residual), Security §9.7-4. Fechados no PR #6: BUG-065, BUG-066; no PR #7: BUG-067, BUG-068, SEC-246/DT-128, DT-130.
 
 ## v1.2: teste real fechado do app do cliente (DEC-147 a DEC-172)
 
@@ -41,7 +41,7 @@ Status: nada feito do lado do fundador. Datas propostas pelo PM, não confirmada
 | G5-10 | Admin configurado (guia §6): modo teste, parâmetros, frete, lojas aprovadas com produtos, 2 ou mais banners | Fundador | G5-08 | A fazer | |
 | G5-11 | Lista de convidados conferida (e-mails de clientes, lojistas, funcionários e revisor da Apple) | Fundador | G5-10 | A fazer | antes do 1º convite |
 | G5-12 | Builds EAS: APK, Play teste interno e TestFlight (externo, com revisão beta aprovada); link do TestFlight em `APP_DOWNLOAD_HOSTS` | Fundador (contas); time apoia | G5-02, 04, 06, 09 | A fazer | |
-| G5-13 | Roteiro do guia §7.2 sem falha em 1 Android e 1 iPhone, em dados móveis | Fundador; QA registra | G5-10 a 12 | A fazer | |
+| G5-13 | Roteiro do guia §7.2 sem falha em 1 Android e 1 iPhone, em dados móveis; inclui 5 fotos seguidas em "Pedir troca" com rede fraca (`../qa/relatorios/g4-v1-2-3a-rodada-2026-12-25.md` §10) | Fundador; QA registra | G5-10 a 12 | A fazer | |
 | G5-14 | Pareceres finais (QA, Security, PO) e autorização de publicação/convite registrada em `decisoes.md` | QA, Security, PO; fundador autoriza; CEO registra | G5-08 a 13 | A fazer | |
 
 **Caminho crítico:** G5-03 -> G5-04 (Apple) -> G5-12 (TestFlight) -> G5-13 -> G5-14. Em paralelo, com pouca folga: G5-05 -> 07 -> 08 -> 09/10.
@@ -51,8 +51,13 @@ Status: nada feito do lado do fundador. Datas propostas pelo PM, não confirmada
 
 | ID | Item | Dono | Status |
 |---|---|---|---|
-| BUG-067 | Foto recusada se houver 2º `complete` do mesmo arquivo (Baixa) | backend-dev | Em andamento (antes do teste fechado) |
-| SEC-246 / DT-128 | Fila de imagens sem teto e 2º `complete` do mesmo arquivo (Baixa). Pela DEC-175 só é obrigatória antes do cadastro público; correção antecipada. O ajuste proposto na DT-128 não resolve o BUG-067 | backend-dev | Em andamento; falta TL, QA, CI e merge |
+| BUG-067, BUG-068 | 2º `complete` apagava foto aceita; fotos sobrepostas na troca sumiam | backend-dev + mobile-dev | Fechado (PR #7, `a286d76`) |
+| SEC-246 / DT-128, DT-130 | Fila de imagens com teto (8 por processo, 4 por conta) e timeout no storage | backend-dev | Fechado (PR #7, `a286d76`) |
+| BUG-069 | Troca segue sem a foto recusada; botão sem retorno (Baixa) | mobile-dev | Antes da abertura pública |
+| DEC-176 (a) | Limite de `create`/`complete` de upload por conta | backend-dev | Antes da abertura pública |
+| DEC-176 (b) | Painel web repetir no 503 | mobile-dev | Antes da abertura pública |
+| DEC-176 (c) | Timeout no POST ao storage no app | mobile-dev | Antes da abertura pública |
+| DEC-176 (d) | Timeout de storage responder 503 | backend-dev | Antes da abertura pública |
 | DT-129 | Seed decide se é produção só por `NODE_ENV` (DEC-175) | backend-dev | Backlog |
 | SEC §11.6-2 | Mesmo tema da DT-129, apontado pelo Security; segue aberto, sem bloquear | backend-dev | Backlog |
 | BUG-062 | Modelo de importação sem BOM (Baixa) | backend-dev | A fazer |
@@ -392,6 +397,6 @@ Escala: Probabilidade/Impacto = Alta, Média, Baixa. Datas no formato AAAA-MM-DD
 | A-20 | Ação | Consolidar os 4 documentos na versão do teste após P1 a P3 | — | Alta | product-owner | 1 dia após G5-01 | A fazer (2026-12-26) |
 | A-21 | Ação | Registrar o aceite do PO das histórias WB-400 a 421 (DoD) | — | Média | product-owner | DEC-173, PRD §14 | Fechada (2026-12-26) |
 | A-22 | Ação | Condição 9.8-3 diz "só 80/443" e o guia abre também a 22: Security confirma SSH por chave como exceção | — | Média | security-engineer | Antes do G5-08 | A fazer (2026-12-26) |
-| A-23 | Ação | Entregar BUG-067 e SEC-246/DT-128 no `main` antes de gerar builds e subir o servidor, sem atrasar o G5 | — | Média | backend-dev | TL, QA, CI verde | Em andamento (2026-12-26) |
+| A-23 | Ação | Entregar BUG-067 e SEC-246/DT-128 no `main` antes de gerar builds e subir o servidor, sem atrasar o G5 | — | Média | backend-dev | PR #7, `a286d76`, DEC-176 | Fechada (2026-12-26) |
 | A-24 | Ação | Decidir sobre tornar o repositório privado | — | Média | Fundador | Sem prazo definido | A fazer (2026-12-26) |
 | I-08 | Problema (encerrado) | I-05, D-16, R-41, R-47, R-53 (disco e Docker): v1.2 provada com Docker e PostgreSQL 18 (DEC-168, DEC-169), 7,5 GB livres em 2026-12-26. R-17/D-08: merge no `main` feito; tag segue sem criar | — | — | PM | Encerrados com esta evidência | Fechado (2026-12-26) |
