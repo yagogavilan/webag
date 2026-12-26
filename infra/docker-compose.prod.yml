@@ -442,7 +442,7 @@ services:
       DATABASE_URL: postgresql://webag_app:${WEBAG_APP_PASSWORD:?defina WEBAG_APP_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-webag}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
-      # SEC-187: valores de empresa escritos NO TEXTO ao gravar a versão dos termos e da privacidade (vazio = "a definir"). Versão publicada não
+      # SEC-187: valores de empresa escritos NO TEXTO ao gravar a versão dos termos e da privacidade (vazio = o seed de produção para com erro, DEC-174). Versão publicada não
       # muda ao trocar estes valores: publique uma versão nova pelo painel.
       COMPANY_LEGAL_NAME: ${COMPANY_LEGAL_NAME:-}
       COMPANY_NAME: ${COMPANY_NAME:-}
