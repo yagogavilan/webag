@@ -1291,6 +1291,8 @@ export const ptBR = {
     photoTooBig: 'Essa foto tem mais de 5 MB. O máximo é 5 MB.',
     photoFormat: 'Use JPG ou PNG.',
     photoFailed: 'Foto {n} não enviou. Tentar de novo.',
+    photoRejectedShort: 'Foto {n} recusada.',
+    photoRejected: 'A foto {n} não foi aceita. Remova essa foto e escolha outra.',
     photoDenied: 'Sem acesso à câmera. Escolha uma foto da galeria.',
     openSettings: 'Abrir ajustes',
     preferTitle: 'O que você prefere?',

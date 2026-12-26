@@ -26,6 +26,8 @@ export interface RequestOptions {
 }
 
 const MAX_RETRIES = 2;
+/** Teto da espera pedida por `Retry-After`: acima disso o cliente já acha que o app travou. */
+const MAX_RETRY_AFTER_SECONDS = 5;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const backoff = (attempt: number) => 400 * 2 ** attempt + Math.floor(Math.random() * 200);
 
@@ -106,6 +108,7 @@ export async function request<R extends ApiResponse>(
   const { auth = 'required', retry = false, idempotencyKey, timeoutMs = REQUEST_TIMEOUT_MS, signal } = options;
   const canRetry = retry || idempotencyKey !== undefined;
   let renewedOnce = false;
+  let waitedRetryAfter = false;
 
   for (let attempt = 0; ; attempt++) {
     try {
@@ -137,8 +140,18 @@ export async function request<R extends ApiResponse>(
       const error = toApiError(response.status, response.data, response.headers);
       // MAINTENANCE é decisão da Webag, não falha passageira: repetir só deixaria o cliente esperando para ver o mesmo aviso.
       if (error.kind === 'server' && error.code !== 'MAINTENANCE' && canRetry && attempt < MAX_RETRIES) {
-        await sleep(backoff(attempt));
-        continue;
+        // 503 com Retry-After (fila de imagens cheia, banco saturado): o servidor disse quando voltar. Espera e tenta uma única vez.
+        const asked = error.status === 503 ? error.retryAfter : undefined;
+        if (asked === undefined) {
+          await sleep(backoff(attempt));
+          continue;
+        }
+        if (!waitedRetryAfter) {
+          waitedRetryAfter = true;
+          await sleep(Math.min(asked, MAX_RETRY_AFTER_SECONDS) * 1000);
+          // a tela pode ter saído durante a espera: não dispara requisição já cancelada
+          if (!signal?.aborted) continue;
+        }
       }
       throw error;
     } catch (caught) {

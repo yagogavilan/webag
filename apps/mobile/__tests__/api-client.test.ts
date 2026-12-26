@@ -114,6 +114,48 @@ describe('cliente de API', () => {
     jest.useRealTimers();
   });
 
+  describe('503 com Retry-After (fila de imagens cheia)', () => {
+    const busy = (seconds: string) => json(503, { code: 'SERVICE_UNAVAILABLE', status: 503 }, { 'retry-after': seconds });
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('espera o tempo pedido antes de repetir', async () => {
+      fetchMock.mockResolvedValueOnce(busy('5')).mockResolvedValueOnce(json(200, ME));
+      const pending = request((init) => getMe(init), { auth: 'none', retry: true });
+      await jest.advanceTimersByTimeAsync(4900);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(100);
+      await expect(pending).resolves.toMatchObject({ id: 'u1' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('tenta uma única vez e desiste com o erro do servidor', async () => {
+      fetchMock.mockImplementation(async () => busy('2'));
+      const pending = request((init) => getMe(init), { auth: 'none', retry: true }).catch((error: unknown) => error);
+      await jest.runAllTimersAsync();
+      await expect(pending).resolves.toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE', retryAfter: 2 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('espera no máximo 5 s', async () => {
+      fetchMock.mockResolvedValueOnce(busy('60')).mockResolvedValueOnce(json(200, ME));
+      const pending = request((init) => getMe(init), { auth: 'none', retry: true });
+      await jest.advanceTimersByTimeAsync(5000);
+      await expect(pending).resolves.toMatchObject({ id: 'u1' });
+    });
+
+    it('cancelada durante a espera, não dispara outra requisição', async () => {
+      fetchMock.mockImplementation(async () => busy('5'));
+      const controller = new AbortController();
+      const pending = request((init) => getMe(init), { auth: 'none', retry: true, signal: controller.signal }).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(1000);
+      controller.abort();
+      await jest.runAllTimersAsync();
+      await expect(pending).resolves.toMatchObject({ status: 503 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('503 MAINTENANCE (WB-121) não é repetido, nem com a chave de idempotência: o aviso aparece na hora', async () => {
     fetchMock.mockResolvedValue(json(503, { code: 'MAINTENANCE', status: 503, title: 'Voltamos já', detail: 'Atualizando o sistema.' }));
     await expect(request((init) => getMe(init), { auth: 'none', idempotencyKey: 'abc-123' })).rejects.toMatchObject({ status: 503, code: 'MAINTENANCE', detail: 'Atualizando o sistema.' });

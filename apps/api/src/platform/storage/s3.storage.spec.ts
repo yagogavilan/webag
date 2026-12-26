@@ -82,3 +82,54 @@ describe('S3ObjectStorage com endereço interno', () => {
     expect(seen).toEqual([{ server: 'internal', method: 'PUT', path: '/priv/uploads/b' }]);
   });
 });
+
+/**
+ * DT-130: o SDK não tem prazo por padrão. Um storage que aceita a conexão e não anda prendia o `complete` (e a vaga da fila de imagens) até reiniciar.
+ * Servidor HTTP de verdade, com os três jeitos de travar.
+ */
+describe('S3ObjectStorage com armazenamento travado', () => {
+  let server: Server;
+  let endpoint = '';
+  const timers: NodeJS.Timeout[] = [];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      req.resume();
+      if (req.url!.includes('mudo')) return; // nunca responde
+      res.writeHead(200, { 'content-type': 'image/webp', 'content-length': '1000' });
+      res.write('a'); // cabeçalhos e o começo do corpo, depois para
+      if (req.url!.includes('gotejando')) timers.push(setInterval(() => res.write('a'), 50)); // nunca fica ocioso, nunca termina
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => {
+    timers.forEach(clearInterval);
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const storage = (timeouts: S3Options['timeouts']) =>
+    new S3ObjectStorage({ endpoint, region: 'us-east-1', accessKey: 'key', secretKey: 'secret', bucketPublic: 'pub', bucketPrivate: 'priv', publicUrl: endpoint, forcePathStyle: true, timeouts });
+  const idle = { connectMs: 500, idleMs: 200, totalMs: 5_000 };
+  const total = { connectMs: 500, idleMs: 2_000, totalMs: 600 };
+
+  it.each([
+    ['sem resposta (leitura)', (s: S3ObjectStorage) => s.getObject('private', 'mudo', { maxBytes: 2000 })],
+    ['sem resposta (gravação)', (s: S3ObjectStorage) => s.putObject('private', 'mudo', Buffer.from('x'), 'image/webp')],
+    ['sem resposta (exclusão)', (s: S3ObjectStorage) => s.deleteObject('private', 'mudo')],
+    ['corpo parado no meio', (s: S3ObjectStorage) => s.getObject('private', 'parado', { maxBytes: 2000 })],
+  ])('%s: falha em vez de esperar para sempre', async (_name, call) => {
+    await expect(call(storage(total))).rejects.toThrow();
+  });
+
+  it('inatividade corta antes do prazo total', async () => {
+    const started = Date.now();
+    await expect(storage(idle).getObject('private', 'parado', { maxBytes: 2000 })).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(idle.totalMs);
+  });
+
+  it('corpo gotejando, que nunca fica ocioso, é cortado pelo prazo total', async () => {
+    await expect(storage(total).getObject('private', 'gotejando', { maxBytes: 2000 })).rejects.toThrow();
+  });
+});
