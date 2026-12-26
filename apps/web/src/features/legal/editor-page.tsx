@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
-import { ReasonDialog } from '@/components/panel/reason-dialog';
+import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
 import { useSession } from '@/components/panel/session-context';
 import { Banner, Button, NoAccessState, Switch, TextArea, TextField, cx, ui, useToast } from '@/components/ui';
 import s from '@/components/panel/panel.module.css';
@@ -16,6 +16,7 @@ import { MarkdownLite } from '@/lib/markdown-lite';
 import { useOnline } from '@/lib/use-online';
 import { tid } from '@/lib/testid';
 import { effectiveIso, todayBrt, typeFromSlug } from './catalog';
+import { publishErrorMessage } from './publish-error';
 
 const T = (id: string) => tid('termos', id);
 
@@ -162,7 +163,14 @@ function Editor({ slug }: { slug: string }) {
           withReason={false}
           confirmLabel={`Publicar versão ${nextVersion}`}
           onConfirm={async () => {
-            await adminApi.publishLegal(meta.type, { title: meta.label, content: content.trim(), effectiveAt: effectiveIso(date), relevantChange: relevant });
+            try {
+              await adminApi.publishLegal(meta.type, { title: meta.label, content: content.trim(), effectiveAt: effectiveIso(date), relevantChange: relevant });
+            } catch (caught) {
+              const message = publishErrorMessage(caught, content);
+              if (!message) throw caught;
+              setErrors({ content: message }); // continua ao lado do texto depois de fechar a confirmação
+              throw new UserMessageError(message);
+            }
             window.localStorage.removeItem(draftKey(meta.type));
             await client.invalidateQueries({ queryKey: keys.legal(meta.type) });
             toast.show(`Versão ${nextVersion} publicada. Registrado na auditoria.`);
