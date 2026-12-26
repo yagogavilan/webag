@@ -162,3 +162,33 @@ O painel web não exige mudança para o teste fechado. Melhoria para antes da ab
 | `drizzle-kit generate` | "No schema changes" |
 
 Não executado: `generate:check` (contrato e cliente sem diff), suíte completa, web, app, Playwright, build, Maestro, teste de carga. Ficam com o CI.
+
+### Adendo: re-review dos ajustes (`e453843..6d3501d`)
+
+BUG-067/SEC-246, adendo | APROVADO (liberado para o QA) | tech-lead | 2026-12-26
+
+**Bloqueantes:** nenhum. R1 a R6 fechados; BUG-068 corrigido no código (falta o reteste do QA em aparelho); DT-130 paga.
+
+| Ponto pedido | Conclusão |
+|---|---|
+| PhotoPicker (`a32ea52`) | Toda mudança da lista é funcional; foto removida não volta; só `ready` conta como enviada |
+| "Requisição repetível" (`294eb52`) | É `retry: true` ou `idempotencyKey` (`http.ts`, `canRetry`), regra que já valia. Sem nenhum dos dois não há repetição. Pedido e troca usam `Idempotency-Key`; cartão, pagamento da troca e avaliação não repetem. Dos POSTs com `retry: true`, endereço é deduplicado no servidor, cancelar/contestar/trocar dependem do estado, e `createUpload` repetido só deixa um asset órfão (sai na retenção). O commit não aumenta o número de tentativas |
+| Prazos do S3 (`ec8dba9`) | Cobrem conexão, socket ocioso e operação inteira, inclusive o corpo; teste com servidor HTTP real |
+| Log `media.complete_busy` | Só `reason`, `userId` (UUID interno), `inFlight`, `count`, `windowMs`. Sem e-mail nem nome |
+| Prazo vencido responde 500, não 503 | Aceito no teste fechado: o app repete 5xx no `complete`, a reserva é solta (e2e) e o resíduo está na DT-130 (c) |
+| Contrato 0.11.1 (`6d3501d`) | Aditivo (503 em `completeUpload`), cliente regenerado, não quebra o app |
+
+**Ajustes (não seguram o QA):**
+- `apps/mobile/app/(customer)/exchange/new.tsx:174-185` (anterior): com uma foto enviada e outra `failed`/`rejected`, "Pedir troca" segue só com a enviada. O cliente vê o aviso na tela; decidir depois se o envio deve pedir a remoção. Dono: mobile-dev.
+- `media.service.ts`, `busy()`: no `process_limit`, o `userId` é o de quem foi recusado, não de quem ocupa as vagas. Para achar o abuso citado no Security §13.5, consultar `media_assets` com `processing_until > now()`.
+
+**Verificado** (`6d3501d`, PostgreSQL 18/PostGIS e Redis locais, `REQUIRE_DB_ROLES=1`):
+
+| Comando | Resultado |
+|---|---|
+| unitários `platform/storage`, `modules/media`, `contract-r2` | 89/89 (4 arquivos) |
+| e2e `media-complete-concurrency` | 9/9 |
+| Jest `exchange-photos`, `api-client` | 29/29; com os 3 fontes de `e453843` (troca temporária, restaurada), 11 falham |
+| CI em `6d3501d` | `lint, typecheck, test, build`, Playwright e smoke de produção com sucesso |
+
+Não executado localmente: lint, typecheck, `generate:check`, suíte completa (ficam com o CI acima); Maestro e aparelho real.
