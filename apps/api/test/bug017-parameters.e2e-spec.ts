@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { MIN_ORDERS_FOR_CANCEL_ALERT, OrderEventBus, OrdersService, type OrderEvent } from '../src/modules/orders/index.js';
 import { orders, paymentAlerts } from '../src/platform/database/schema.js';
-import { generateOrderNumber } from '../src/modules/orders/order-number.js';
 import { ParametersService } from '../src/modules/admin/index.js';
 import { bearer, createTestApp, type TestContext } from './helpers/app.js';
 import { restoreFees, useParam } from './helpers/fees.js';
@@ -95,8 +94,10 @@ describe('Parâmetros do admin ligados ao comportamento (BUG-017)', () => {
   it('cancelamento_loja_alerta_pct: loja com cancelamento por culpa dela acima do limite (com amostra mínima) gera alerta; o cliente que cancela não conta', async () => {
     const base = await paidOrder();
     const row = await orderRow(ctx, base.id);
+    // BUG-066: número em sequência, não sorteado (o insert direto não repete em colisão como o pedido real). O gerador nunca usa 0 nem 1, então não bate com número de pedido.
+    let seq = 0;
     const clone = async (over: Partial<typeof orders.$inferInsert>) => {
-      await ctx.db.insert(orders).values({ ...row, id: randomUUID(), number: generateOrderNumber(), paymentAttemptId: null, ...over } as typeof orders.$inferInsert);
+      await ctx.db.insert(orders).values({ ...row, id: randomUUID(), number: `WB-017-${(seq += 1)}`, paymentAttemptId: null, ...over } as typeof orders.$inferInsert);
     };
     const svc = ctx.app.get(OrdersService);
     const alerts = async () => (await ctx.db.select().from(paymentAlerts).where(eq(paymentAlerts.kind, 'store_cancel_rate'))).filter((a) => (a.details as { storeId?: string }).storeId === row.storeId);
