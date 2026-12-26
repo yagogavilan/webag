@@ -38,20 +38,17 @@ async function withSlot<T>(work: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-const withTimeout = async <T>(job: () => Promise<T>): Promise<T> => {
-  const work = withSlot(job);
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new ImageRejected('A imagem demorou demais para processar.')), PROCESS_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-};
+/** O relógio de PROCESS_TIMEOUT_MS só começa quando o trabalho ganha a vaga (BUG-066): esperar na fila não é demorar para processar. */
+const withTimeout = <T>(job: () => Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    let timer: NodeJS.Timeout | undefined;
+    void withSlot(() => {
+      timer = setTimeout(() => reject(new ImageRejected('A imagem demorou demais para processar.')), PROCESS_TIMEOUT_MS);
+      return job();
+    })
+      .finally(() => clearTimeout(timer))
+      .then(resolve, reject);
+  });
 
 export interface ImageInfo {
   width: number;

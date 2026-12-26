@@ -190,8 +190,11 @@ describe('Hora real da entrega informada pela operação (WB-262)', () => {
 
   it('W.4: indicadores do piloto pela hora real: no prazo, dentro do teto, precisão, cancelamento por atraso, compensação e preparo real por loja (3 ou mais)', async () => {
     const shop = await shopWith(ctx, [{ name: 'Item', priceCents: 8_000, stock: 50 }]);
-    const day = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
-    const stats = async (extra = '') => (await ctx.http.get(`${base}/stats?from=${day}&to=${day}&storeId=${shop.store.id}${extra}`).set(bearer(ops.accessToken)).expect(200)).body;
+    // O preparo real conta pelo dia do ACEITE (há 60 min): na primeira hora do dia de Brasília o período começa ontem (BUG-066).
+    const brtDay = (at: Date) => new Date(at.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const from = brtDay(minutesAgo(60));
+    const day = brtDay(new Date());
+    const stats = async (extra = '') => (await ctx.http.get(`${base}/stats?from=${from}&to=${day}&storeId=${shop.store.id}${extra}`).set(bearer(ops.accessToken)).expect(200)).body;
     expect((await stats()).delivered).toBe(0);
     expect((await stats()).onTime.pct).toBeNull(); // sem entrega: nada de 0%
     const a = await outForDelivery(90, shop);

@@ -325,3 +325,54 @@ Escopo: ajustes do aceite do PO (DEC-173, DEC-174), 29 arquivos. Lidos por intei
 - **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `072022a`.** Nenhum achado novo (0 Crítica, 0 Alta, 0 Média, 0 Baixa). Nenhum controle enfraquecido: o único `throw` removido (promoção sem item) não protegia dado, e os controles novos falham fechado.
 - **DEC-174 (2) atende a condição do G5 do lado do código:** texto com marcador ou "a definir" não vai ao ar pelo painel nem pelo seed de produção. As condições do go-live (9.8 e 9.6) continuam valendo. Eu confiro a publicação dos 4 documentos com os valores reais antes do primeiro convite.
 - **Limites:** revisão de código, unit e e2e locais. Não rodei o smoke (11.1), não testei o servidor real nem o conteúdo jurídico dos textos (não sou advogado).
+
+## 12. PR #6 (2026-12-26, `4acce67..685c485`, 9 commits, 18 arquivos)
+Revisão diferencial. Risco Alto: `seed/onda1.ts` (texto legal imutável) e `media/image.processor.ts` (upload). Médio: `logistics/domain/hours.ts`, `web/features/legal/publish-error.ts` e `editor-page.tsx`. Baixo, passada rápida: testes e2e/mobile, `fake-api/server.mjs`, docs de bug. Nenhum arquivo do range ficou sem leitura.
+
+### 12.1 Testes executados (neste container)
+| Teste | Resultado |
+|---|---|
+| unit `image.processor.queue.spec`, `image.processor.spec`, `hours.spec` | 9/9 |
+| unit web `legal.spec.tsx` | 13/13 |
+| e2e `legal-texts` (PostgreSQL e Redis locais, banco `_test`), inclui o caso novo "Security §11.6" | 13/13 |
+| Busca no diff (`APP_USR-`, `-----BEGIN`, `AKIA`, `ghp_`, `sk_live`, `console.log`, `password`) | Nada |
+
+### 12.2 §11.6 item 1: Fechado
+- `onda1.ts:110-119`: todos os textos são preenchidos e validados (variável proibida e marcador) num `map` que roda antes do primeiro `insert` (`:122`, parâmetros). Antes disso só há leitura (`legalDocsToWrite`, `:75-83`). Em `seed/index.ts:22` a Onda 1 é a primeira gravação do seed. As mensagens agora dizem "Nada foi gravado" e isso é verdade.
+- Prova: `legal-texts.e2e-spec.ts:259`: com marcador em `exchange_policy` (o texto bom `customer_terms` vem antes na ordem), em dev e com `NODE_ENV=production` o seed falha e a contagem de documentos e de feature flags fica igual. O mock de `node:fs` só altera o arquivo escolhido e o `finally` desfaz.
+
+### 12.3 §11.6 item 2: Aberto (backlog, sem bloquear)
+Só registrado em `docs/qa/bugs/BUG-066.md:40`. Ainda não tem ID de dívida. Recomendo que o `tech-lead` abra uma DT para ele não depender de um arquivo de bug já fechado. Dono: backend-dev.
+
+### 12.4 `image.processor.ts` (545c143): não é regressão. Achado anterior ao PR registrado como SEC-246
+- **O que mudou:** o relógio de 10 s (`:42-51`) começa quando o trabalho ganha a vaga, não quando entra na fila.
+- **O que não mudou:** o teto de 2 trabalhos do sharp (`:11`, `:21-39`), `limitInputPixels`/40 MP e o teto do PNG (`:61-64`). O timeout nunca cancelou o sharp. **Antes também não havia limite de espera de fato:** em `4acce67` o `Promise.race` recusava o pedido HTTP em 10 s, mas o trabalho continuava na fila (`withSlot(job)` já tinha sido chamado) e rodava depois, segurando o buffer. A fila sem teto já existia. O PR só fez o pedido HTTP esperar o resultado, em vez de abandonar um trabalho que continuava rodando. Do lado do recurso ficou igual ou melhor: o cliente não recebe 422 e reenvia enquanto o trabalho antigo ainda ocupa a fila.
+- **Caminho do timeout:** o `reject` do timer resolve a promessa de fora; o `finally` limpa o timer; a vaga só volta quando o sharp termina. Teste `image.processor.queue.spec.ts` (relógio falso): fila mais processamento acima de 10 s passa, e processamento acima de 10 s é recusado sem liberar a vaga antes da hora.
+
+```
+SEC-246 | Severidade: Baixa | Status: Aberto
+Onde: apps/api/src/modules/media/image.processor.ts:21-39 (fila sem teto); media.service.ts:115-119 (conclusão sem reserva do asset)
+Problema: a fila de imagens não tem tamanho máximo, e cada item guarda o arquivo inteiro na memória (até upload_max_mb, padrão 5 MB, máximo 20: parameters.definitions.ts:133). Além disso, `complete` checa `status === 'pending'` sem reservar o asset, então vários `complete` simultâneos do mesmo asset baixam o objeto e entram na fila cada um.
+Cenário de ataque: uma conta convidada (cliente com exchange_photo, ou lojista) dispara em paralelo até 120 `POST /v1/media/{id}/complete` por IP por hora (media.controller.ts:44; limite por IP em rate-limit.guard.ts:58), inclusive repetindo o mesmo id. Isso dá cerca de 600 MB presos com o padrão de 5 MB, e mais com vários IPs. O compose não limita a memória do container. Pode chegar a OOM e derrubar a API inteira (pedidos, painel). Não envolve dinheiro nem dado pessoal. Exige conta autenticada, e o teste é só para convidados.
+Correção recomendada: (1) teto de espera em withSlot (ex.: waiting.length >= 8 -> ImageBusy, que vira 503 "tente de novo em instantes" sem rejeitar o asset); (2) reservar o asset antes de baixar: UPDATE media_assets SET status='processing' WHERE id=$1 AND status='pending' RETURNING, e quem não reservou recebe o estado atual (ou 409); um job de limpeza devolve a 'pending' o que ficar preso em 'processing'.
+Como verificar a correção: unit com sharp falso: com a fila cheia, o próximo inspectImage falha rápido com ImageBusy e imageJobStats.waiting() não passa do teto; e2e: 5 `complete` simultâneos do mesmo asset fazem só 1 getObject/processamento e todos recebem o mesmo estado final.
+```
+Proporcionalidade: com 10 lojas, 30 convidados e sem dinheiro real, **não bloqueia o teste fechado**. Corrigir antes de abrir o cadastro ao público. Dono: backend-dev.
+
+### 12.5 `hours.ts` (d60847b). OK, sem efeito de segurança
+`isAllDay` (`:40`) só vale para `00:00` com fim `>= 23:59`, o maior que o admin aceita. É usado em `isLogisticsOpen` (`:45`) e em `endsBeforeClosing` (`:69`, que só trocou para o helper). Dia fechado continua fechado (`hours.spec`, caso BUG-066). Único chamador: `logistics-availability.service.ts:50`. Só muda a disponibilidade do último minuto do dia. Não toca preço, papel nem dados.
+
+### 12.6 `publish-error.ts` e `editor-page.tsx` (6e8e513). OK, sem vazamento
+- O trecho mostrado vem do `content` que o próprio admin está editando no navegador (`editor-page.tsx:169`), cortado em 60 caracteres (`publish-error.ts:4,11`). A API só manda marcador e número da linha (`legal.service.ts:35-36`). Nenhum dado novo sai do servidor e nada chega a outro usuário.
+- Tudo é exibido como texto do React (`Banner` em `reason-dialog.tsx:114`, `error` do `TextArea`). Não há `dangerouslySetInnerHTML` em `features/legal` nem em `components/ui`.
+- A regex é montada com o marcador escapado e é linear (`[^\]]*`). Se der erro inesperado, cai na mensagem padrão do painel. O 403 para quem não tem `legal:write` continua coberto no e2e.
+- O `fake-api` só existe no e2e do web e importa a regra da API: não chega à produção.
+
+### 12.7 Demais mudanças
+Só testes (`bug017`, `logistics-report`, `wb262`, mobile `catalog-stale-time`): número de pedido fixo e relógio de Brasília. Nenhum guard, papel ou validação removida.
+
+### 12.8 Parecer
+- **§11.6:** item 1 Fechado (12.2). Item 2 Aberto, em backlog (12.3).
+- **Achados novos:** 0 Crítica, 0 Alta, 0 Média, 1 Baixa (SEC-246, anterior ao PR, não é regressão). Nenhum controle foi enfraquecido no range.
+- **G4 do v1.2 (código): APROVADO COM RESSALVAS, mantido sobre `685c485`.** As condições do go-live de 9.8 e 9.6 continuam valendo sem mudança.
+- **Limites:** revisão de código, unit e o e2e `legal-texts` locais. Não rodei a suíte e2e inteira, o smoke nem um teste de carga real de upload. O tamanho do OOM em SEC-246 é estimativa (buffer vezes quantidade), não foi medido.

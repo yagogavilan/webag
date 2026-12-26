@@ -64,3 +64,48 @@ DT-125 (paga), DT-126 (R1) e DT-127 novas; DT-120 e DT-124 pagas; DT-123 ampliad
 | `refund-queue.e2e-spec.ts` depois da correção | 7/7; eslint e `tsc` da API sem erro |
 
 Não executado: Playwright, Maestro, aparelho real, build do app e do web, CI do HEAD, Mercado Pago sandbox.
+
+## PR #6
+
+PR #6 (pós-G4, `4acce67..685c485`) | APROVADO | tech-lead | 2026-12-26
+
+**Bloqueantes:** nenhum. **Importantes:** nenhum introduzido pelo PR. Contrato, cliente gerado e migrações sem mudança no intervalo.
+
+| # | Rótulo | arquivo:linha | Achado | O que fazer | Dono |
+|---|---|---|---|---|---|
+| A1 | Ajuste (anterior ao PR) | `apps/api/src/modules/media/image.processor.ts:21-39`; `media.service.ts:115-119`, `reject()` | Fila de imagens sem teto (= SEC-246). Além do que o Security descreve: o app desiste em 15 s e repete o `complete` da foto de troca, e `reject()` não exige `status = 'pending'`; um 2º `complete` que leia o objeto já regravado em WebP pode apagar a foto aceita (por leitura, não reproduzido) | DT-128; não bloqueia o teste fechado | backend-dev |
+| A2 | Nit | `apps/web/e2e/fake-api/server.mjs:8` | Import de `.ts` da API exige Node 22.18+; `engines` diz `>=22.12` (CI e `.nvmrc` usam 24) | Nada agora; nota na DT-121 | mobile-dev (web) |
+
+**Fila de imagens sem limite de espera (dúvida do backend): aceitável no teste fechado, sem limite novo agora.**
+- O limite antigo não continha carga: aos 10 s o pedido era recusado, mas o trabalho ficava na fila com o buffer e rodava depois. O PR não piora memória nem CPU; deixa de recusar envio válido.
+- Volume: 10 lojas enviando fotos, 2 vagas. A borda ainda corta a espera (app 15 s, nginx 60 s) `[HIPÓTESE: sem teste de carga]`.
+- Sobra um caso: sharp travado nas 2 vagas deixa os envios pendurados em vez de recusados. Raro; o teto de espera da DT-128 resolve.
+- Sobre a correção proposta na SEC-246: não expor `processing` em `MediaAsset.status` (valor novo de enum no contrato, com app publicado). Reservar em coluna própria, ou devolver `pending` no DTO.
+
+**Import cross-app na API falsa: aceito como está (só teste), sem dívida nova.** Não entra em build nem imagem e evita uma segunda cópia da regra de marcadores. Condição: `legal-variables.ts` continua sem imports (se ganhar um, o Playwright falha na subida, à vista).
+
+**Padrão a repetir:** `image.processor.queue.spec.ts` (sharp e relógio falsos) prova a regra de tempo sem depender da máquina.
+
+**Dívida registrada:** DT-128 (fila e `complete`), DT-129 (produção só por `NODE_ENV`, pedida pelo Security §12.3); DT-121 anotada. Em `../divida-tecnica.md`.
+
+**Regressão (cada teste falha com o código de `4acce67`, conferido em worktree separado):**
+
+| Mudança | Teste | Sem a correção |
+|---|---|---|
+| Timeout de imagem (`545c143`) | `image.processor.queue.spec` | falha (quem esperou é recusado) |
+| 00:00-23:59 (`d60847b`) | `hours.spec`, caso BUG-066 | falha |
+| Seed valida antes de gravar (`07be2fd`) | `legal-texts.e2e`, Security §11.6 | falha (grava 1 documento e 1 flag) |
+| Marcador e linha no 422 (`6e8e513`) | `legal.spec.tsx` | 2 falhas |
+
+**Verificado** (código de `685c485`, 2026-12-26, PostgreSQL e Redis locais):
+
+| Comando | Resultado |
+|---|---|
+| `turbo run typecheck lint --force` | 11/11, sem cache |
+| `pnpm generate:check` | sem diferença |
+| API unitários / e2e completo com `REQUIRE_DB_ROLES=1` | 918/918 (87 arquivos) / 1346/1346 (140 arquivos) |
+| Web (Vitest) / app (Jest) | 1003/1003 (113 arquivos) / 559/559 (56 suítes) |
+| Playwright (`playwright.tmp.config.ts`, build de produção) | 100 passaram, 3 pulados |
+| CI em `ef428b8` (mesmo código) | `lint, typecheck, test, build`, Playwright e smoke de produção com sucesso |
+
+Não executado: Maestro, aparelho real, teste de carga de upload.

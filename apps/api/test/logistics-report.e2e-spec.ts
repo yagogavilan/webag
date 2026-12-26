@@ -26,6 +26,8 @@ describe('Relatórios de logística (WB-240)', () => {
   let cityX: { id: string }, cityY: { id: string };
   let courier1: string, courier2: string;
   const ids: Record<string, string> = {};
+  /** Idade (min) de cada corrida ao ser criada: perto de 30, ou menor nos primeiros 30 min do dia de Brasília (BUG-066). */
+  const readyAges: number[] = [];
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -42,7 +44,9 @@ describe('Relatórios de logística (WB-240)', () => {
         svc.createInTx(tx, { orderId: randomUUID(), storeId, cityId: over.cityId, feeCents: over.feeCents, expectedCostCents: 900, volumes: 1, contact: { number: 'WB-AAAAA', kind: 'delivery', storeName: 'Loja', storePhone: null, pickupAddress: 'Rua A, 1, Centro, Francisco Morato', dropoffAddress: 'Rua B, 2, Centro, Francisco Morato', customerFirstName: 'Ana', customerPhone: '11 97777-0000', volumes: 1, note: null } }, sys),
       );
       ids[name] = delivery.id;
-      await ctx.db.update(deliveries).set({ readyAt: readyThirtyMinutesAgo() }).where(eq(deliveries.id, delivery.id)); // pronta há 30 min: os tempos médios ficam perto disso
+      const readyAt = readyThirtyMinutesAgo(); // os tempos médios ficam perto da idade da corrida
+      readyAges.push((Date.now() - readyAt.getTime()) / 60_000);
+      await ctx.db.update(deliveries).set({ readyAt }).where(eq(deliveries.id, delivery.id));
       await ctx.http.post(`${base}/deliveries/${delivery.id}/assign`).set(bearer(ops.accessToken)).send({ courierId: over.courierId }).expect(200);
       if (over.end === 'cancelled') {
         await ctx.http.post(`${base}/deliveries/${delivery.id}/status`).set(bearer(ops.accessToken)).send({ action: 'cancel', reason: 'cancelada para o teste do relatório' }).expect(200);
@@ -90,10 +94,10 @@ describe('Relatórios de logística (WB-240)', () => {
       freeShippingDeliveries: 1,
       freeShippingCost: { amount: 700 },
     });
-    // pronta há 30 min: atribuída/coletada/entregue logo depois do preparo do teste
+    // atribuída/coletada/entregue logo depois do preparo do teste (0,1 de folga para o arredondamento a uma casa)
     for (const key of ['readyToAssigned', 'readyToCollected', 'readyToDelivered']) {
-      expect(t.avgMinutes[key]).toBeGreaterThanOrEqual(29.9);
-      expect(t.avgMinutes[key]).toBeLessThan(33);
+      expect(t.avgMinutes[key]).toBeGreaterThanOrEqual(Math.min(...readyAges) - 0.1);
+      expect(t.avgMinutes[key]).toBeLessThan(Math.max(...readyAges) + 3);
     }
     expect(t.onTimeLimitMinutes).toBe(60);
     expect(t.onTime).toBe(3);

@@ -94,7 +94,8 @@ export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void
   const env = options.env ?? process.env;
   const production = env.NODE_ENV === 'production';
 
-  // DEC-174: em produção, falta de valor derruba o seed ANTES de qualquer gravação (a versão publicada é imutável).
+  // DEC-174: texto que não pode ir ao ar derruba o seed ANTES de qualquer gravação (a versão publicada é imutável): primeiro a falta de valor em
+  // produção, depois cada texto já preenchido (variável não permitida ou marcador de rascunho).
   const legalToWrite = await legalDocsToWrite(db);
   if (production) {
     const missing = missingForProduction(legalToWrite.map(({ doc }) => legalText(doc.type)), env);
@@ -106,6 +107,16 @@ export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void
       );
     }
   }
+  const company = resolveCompanyValues(env);
+  const legalReady = legalToWrite.map(({ doc, latest }) => {
+    const content = fillCompanyVariables(legalText(doc.type), company.values);
+    const forbidden = forbiddenLegalVariables(content);
+    if (forbidden.length > 0) throw new Error(`Nada foi gravado. Texto legal ${doc.type} com variável não permitida: ${forbidden.join(', ')}`);
+    // "a definir" é o valor de dev/teste para o que falta no ambiente; em produção o seed já falhou acima.
+    const unfinished = pendingLegalMarkers(content).filter((hit) => production || hit.marker !== PENDING);
+    if (unfinished.length > 0) throw new Error(`Nada foi gravado. Texto legal ${doc.type} com campo pendente: ${unfinished.map((hit) => `${hit.marker} (linha ${hit.line})`).join(', ')}`);
+    return { doc, latest, content };
+  });
 
   // Parâmetros e feature flags: só o que falta (não sobrescreve o que o admin editou).
   await db
@@ -163,14 +174,7 @@ export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void
   // continua no histórico, imutável).
   // Mudança comum, não "relevante": ainda não há usuário real (pré-G5) e esses textos nunca foram aprovados pelo jurídico. Rodar de novo não
   // duplica nem reescreve: a versão gravada não acompanha mudança do ambiente.
-  const company = resolveCompanyValues(env);
-  for (const { doc, latest } of legalToWrite) {
-    const content = fillCompanyVariables(legalText(doc.type), company.values);
-    const forbidden = forbiddenLegalVariables(content);
-    if (forbidden.length > 0) throw new Error(`Texto legal ${doc.type} com variável não permitida: ${forbidden.join(', ')}`);
-    // "a definir" é o valor de dev/teste para o que falta no ambiente; em produção o seed já falhou acima.
-    const unfinished = pendingLegalMarkers(content).filter((hit) => production || hit.marker !== PENDING);
-    if (unfinished.length > 0) throw new Error(`Texto legal ${doc.type} com campo pendente: ${unfinished.map((hit) => `${hit.marker} (linha ${hit.line})`).join(', ')}`);
+  for (const { doc, latest, content } of legalReady) {
     const [created] = await db
       .insert(legalDocuments)
       .values({

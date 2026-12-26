@@ -95,11 +95,15 @@ describe('staleTime do catálogo (DEC-117)', () => {
   it('produto com mais de 5 s revalida; a retirada (404) troca o dado antigo pelo erro', async () => {
     const client = newClient();
     client.setQueryData(['product', 'p1'], { id: 'p1', name: 'Antigo' }, aged(6_000));
+    // BUG-066: a resposta só sai depois da asserção do dado antigo; respondendo na hora, máquina lenta vencia a corrida
+    let answer: (v: unknown) => void = () => undefined;
+    mockProduct.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { result } = await renderHook(() => useProductQuery('p1'), { wrapper: wrapperFor(client) });
     expect(result.current.data).toMatchObject({ name: 'Antigo' });
-    await flush();
+    expect(result.current.isFetching).toBe(true);
+    answer({ id: 'p1', name: 'Produto novo', store: { id: 's1' } });
+    await waitFor(() => expect(result.current.data).toMatchObject({ name: 'Produto novo' }));
     expect(mockProduct).toHaveBeenCalledTimes(1);
-    expect(result.current.data).toMatchObject({ name: 'Produto novo' });
   });
 
   it('home com 30 s continua valendo (60 s): sem requisição; com 61 s revalida', async () => {

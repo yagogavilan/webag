@@ -5,6 +5,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { deflateSync } from 'node:zlib';
+import { pendingLegalMarkers } from '../../../api/src/modules/admin/legal-variables.ts'; // o Node tira os tipos (>= 22.18)
 import { checkResponse, violations } from './contract.mjs';
 
 const PORT = Number(process.env.PORT ?? 3999);
@@ -482,6 +483,9 @@ route('POST', '/v1/admin/legal/:type', { perm: 'legal:write' }, (req, res, ctx) 
   if (!list) return problem(res, 404, 'NOT_FOUND', 'Tipo de documento desconhecido.');
   const b = ctx.body;
   if (!b.content || String(b.content).trim().length < 20) return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos', undefined, { errors: [{ field: 'content', message: 'O texto não pode ficar vazio.' }] });
+  // DEC-173: mesma regra de marcadores da API (importada dela) e mesmo formato de 422 de `legal.service.ts`.
+  const pending = pendingLegalMarkers(String(b.content).trim()).slice(0, 20);
+  if (pending.length) return problem(res, 422, 'LEGAL_PENDING_MARKER', 'Texto com campo pendente', `Preencha ou apague antes de publicar: ${pending.map((hit) => `${hit.marker} (linha ${hit.line})`).join(', ')}.`, { errors: pending.map((hit) => ({ field: 'content', message: `Marcador pendente na linha ${hit.line}: ${hit.marker}` })) });
   const doc = { id: randomUUID(), type: ctx.params[0], version: (list.at(-1)?.version ?? 0) + 1, title: b.title, content: b.content, effectiveAt: b.effectiveAt, relevantChange: Boolean(b.relevantChange), createdAt: now() };
   list.push(doc);
   record(req, ctx, { action: 'legal.publish', targetType: 'legal_document', targetId: doc.id, after: { type: doc.type, version: doc.version } });

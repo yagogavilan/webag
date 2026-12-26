@@ -36,10 +36,13 @@ function brt(now: Date): { weekday: number; minutes: number; dayStartUtc: number
   return { weekday: local.getUTCDay(), minutes, dayStartUtc };
 }
 
+/** 00:00 até 23:59 (o maior fim que o admin aceita) é operação contínua: não há fechamento no dia. */
+const isAllDay = (startMin: number, endMin: number): boolean => startMin === 0 && endMin >= 23 * 60 + 59;
+
 export function isLogisticsOpen(hours: LogisticsHours, now: Date): boolean {
   const { startMin, endMin } = parseWindow(hours.window);
   const { weekday, minutes } = brt(now);
-  return OPEN_WEEKDAYS[hours.days].includes(weekday) && minutes >= startMin && minutes < endMin;
+  return OPEN_WEEKDAYS[hours.days].includes(weekday) && (isAllDay(startMin, endMin) || (minutes >= startMin && minutes < endMin));
 }
 
 /** Próxima abertura a partir de `now` (nunca antes dele); procura nos próximos 8 dias. */
@@ -62,8 +65,8 @@ export function nextLogisticsOpening(hours: LogisticsHours, now: Date): Date {
  */
 export function endsBeforeClosing(hours: LogisticsHours, now: Date, endAt: Date): boolean {
   const { startMin, endMin } = parseWindow(hours.window);
-  // Operação contínua (00:00 até 23:59 ou mais): não há fechamento no dia; só o dia da chegada precisa ser de operação.
-  if (startMin === 0 && endMin >= 23 * 60 + 59) return OPEN_WEEKDAYS[hours.days].includes(brt(endAt).weekday);
+  // Operação contínua: não há fechamento no dia; só o dia da chegada precisa ser de operação.
+  if (isAllDay(startMin, endMin)) return OPEN_WEEKDAYS[hours.days].includes(brt(endAt).weekday);
   if (brt(now).dayStartUtc !== brt(endAt).dayStartUtc) return false;
   return isLogisticsOpen(hours, endAt);
 }
