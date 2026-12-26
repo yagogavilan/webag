@@ -134,6 +134,31 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       expect(await versions('customer_terms')).toBe(before);
     });
 
+    it('DEC-173: campo pendente ([PREENCHER, [DECIDIR, [REVISAR, RASCUNHO) é 422 com marcador e linha, e nada é gravado', async () => {
+      const before = await versions('customer_terms');
+      const base = 'Texto de teste dos termos com mais de vinte caracteres.';
+      const cases = [
+        ['[PREENCHER: CNPJ]', '[PREENCHER'],
+        ['[decidir: P1]', '[DECIDIR'],
+        ['[REVISAR JURÍDICO T12]', '[REVISAR'],
+        ['**Rascunho — Revisão Jurídica obrigatória.**', 'RASCUNHO — revisão jurídica'],
+      ] as const;
+      for (const [bad, marker] of cases) {
+        const res = await publish('customer_terms', `${base}\n\n${bad}`).expect(422);
+        expect(res.body.code).toBe('LEGAL_PENDING_MARKER');
+        expect(res.body.detail).toContain(`${marker} (linha 3)`);
+        expect(res.body.errors).toEqual([{ field: 'content', message: `Marcador pendente na linha 3: ${marker}` }]);
+      }
+      // título e resumo da mudança também aparecem para o usuário
+      const meta = await publish('customer_terms', base, { title: 'Termos [PREENCHER]', changeSummary: 'Ajuste [DECIDIR: P2]' }).expect(422);
+      expect((meta.body.errors as { field: string }[]).map((e) => e.field)).toEqual(['title', 'changeSummary']);
+      // muitos marcadores: lista limitada, com a contagem do restante
+      const many = await publish('customer_terms', `${base}\n${'[PREENCHER: x]\n'.repeat(30)}`).expect(422);
+      expect(many.body.errors).toHaveLength(20);
+      expect(many.body.detail).toContain('e mais 10');
+      expect(await versions('customer_terms')).toBe(before);
+    });
+
     it('as três variáveis de exibição, com ou sem espaços, são aceitas e gravadas exatamente como enviadas', async () => {
       const content = `${'Texto de teste dos termos com mais de vinte caracteres.'} Versão {{VERSAO}}. Em vigor desde {{ VIGENCIA }}. [{{SITE_URL}}/termos]({{SITE_URL}}/termos). Foro: Comarca de Franco da Rocha.`;
       const res = await publish('customer_terms', content).expect(201);

@@ -8,9 +8,12 @@ import { AuditService } from './audit.service.js';
 import { users } from '../identity/db/schema.js';
 import { termsAcceptances } from '../users/db/schema.js';
 import { legalDocuments, type LegalDocumentType } from './db/schema.js';
-import { DISPLAY_VARIABLES, forbiddenLegalVariables } from './legal-variables.js';
+import { DISPLAY_VARIABLES, forbiddenLegalVariables, pendingLegalMarkers } from './legal-variables.js';
 
 export type LegalDocument = typeof legalDocuments.$inferSelect;
+
+/** Teto de ocorrências listadas no 422 (o restante vai só na contagem). */
+const MAX_LISTED_MARKERS = 20;
 
 export interface PublishInput {
   type: LegalDocumentType;
@@ -19,6 +22,19 @@ export interface PublishInput {
   effectiveAt: Date;
   relevantChange: boolean;
   changeSummary?: string | null;
+}
+
+/** DEC-173: texto com campo não preenchido não é publicado (422 com o marcador e a linha; título e resumo também aparecem ao usuário). */
+function assertNoPendingMarkers(input: PublishInput): void {
+  const found = (['title', 'content', 'changeSummary'] as const).flatMap((field) => pendingLegalMarkers(input[field] ?? '').map((hit) => ({ field, ...hit })));
+  if (found.length === 0) return;
+  const listed = found.slice(0, MAX_LISTED_MARKERS);
+  const label = { title: 'título, ', content: '', changeSummary: 'resumo da mudança, ' };
+  const rest = found.length > listed.length ? ` e mais ${found.length - listed.length}` : '';
+  throw errors.unprocessable('LEGAL_PENDING_MARKER', 'Texto com campo pendente', {
+    detail: `Preencha ou apague antes de publicar: ${listed.map((hit) => `${hit.marker} (${label[hit.field]}linha ${hit.line})`).join(', ')}${rest}.`,
+    errors: listed.map((hit) => ({ field: hit.field, message: `Marcador pendente na linha ${hit.line}: ${hit.marker}` })),
+  });
 }
 
 /** WB-117: termos e privacidade versionados (imutáveis); cada tipo tem sua própria sequência. */
@@ -34,6 +50,7 @@ export class LegalService {
    * texto; qualquer outra variável (foro, encarregado, CNPJ...) deve vir já escrita, e trocar um valor é uma versão nova (422).
    */
   async publish(input: PublishInput, ctx: RequestContext): Promise<LegalDocument> {
+    assertNoPendingMarkers(input);
     const forbidden = forbiddenLegalVariables(input.content);
     if (forbidden.length > 0) {
       throw errors.unprocessable('LEGAL_VARIABLE_NOT_ALLOWED', 'Variável não permitida no texto publicado', {

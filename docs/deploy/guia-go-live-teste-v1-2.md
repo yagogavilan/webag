@@ -591,9 +591,10 @@ Não crie cupons.
 Os textos que o seed grava **não falam do teste**. Depois do G5-01 o time entrega os 4 textos finais: termos do cliente, termos do lojista, privacidade e trocas. Não cole direto o arquivo `aditivo-teste-fechado-v1-2.md`: é rascunho.
 
 1. Admin > **Termos e privacidade** > em cada um dos 4, **Nova versão** > cole o texto > publique. Versão publicada não se edita; para corrigir, publique outra.
-2. Antes de publicar, confira: nenhum `[DECIDIR]` ou `[REVISAR JURÍDICO]`, nada "a definir" ou "exemplo". Entre chaves duplas só podem ficar `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}`; o resto (e-mail, WhatsApp) tem de vir escrito, senão o admin recusa.
-3. Abra os textos no app e no site.
-4. Se P4 = abrir sem advogado, peça ao time para registrar em `docs/decisoes.md`.
+2. O admin **recusa texto com campos pendentes**: `[PREENCHER`, `[DECIDIR`, `[REVISAR` ou "RASCUNHO — revisão jurídica" (no texto ou no título), dizendo o marcador e a linha. Preencha ou apague e publique de novo.
+3. Confira à mão o que o admin **não** barra: nada "a definir" ou "exemplo". Entre chaves duplas só podem ficar `{{SITE_URL}}`, `{{VERSAO}}` e `{{VIGENCIA}}`; o resto (e-mail, WhatsApp) tem de vir escrito, senão o admin recusa.
+4. Abra os textos no app e no site.
+5. Se P4 = abrir sem advogado, peça ao time para registrar em `docs/decisoes.md`.
 
 ### 6.5 Versão do app
 

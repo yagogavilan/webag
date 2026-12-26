@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PENDING, fillCompanyVariables, forbiddenLegalVariables, resolveCompanyValues } from './legal-variables.js';
+import { readFileSync } from 'node:fs';
+import { PENDING, fillCompanyVariables, forbiddenLegalVariables, pendingLegalMarkers, resolveCompanyValues } from './legal-variables.js';
 
 describe('forbiddenLegalVariables (SEC-187)', () => {
   it('aceita só SITE_URL, VERSAO e VIGENCIA, com ou sem espaços', () => {
@@ -14,6 +15,35 @@ describe('forbiddenLegalVariables (SEC-187)', () => {
     expect(forbiddenLegalVariables('sobrou }} aqui')).toHaveLength(1);
     expect(forbiddenLegalVariables('{{SITE_URL {{VERSAO}}')).toHaveLength(1);
     expect(forbiddenLegalVariables('{{}}')).toEqual(['{{}}']);
+  });
+});
+
+describe('pendingLegalMarkers (DEC-173)', () => {
+  it('aponta cada marcador com a linha, sem diferenciar caixa (LF ou CRLF)', () => {
+    const text = 'Linha 1\r\n[PREENCHER: CNPJ] e [decidir: P1]\nok\n[Revisar Jurídico T1]\r**RASCUNHO — revisão jurídica obrigatória.**';
+    expect(pendingLegalMarkers(text)).toEqual([
+      { marker: '[PREENCHER', line: 2 },
+      { marker: '[DECIDIR', line: 2 },
+      { marker: '[REVISAR', line: 4 },
+      { marker: 'RASCUNHO — revisão jurídica', line: 5 },
+    ]);
+  });
+
+  it('pega variações de digitação: caixa alta acentuada, acento decomposto, hífen no lugar do travessão, espaço após o colchete', () => {
+    for (const variant of ['RASCUNHO — REVISÃO JURÍDICA', 'Rascunho - revisão jurídica', 'rascunho – revisão jurídica', 'RASCUNHO — revisão jurídica'.normalize('NFD')]) {
+      expect(pendingLegalMarkers(variant)).toEqual([{ marker: 'RASCUNHO — revisão jurídica', line: 1 }]);
+    }
+    expect(pendingLegalMarkers('\\[ preencher: x]')).toEqual([{ marker: '[PREENCHER', line: 1 }]);
+  });
+
+  it('não recusa texto final: links, colchetes comuns e as palavras soltas', () => {
+    expect(pendingLegalMarkers('Você pode pedir para revisar [os termos]({{SITE_URL}}/termos). Cabe a você decidir e preencher o cadastro. Valor a definir. Revisão jurídica.')).toEqual([]);
+  });
+
+  it('os textos do seed não têm marcador pendente', () => {
+    for (const type of ['customer_terms', 'merchant_terms', 'privacy', 'exchange_policy']) {
+      expect(pendingLegalMarkers(readFileSync(new URL(`../../../seed/legal/${type}.md`, import.meta.url), 'utf8'))).toEqual([]);
+    }
   });
 });
 

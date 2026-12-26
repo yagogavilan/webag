@@ -36,6 +36,30 @@ export function forbiddenLegalVariables(content: string): string[] {
   return [...bad];
 }
 
+/** DEC-173: marcadores de rascunho (aditivo do teste fechado) que nunca podem ir ao ar. Sem diferenciar caixa. */
+const PENDING_MARKERS = [
+  { marker: '[PREENCHER', pattern: /\[\s*PREENCHER/giu },
+  { marker: '[DECIDIR', pattern: /\[\s*DECIDIR/giu },
+  { marker: '[REVISAR', pattern: /\[\s*REVISAR/giu },
+  { marker: 'RASCUNHO — revisão jurídica', pattern: /RASCUNHO\s*[—–-]\s*revisão\s+jurídica/giu },
+] as const;
+
+export interface PendingMarker {
+  marker: (typeof PENDING_MARKERS)[number]['marker'];
+  /** Linha no texto recebido, a partir de 1. */
+  line: number;
+}
+
+/** Cada ocorrência de marcador de rascunho, em ordem de linha. */
+export function pendingLegalMarkers(content: string): PendingMarker[] {
+  return content.split(/\r\n|\r|\n/).flatMap((raw, index) => {
+    const text = raw.normalize('NFC');
+    return PENDING_MARKERS.flatMap(({ marker, pattern }) => [...text.matchAll(pattern)].map((match) => ({ marker, line: index + 1, at: match.index })))
+      .sort((a, b) => a.at - b.at)
+      .map(({ marker, line }) => ({ marker, line }));
+  });
+}
+
 type Env = Record<string, string | undefined>;
 
 /** Valor de variável como texto simples de uma linha: nada que vire negrito, link, título ou `{{ }}` quando entra no Markdown. */

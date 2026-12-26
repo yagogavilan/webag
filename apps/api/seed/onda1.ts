@@ -4,7 +4,7 @@ import { desc, eq } from 'drizzle-orm';
 import { PasswordService } from '../src/modules/identity/password.service.js';
 import { initialTemplateFor } from '../src/modules/admin/category-templates.js';
 import { FEATURE_FLAG_DEFINITIONS } from '../src/modules/admin/feature-flags.definitions.js';
-import { fillCompanyVariables, forbiddenLegalVariables, resolveCompanyValues } from '../src/modules/admin/legal-variables.js';
+import { fillCompanyVariables, forbiddenLegalVariables, pendingLegalMarkers, resolveCompanyValues } from '../src/modules/admin/legal-variables.js';
 import { PARAMETER_DEFINITIONS } from '../src/modules/admin/parameters.definitions.js';
 import type { Db } from '../src/platform/database/database.module.js';
 import {
@@ -134,6 +134,8 @@ export async function seedOnda1(db: Db, options: SeedOptions = {}): Promise<void
     const content = fillCompanyVariables(legalText(doc.type), company.values);
     const forbidden = forbiddenLegalVariables(content);
     if (forbidden.length > 0) throw new Error(`Texto legal ${doc.type} com variável não permitida: ${forbidden.join(', ')}`);
+    const unfinished = pendingLegalMarkers(content);
+    if (unfinished.length > 0) throw new Error(`Texto legal ${doc.type} com campo pendente: ${unfinished.map((hit) => `${hit.marker} (linha ${hit.line})`).join(', ')}`);
     const [created] = await db
       .insert(legalDocuments)
       .values({
