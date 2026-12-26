@@ -109,3 +109,56 @@ PR #6 (pós-G4, `4acce67..685c485`) | APROVADO | tech-lead | 2026-12-26
 | CI em `ef428b8` (mesmo código) | `lint, typecheck, test, build`, Playwright e smoke de produção com sucesso |
 
 Não executado: Maestro, aparelho real, teste de carga de upload.
+
+## BUG-067/SEC-246
+
+BUG-067/SEC-246 (`7284118..0f988ff`, código em `1aee0c5`) | COM RESSALVAS | tech-lead | 2026-12-26
+
+**Bloqueantes:** nenhum. A correção faz o que DT-128 e BUG-067 pediam e não muda o contrato. Ressalvas abaixo não seguram o merge nem o teste fechado.
+
+| # | Rótulo | arquivo:linha | Achado | O que fazer | Dono |
+|---|---|---|---|---|---|
+| R1 | Importante (anterior, fora do diff; por leitura, não executado) | `apps/mobile/src/features/exchanges/PhotoPicker.tsx:36-56` | `upload()` atualiza a lista a partir da cópia tirada quando a foto foi adicionada. Com 2 envios sobrepostos: o 1º que termina remove a 2ª foto da tela; o 2º devolve a 1ª como `uploading` para sempre e o "enviar pedido de troca" não responde (`app/(customer)/exchange/new.tsx:185`) até o cliente remover a foto | Atualização funcional (`setPhotos(cur => ...)`) e teste com 2 envios sobrepostos. Antes do próximo build do teste; QA registra o BUG | mobile-dev |
+| R2 | Ajuste (anterior) | `apps/mobile/src/api/exchanges-api.ts:70-71` | O retorno do `complete` é ignorado: repetição de um asset já recusado responde 200 `rejected` e o app marca a foto como enviada; o erro só aparece ao enviar o pedido | Exigir `status === 'ready'`; senão, marcar `failed` com o motivo | mobile-dev |
+| R3 | Ajuste | `apps/mobile/src/api/http.ts:139-141` | No 503 o app repete em cerca de 0,4 s e 0,8 s e ignora `Retry-After: 5`; com a fila cheia, desiste antes da hora e o "tentar de novo" cria outro upload e reenvia o arquivo | Respeitar `retryAfter` no 503 (teto de ~5 s). Antes de abrir o cadastro | mobile-dev |
+| R4 | Verificar | `apps/api/src/platform/storage/s3.storage.ts:28-34`; `media.service.ts:141-142` | O `S3Client` não define timeout. Antes, uma leitura travada prendia só o próprio pedido; agora prende uma das 8 vagas até reiniciar (8 travadas = todo envio em 503). Concordo com o Security §13.5 item 2 | DT-130: timeout menor que o lease e evento de log no 503 do teto | backend-dev |
+| R5 | Ajuste | `docs/arquitetura/api/openapi.yaml:3162` | `completeUpload` não lista `503`; o texto de `ServiceUnavailable` só cita banco saturado. Aditivo, não quebra o app | Declarar o 503 e a nova causa (0.11.1) | backend-dev |
+| R6 | Ajuste | `apps/api/test/media-complete-concurrency.e2e-spec.ts:103-105` | "Recusa simultânea" libera a leitura sem esperar a 2ª chamada entrar; em máquina lenta ela chega depois e responde 200 `rejected` (teste instável) | Esperar os 2 `ownedAsset`, como no 1º caso | backend-dev |
+
+**(a) Migração 0071: segura e reversível.** Coluna nula sem default (só metadado), `lock_timeout` de 5 s, `when` do journal igual ao do `down`, sem diferença entre schema e snapshot. O compose de produção roda `migrate` antes da API. Ida, volta e reaplicação passaram como `webag_migrator`. Cuidado na volta: o código novo lê `processing_until` em toda consulta a `media_assets` (vitrine, carrinho, pedidos), então rodar `down/0071.sql` com a API nova no ar derruba essas telas. Trocar a imagem primeiro. Voltar só a imagem também é seguro, sem o `down`.
+
+**(b) Reserva como `webag_app`: funciona.** É um `UPDATE` condicional (o segundo reavalia o `WHERE` após o bloqueio da linha), sem `FOR UPDATE`, trava consultiva ou DDL; o privilégio de tabela já cobre a coluna nova. Os 6 casos passaram com `TEST_DB_AS_APP=1`.
+
+**(c) O que o usuário vê no 503.** Nenhuma tela mostra o `detail` da API, e nenhuma mensagem afirma algo falso.
+
+| Onde | Mensagem | Tentar de novo |
+|---|---|---|
+| Galeria do produto, foto rápida, colar lista, perfil, documento | "Não foi possível enviar..." (genérica) | Reenvia o arquivo com upload novo |
+| Novidade da loja | "A imagem não subiu... Tente escolher de novo." | Escolher de novo |
+| Banner (admin) | "A imagem não subiu. O que você preencheu continua aqui." | Botão, upload novo |
+| App, foto de troca | "Foto {n} não enviou. Tentar de novo." | Upload novo (ver R3) |
+
+O painel web não exige mudança para o teste fechado. Melhoria para antes da abertura: repetir o mesmo `complete` respeitando `Retry-After` em `apps/web/src/lib/image/upload.ts` (resíduo (b) da DT-128).
+
+**(d) Riscos residuais: aceitáveis no teste fechado.**
+- Falha entre regravar o original e gravar `ready`: custa reenviar uma foto que continua no aparelho. A janela inclui também o `putObject` que grava e devolve erro (timeout), não só queda do processo ou do banco. No caso de produto, ficam variantes públicas órfãs, já sem EXIF.
+- Asset preso por 3 min: efeito quase nulo, porque painel e botão "tentar de novo" do app criam asset novo; o pendente sai na retenção (`retention.service.ts:199`, conferido).
+- Web sem repetição no 503: exige 5 envios simultâneos na conta ou 9 no total.
+- Tetos 8/4 (decisão do CEO): sem objeção. Memória de download limitada a 8 x `upload_max_mb`.
+
+**Padrão a repetir:** reservar com `UPDATE` condicional antes do trabalho caro e exigir a mesma reserva em toda escrita final.
+
+**Dívida registrada:** DT-130; DT-128 anotada. Em `../divida-tecnica.md`.
+
+**Verificado** (código de `1aee0c5`, PostgreSQL 18.6 e Redis locais, `REQUIRE_DB_ROLES=1`):
+
+| Comando | Resultado |
+|---|---|
+| e2e focados (16 arquivos: novo, upload/mídia, `migrations-down`, `qa-r13`, `db-roles`) | 279/279 |
+| e2e de upload com `TEST_DB_AS_APP=1` (5 arquivos) | 71/72; a falha é DDL do próprio teste (`O2-DOC-09`, `alter table audit_log`), modo que `vitest.config.e2e.ts` já declara |
+| unitários `media`, `database`, `storage`, `http` | 68/68 (10 arquivos) |
+| Novo e2e contra o serviço de `7284118` (troca temporária, restaurada) | 6/6 falham |
+| `tsc --noEmit` (API); ESLint em `media` e nos 3 e2e alterados | sem erros |
+| `drizzle-kit generate` | "No schema changes" |
+
+Não executado: `generate:check` (contrato e cliente sem diff), suíte completa, web, app, Playwright, build, Maestro, teste de carga. Ficam com o CI.
