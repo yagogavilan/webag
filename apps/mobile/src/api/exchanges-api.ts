@@ -21,6 +21,7 @@ import {
   type Review,
 } from '@webag/shared';
 import { request } from './http';
+import { ApiError } from './problem';
 
 /** Trocas (`/v1/orders/{id}/exchange-options`, `/v1/exchanges*`, ADR-011). O app não calcula taxa nem diferença: lê do servidor. */
 export const fetchExchangeOptions = (orderId: string, signal?: AbortSignal): Promise<ExchangeOptions> =>
@@ -57,7 +58,8 @@ export interface PickedPhoto {
 
 /**
  * Foto da troca: upload pré-assinado direto ao armazenamento (a API não recebe o arquivo) e `complete` valida dono, tamanho e
- * formato no servidor, que re-codifica sem EXIF/GPS. Devolve o id para `photoIds`.
+ * formato no servidor, que re-codifica sem EXIF/GPS. Devolve o id para `photoIds`, só com o asset `ready`: repetir o `complete`
+ * de um arquivo já recusado responde 200 `rejected`, que aqui vira o mesmo `UPLOAD_REJECTED` do 422.
  */
 export async function uploadExchangePhoto(photo: PickedPhoto): Promise<string> {
   const created = await request((init) => createUpload({ purpose: 'exchange_photo', contentType: photo.mimeType, sizeBytes: photo.sizeBytes }, init), { retry: true });
@@ -67,7 +69,8 @@ export async function uploadExchangePhoto(photo: PickedPhoto): Promise<string> {
   form.append('file', { uri: photo.uri, name: 'photo', type: photo.mimeType } as unknown as Blob);
   const sent = await fetch(created.upload.url, { method: 'POST', body: form });
   if (!sent.ok) throw new Error('upload_failed');
-  await request((init) => completeUpload(created.id, init), { retry: true });
+  const asset = await request((init) => completeUpload(created.id, init), { retry: true });
+  if (asset.status !== 'ready') throw new ApiError({ kind: 'problem', status: 422, code: asset.status === 'rejected' ? 'UPLOAD_REJECTED' : 'UPLOAD_NOT_READY' });
   return created.id;
 }
 
