@@ -1,11 +1,24 @@
 import { createHash } from 'node:crypto';
+import type * as Fs from 'node:fs';
+import { vi } from 'vitest';
 import { and, desc, eq } from 'drizzle-orm';
 import { LEGAL_DOCS, legalText, seedOnda1 } from '../seed/onda1.js';
 import { fillCompanyVariables, resolveCompanyValues } from '../src/modules/admin/legal-variables.js';
 import { termsAcceptances } from '../src/modules/users/db/schema.js';
-import { auditLog, legalDocuments } from '../src/platform/database/schema.js';
+import { auditLog, featureFlags, legalDocuments } from '../src/platform/database/schema.js';
 import { bearer, createTestApp, randomIp, uniqueEmail, type TestContext } from './helpers/app.js';
 import { createAdmin, ensureLegalDocs, registerUser, type TestAdmin } from './helpers/fixtures.js';
+
+/** Simula alguém colando um marcador de rascunho em `seed/legal/<tipo>.md`: só o arquivo escolhido muda; o resto do disco é o real. */
+const draft = vi.hoisted(() => ({ file: null as string | null }));
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof Fs>();
+  const readFileSync = ((path: Parameters<typeof Fs.readFileSync>[0], options?: unknown) => {
+    const content = real.readFileSync(path, options as BufferEncoding);
+    return draft.file && String(path).endsWith(`/seed/legal/${draft.file}.md`) ? `${String(content)}\n\n[PREENCHER: teste]\n` : content;
+  }) as typeof Fs.readFileSync;
+  return { ...real, readFileSync, default: { ...real, readFileSync } };
+});
 
 /** DEC-080/081: textos legais completos (proposta) e política de trocas (`exchange_policy`) como documento versionado e público. */
 /** Valores de empresa do "ambiente" dos testes (SEC-187: escritos no texto ao gravar a versão). */
@@ -241,6 +254,32 @@ describe('Textos legais do v1.0: seed, política de trocas pública e aceite ver
       // nada a gravar: rodar de novo sem as variáveis não falha
       await seedOnda1(ctx.db, { env: { NODE_ENV: 'production' } });
       expect(await count()).toBe(total + 1);
+    });
+
+    it('Security §11.6: marcador num dos textos derruba o seed ANTES da primeira gravação (nem parâmetro, nem o texto bom anterior)', async () => {
+      const types = ['customer_terms', 'exchange_policy'] as const; // o bom vem antes do ruim na ordem de gravação
+      for (const type of types) {
+        const [latest] = await ctx.db.select().from(legalDocuments).where(eq(legalDocuments.type, type)).orderBy(desc(legalDocuments.version)).limit(1);
+        await ctx.db.insert(legalDocuments).values({ type, title: type, content: legalText(type), version: (latest?.version ?? 0) + 1, effectiveAt: new Date(), relevantChange: false });
+      }
+      const [flag] = await ctx.db.select().from(featureFlags).limit(1);
+      await ctx.db.delete(featureFlags).where(eq(featureFlags.key, flag!.key));
+      const snapshot = async () => ({
+        documents: (await ctx.db.select({ id: legalDocuments.id }).from(legalDocuments)).length,
+        flags: (await ctx.db.select({ key: featureFlags.key }).from(featureFlags)).length,
+      });
+      const before = await snapshot();
+      try {
+        draft.file = 'exchange_policy';
+        for (const env of [ENV, { ...ENV, COMPANY_CNPJ: '12.345.678/0001-90', NODE_ENV: 'production' }]) { // o CNPJ de exemplo não vale em produção
+          await expect(seedOnda1(ctx.db, { env })).rejects.toThrow(/exchange_policy com campo pendente: \[PREENCHER/);
+          expect(await snapshot()).toEqual(before);
+        }
+      } finally {
+        draft.file = null;
+        await seedOnda1(ctx.db, { env: ENV }); // devolve a flag apagada e as versões preenchidas
+      }
+      expect(await snapshot()).toEqual({ documents: before.documents + types.length, flags: before.flags + 1 });
     });
 
     it('perfis sem legal:write continuam 403 (a validação não vaza para quem não publica) e sem token 401', async () => {
