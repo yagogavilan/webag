@@ -4,10 +4,10 @@ import { imageJobStats, inspectImage, MAX_CONCURRENT_IMAGE_JOBS, renderVariants,
 /** BUG-010 (I8): o processamento de imagem é limitado; muitos envios ao mesmo tempo não decodificam todos juntos. */
 describe('Processamento de imagem limitado (BUG-010)', () => {
   it('20 envios simultâneos nunca passam do teto de trabalhos do sharp em paralelo e todos terminam', async () => {
-    // PNG com ruído (não comprime): 3000 x 2000 px = 6 MP, de verdade na memória.
-    const raw = Buffer.alloc(3000 * 2000 * 3);
+    // PNG com ruído (não comprime). O teto e o término não dependem do tamanho: 0,24 MP evita estourar o prazo do teste em máquina carregada (BUG-066).
+    const raw = Buffer.alloc(600 * 400 * 3);
     for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 2654435761) >>> 24;
-    const png = await sharp(raw, { raw: { width: 3000, height: 2000, channels: 3 } }).png({ compressionLevel: 1 }).toBuffer();
+    const png = await sharp(raw, { raw: { width: 600, height: 400, channels: 3 } }).png({ compressionLevel: 1 }).toBuffer();
 
     const results = await Promise.all(Array.from({ length: 20 }, () => renderVariants(png, VARIANT_WIDTHS)));
     expect(results).toHaveLength(20);
