@@ -2,7 +2,74 @@
 
 > Mantido pelo `project-manager`. Fonte única do status. Plano: `plano-execucao.md`. Visão para o fundador: `../status.md`. Escopo: `docs/produto/backlog.md`. Fila técnica detalhada: `fila-backend-dev.md`. Retomada após reinício/limite de uso: primeira tarefa não `Aceito` da onda atual.
 
-**v1.1 em planejamento: ver seção "v1.1" abaixo (2026-11-22).** **Onda atual (v1.0):** Onda 8 (fechamento): código final congelado em `036e791` (DEC-083); só correção de bug achado por QA/Security entra depois   **Meta:** G4 aprovado com ressalvas por QA e Security (sem veto); falta o CEO registrar; G5 depende do fundador   **Atualizado:** 2026-11-20 (tip `3d40959`, só documentos). v1.1 atualizado em 2026-11-23 (após DEC-140): ver seção abaixo
+**Atualizado:** 2026-12-26 (DEC-172). **Frente atual: v1.2, teste fechado.** Construída, no `main` (PR #4, `9e1c5c6`), G4 aprovado com ressalvas (DEC-171). **Próximo marco: G5 (go-live do teste). Cor: VERMELHO para o go-live** (caminho crítico parado no fundador, sem data; veto de go-live do Security aberto até as condições 9.8). Ver a seção "v1.2". As seções v1.0 e v1.1 abaixo são histórico; R2.3, R3, R4 e R5 estão pausadas (DEC-147).
+
+**Bugs/achados abertos do v1.2:** nenhum Crítico, Alto ou Médio. Baixas: BUG-062, BUG-064, BUG-059 (residual), Security §9.7-4.
+
+## v1.2: teste real fechado do app do cliente (DEC-147 a DEC-172)
+
+PRD: `../produto/prd/v1-2-teste-real-app-cliente.md`. Guia: `../deploy/guia-go-live-teste-v1-2.md`. Textos legais (rascunho): `../produto/legal/aditivo-teste-fechado-v1-2.md`.
+
+### Construção (encerrada)
+
+| IDs | Entrega | Dono | Status |
+|---|---|---|---|
+| WB-400 a 404 | Pedido sem pagamento, sem Mercado Pago, atendimento da loja, cancelamento e troca sem dinheiro, limites | backend-dev + mobile-dev | Feito, aceito no G4 |
+| WB-417, 421 | Comissão simulada de 10%; cadastro de loja sem geocodificador pago | backend-dev + mobile-dev | Feito, aceito no G4 |
+| WB-406 | Ambiente do teste (lado do time; o ambiente real é item do G5) | backend-dev | Feito, aceito no G4 |
+| WB-407 a 412 | Categorias, atalhos e filtros, favoritas, banners e página de promoção | mobile-dev + backend-dev | Feito, aceito no G4 |
+| WB-413 a 416, 418, 419 | Avisos das lojas: ativar, ver quem ativou, limites, enviar, receber, moderar | backend-dev + mobile-dev | Feito, aceito no G4 (push real não provado, AV-10) |
+| WB-405, 420 | Acompanhamento do teste; guia de go-live | backend-dev + mobile-dev | Feito, aceito no G4 (guia nunca executado em servidor ou aparelho) |
+
+Evidência: QA `../qa/relatorios/g4-v1-2-3a-rodada-2026-12-25.md` (P1 49/51; AV-10 e TX-03 exigem aparelho; §7 reteste do BUG-063), Security `../seguranca/revisao-v1-2-leva-b-2026-12-25.md` §9 e §10, TL `../arquitetura/reviews/v1-2-leva-b-e-fechamento-2026-12-25.md`. **Aceite formal do PO por história não está registrado** (A-21).
+
+### Marco G5: go-live do teste fechado
+
+Status: nada feito do lado do fundador. Datas propostas pelo PM, não confirmadas.
+
+| # | Item (pronto quando) | Dono | Depende de | Status | Até |
+|---|---|---|---|---|---|
+| G5-01 | P1 a P4 respondidas (aditivo §1). **P1 trava o build:** se o texto "nada será cobrado" mudar, é código novo antes de gerar os apps | Fundador | — | A fazer | 2026-12-29 |
+| G5-02 | Se P1 = A: trocar as frases no app e no painel (aditivo §7 item 2), com TL e QA | mobile-dev | G5-01 | Bloqueado (P1) | +1 dia `[HIPÓTESE]` |
+| G5-03 | Autorização por escrito para subir o ambiente e gastar (guia §0, inclui ciência do SEC-200), registrada em `decisoes.md` | Fundador; CEO registra | — | A fazer | 2026-12-29 |
+| G5-04 | Contas Apple Developer, Google Play, Firebase e Expo criadas | Fundador | G5-03 | A fazer | pedir até 2026-12-29 |
+| G5-05 | Servidor, domínio (5 registros DNS), e-mail transacional e R2 de backup contratados | Fundador | G5-03 | A fazer | 2026-12-30 |
+| G5-06 | Enviar `projectId` e domínio; time grava em `eas.json` e `app.config.ts`, CI verde no `main` | Fundador; mobile-dev | G5-04, 05 | A fazer | +1 dia |
+| G5-07 | Variáveis do guia §3 preenchidas **antes do seed** (ele grava os dados dentro dos textos); `.env` guardado fora do servidor | Fundador | G5-01 (P2), 05 | A fazer | |
+| G5-08 | Checklist do servidor: certificado TLS real; `curl -X PUT https://arquivos.<domínio>/webag-public/x` = 403; portas de entrada só 80 e 443 para o público (SSH é a exceção do guia §2.2; confirmar com o Security, A-22); `S3_INTERNAL_ENDPOINT` certo; backup aparece na nuvem e `test-restore` OK | Fundador executa; Security confere | G5-07 | A fazer | |
+| G5-09 | 4 textos legais na versão do teste (bloco mais trocas do aditivo §6), sem marcador `[DECIDIR]` nem `[REVISAR JURÍDICO]`, publicados no admin e abrindo no app; se sem advogado, P4 em `decisoes.md` | product-owner redige; fundador publica; Security confere | G5-01, 08 | A fazer | |
+| G5-10 | Admin configurado (guia §6): modo teste, parâmetros, frete, lojas aprovadas com produtos, 2 ou mais banners | Fundador | G5-08 | A fazer | |
+| G5-11 | Lista de convidados conferida (e-mails de clientes, lojistas, funcionários e revisor da Apple) | Fundador | G5-10 | A fazer | antes do 1º convite |
+| G5-12 | Builds EAS: APK, Play teste interno e TestFlight (externo, com revisão beta aprovada); link do TestFlight em `APP_DOWNLOAD_HOSTS` | Fundador (contas); time apoia | G5-02, 04, 06, 09 | A fazer | |
+| G5-13 | Roteiro do guia §7.2 sem falha em 1 Android e 1 iPhone, em dados móveis | Fundador; QA registra | G5-10 a 12 | A fazer | |
+| G5-14 | Pareceres finais (QA, Security, PO) e autorização de publicação/convite registrada em `decisoes.md` | QA, Security, PO; fundador autoriza; CEO registra | G5-08 a 13 | A fazer | |
+
+**Caminho crítico:** G5-03 -> G5-04 (Apple) -> G5-12 (TestFlight) -> G5-13 -> G5-14. Em paralelo, com pouca folga: G5-05 -> 07 -> 08 -> 09/10.
+**Estimativa do início do fundador ao 1º convite** `[HIPÓTESE]`, dias corridos: O 3 / M 7 / P 14 (PERT 7,5 ± 1,8). O: contas liberadas em 1 dia, revisão beta em 1 dia, P1 = B, sem falha. M: Apple em 2 a 3 dias, uma correção no servidor ou no build. P: verificação da Apple demorada no fim de ano, revisão beta recusada, P1 = A, falha no aparelho. Se começar em 2026-12-29: provável 2027-01-05. Esforço do fundador: 8 a 12 h `[HIPÓTESE]`, a maior parte em cadastro de lojas e servidor.
+
+### Backlog não bloqueante do v1.2
+
+| ID | Item | Dono | Status |
+|---|---|---|---|
+| BUG-062 | Modelo de importação sem BOM (Baixa) | backend-dev | A fazer |
+| BUG-064 | Trocar imagem durante o envio pode publicar a descartada (Baixa) | mobile-dev | A fazer |
+| BUG-059 | Residual: F5 simultâneo ainda pode dar 429 no painel, com "Tentar de novo" | backend-dev / Security | A fazer |
+| SEC §9.7-4 | `check-nginx-headers.sh` conferir todos os cabeçalhos | backend-dev | A fazer |
+| DT-121 | Restante: 8 rotas fora da validação da API falsa | mobile-dev / backend-dev | A fazer |
+| DT-127 | Envio de aviso espera o push; risco de 504 com muitos seguidores | backend-dev | A fazer |
+| DEC-140 / DEC-145 | `maxUses` do cupom da loja volta a opcional, com teto mensal obrigatório | backend-dev | Pausado (R2.3) |
+| RET-TESTE | Rotina de apagar ou anonimizar no fim do teste (depende de P3; o texto promete prazo) | backend-dev | A fazer antes do fim do teste |
+
+### Pausado
+
+| Item | Motivo |
+|---|---|
+| R2.3, R3, R4, R5 (e R1.4, já adiada) | DEC-147: até o teste abrir |
+| Refazer o material de divulgação | DEC-143: fim da fila |
+
+## Histórico v1.0 e v1.1
+
+**v1.1 (registro de 2026-11-23): ver seção "v1.1" abaixo (2026-11-22).** **Onda atual (v1.0):** Onda 8 (fechamento): código final congelado em `036e791` (DEC-083); só correção de bug achado por QA/Security entra depois   **Meta:** G4 aprovado com ressalvas por QA e Security (sem veto); falta o CEO registrar; G5 depende do fundador   **Atualizado:** 2026-11-20 (tip `3d40959`, só documentos). v1.1 atualizado em 2026-11-23 (após DEC-140): ver seção abaixo
 
 **Bugs/SEC abertos (2026-11-20):** nenhum Crítico, Alto ou Médio aberto (QA e Security). Baixas: BUG-029 (flake de fixture), BUG-030 (e2e-real depende do pedido do seed), BUG-031 (app sem aviso "versão para revisão"), BUG-028b (Chromium); SEC-189, 186, 146, 149, 150, 161, 162, 163 (c/d), 174; SEC-169 aceito (DEC-067); BUG-010 fechado indicativo (capacidade só em staging). Fechados no tip: BUG-019, 026, 027, SEC-187, SEC-188. Checklist do brief §8: `checklist-dod.md`.
 
@@ -180,16 +247,16 @@ Plano, ondas, estimativa e DoR/DoD: `plano-v1-1.md` (re-baseline e carga do fund
 | R1-QA | **QA final R1.1/R1.2:** reteste 2 dos BUG-042 a 047 no HEAD final; parecer vira APROVADO COM RESSALVAS com BUG-042 corrigido (DEC-133); depois merge com API e web juntas | qa-engineer | Aceito (reteste 2 em `5d09e97`: BUG-042 a 047 fechados; merge do PR 2, DEC-134) | Pareceres TL e Security já dados (DEC-125, DEC-127, DEC-130) |
 | R1-TOT | **Reestimativa R1 (2026-11-22):** backend 16,5 a 19 UT (piso 15,85), total ~40 a 44 (plano 31,7), lacuna +8 a +12. Corte: CSV/restaurar WB-354, PUT de modelo, xlsx servidor, massa do admin, R1.4 (~4,1 UT). Piso: 352, 355, D-06, R1.2. Conta em `plano-v1-1.md` §10 | PM | Decidida (DEC-133 a 135); R1.1+R1.2 gastaram ~9,9 UT (faixa 8,4 a 11,4); a R2 está em `plano-v1-1.md` §12 | Ver pedidos do CEO no status |
 | R2.1 | Contrato OpenAPI 0.5.0 (37 operações), ADR-019, migrações 0064/0065, DT-100 a 107. ~3 UT gastas `[HIPÓTESE]` | backend-dev | **Revisada** (DEC-139): TL e Security APROVADO COM RESSALVAS; contrato e migrações podem ir ao `main`; ADR-019 só vira "Aceita" depois de B1 e B2 | `arquitetura/reviews/r2-1-contrato-2026-11-23.md`, TM §20 |
-| R2.2-A | **Fase A:** B1 (ordem global de travas), B2 (posse de `coupons` e `coupon_redemptions` em `campaigns`), R1 a R13, SEC-224 a 233 no contrato e na migração 0066. **1,0 / 1,5 / 2,2 UT** (PERT 1,53) | backend-dev | **Em andamento** (árvore com `0066_r2_review_fixes.sql`, snapshot, schemas e `openapi.yaml` ainda sem commit: R-53) | Mobile-dev não começa admin de campanhas nem sacola antes (DEC-139 (7)) |
-| R2.2-B | **Fase B (motor):** WB-340 (2,05), 341 (2,58), 342 (3,3), 349 (0,83); depois 344a (2,1), 347 (1,03), k6 do `createOrder` e testes de deadlock (0,62). **~12,5 UT** | backend-dev | A fazer (depois da Fase A) | ADR-019 "Aceita"; BUG-049 corrigido antes de tocar estorno; SEC-225/226 antes de ligar 1ª compra |
-| R2.2-M | Mobile: BASE e admin de campanhas (340, 349). **~3,6 UT** | mobile-dev | A fazer (depois da Fase A) | Contrato revisado e estável |
-| R2.3 | Backend **~13,2 UT:** 343, 344b, 345, 346, 348, 356, 357, 362a, 367, 373. Mobile **~13,7 UT:** sacola e checkout do cliente (341/347), relatório 345, adesão e cupom do lojista (343/346), selo (348), Suspeitos (344b), painéis (356/357), 362a, porta falsa (367), código de barras (373) | backend-dev + mobile-dev | A fazer | R2.2-B (motor) e contrato dos painéis; 5 entrevistas da porta falsa (fundador) |
-| R2.4 | G4 local da R2: QA 3,6 + TL e Security 4,1; PO aceita | QA, TL, SEC, PO | A fazer | Condições Q1 a Q19 (C-16); 3 execuções do e2e (BUG-049) |
+| R2.2-A | **Fase A:** B1 (ordem global de travas), B2 (posse de `coupons` e `coupon_redemptions` em `campaigns`), R1 a R13, SEC-224 a 233 no contrato e na migração 0066. **1,0 / 1,5 / 2,2 UT** (PERT 1,53) | backend-dev | Entregue (DEC-145); no `main` pelo PR #4 com flags desligadas (DEC-150, DEC-172) | Mobile-dev não começa admin de campanhas nem sacola antes (DEC-139 (7)) |
+| R2.2-B | **Fase B (motor):** WB-340 (2,05), 341 (2,58), 342 (3,3), 349 (0,83); depois 344a (2,1), 347 (1,03), k6 do `createOrder` e testes de deadlock (0,62). **~12,5 UT** | backend-dev | Motor entregue em parte (WB-340, 342, 344, 349, parte da 341; DEC-145); restante pausado com a R2.3 | ADR-019 "Aceita"; BUG-049 corrigido antes de tocar estorno; SEC-225/226 antes de ligar 1ª compra |
+| R2.2-M | Mobile: BASE e admin de campanhas (340, 349). **~3,6 UT** | mobile-dev | Pausado (DEC-147) | Contrato revisado e estável |
+| R2.3 | Backend **~13,2 UT:** 343, 344b, 345, 346, 348, 356, 357, 362a, 367, 373. Mobile **~13,7 UT:** sacola e checkout do cliente (341/347), relatório 345, adesão e cupom do lojista (343/346), selo (348), Suspeitos (344b), painéis (356/357), 362a, porta falsa (367), código de barras (373) | backend-dev + mobile-dev | Pausado (DEC-147) | R2.2-B (motor) e contrato dos painéis; 5 entrevistas da porta falsa (fundador) |
+| R2.4 | G4 local da R2: QA 3,6 + TL e Security 4,1; PO aceita | QA, TL, SEC, PO | Pausado (DEC-147) | Condições Q1 a Q19 (C-16); 3 execuções do e2e (BUG-049) |
 | R2-EST | **Estimativa da R2 (2026-11-23):** 52,3 UT restantes (O 36,9 / M 50,8 / P 73,4; ±6,1), R2 inteira ~56,8 contra 37,0 do plano (+54%); total do projeto ~198 (era ~178); buffer 30 UT. Cortes da R2: 373, 348, 346 (6,2 UT) e 357 parcial (~2) | PM | **Decisão do CEO** | `plano-v1-1.md` §12 |
-| R3.1 a R3.4 | R3: estados da entrega, OK da loja, rota, mapa, notificações, construtor | idem | A fazer | V0-08, SEC-196; 24,7 UT |
-| R4.0 | **SEC-193 e SEC-198** (bloqueantes da R4) | backend-dev + SEC | A fazer | R3.2 (391) |
-| R4.1 a R4.3 | R4: app do motoboy (`apps/courier`) e rastreio, G4 local | idem | A fazer | R4.0, ADR courier; Android real para fechar sem ressalva; 41,3 UT |
-| R5.1, R5.2 | R5: Análises pagas e IA `fake` | idem | A fazer | **R1.4 (adiada) antes dela**, mais a R2; 12,3 UT |
+| R3.1 a R3.4 | R3: estados da entrega, OK da loja, rota, mapa, notificações, construtor | idem | Pausado (DEC-147) | V0-08, SEC-196; 24,7 UT |
+| R4.0 | **SEC-193 e SEC-198** (bloqueantes da R4) | backend-dev + SEC | Pausado (DEC-147) | R3.2 (391) |
+| R4.1 a R4.3 | R4: app do motoboy (`apps/courier`) e rastreio, G4 local | idem | Pausado (DEC-147) | R4.0, ADR courier; Android real para fechar sem ressalva; 41,3 UT |
+| R5.1, R5.2 | R5: Análises pagas e IA `fake` | idem | Pausado (DEC-147) | **R1.4 (adiada) antes dela**, mais a R2; 12,3 UT |
 | VF-01 | Onda Final: congelar HEAD, reteste total, capturas, notas, relatório visual (`plano-v1-1.md` §7) | QA, designer, PM | A fazer | G4 local da última release; 12,3 UT |
 
 Flags desligadas em produção até parecer: `campanha_frete_gratis` (J22), `campanha_parte_da_loja` (J27), `selo_de_por` (J23) (DEC-137; antes `campanhas_cupom`), `coleta_eventos` e `modulo_analises` (J24), `app_motoboy`, `rastreio_ao_vivo`, `saida_automatica` (J8, J26), `ia_visao_real` (J25, F8), `web_push_lojista`, `ean_base_externa`.
@@ -310,3 +377,15 @@ Escala: Probabilidade/Impacto = Alta, Média, Baixa. Datas no formato AAAA-MM-DD
 | A-12 | Ação | Registrar BUG-032 em `qa/bugs/` | — | Baixa | qa-engineer | Registrado e corrigido; reteste pendente | Fechada (2026-11-22) |
 | A-13 | Ação | Decisões D-A a D-E de `plano-v1-1.md` §9 | — | Alta | CEO | Retorno do PM | A fazer (2026-11-22) |
 | A-15 a A-17 | Ação | Ações de melhoria da sessão: caminhos no briefing e `git add` por caminho; QA com casos da R2 antes do código; janela única do fundador | — | Alta | CEO / QA / PM | Ver a seção "Métricas de fluxo e ações de melhoria" (donos e prazos lá) | A fazer (2026-11-23) |
+| R-57 | Risco (score 9) | **P1 a P4 dos termos sem resposta:** sem eles não há texto publicável, o Security mantém o veto de go-live e um build feito antes de P1 pode ter de ser refeito. DEC-147 (paga à loja) e DEC-148 (ninguém recebe dinheiro) se contradizem | Alta | Alta | Fundador (CEO leva) | Ação: responder em uma conversa só | Gatilho: sem resposta em 2026-12-29 | Plano B: não gerar builds; time segue só com o que não depende do texto; G5 desliza dia a dia | Revisar em: 2026-12-29 | Aberto (2026-12-26) |
+| R-58 | Risco (score 6) | **Apple:** conta demora a liberar ou a revisão beta do TestFlight recusa (revisor fora da região, pedido sem pagamento, conta de revisão). Fim de ano tende a atrasar `[HIPÓTESE]` | Média | Alta | Fundador / mobile-dev | Ação: pedir a conta primeiro; convidado de revisão, nota e vídeo (guia §5.6) | Gatilho: conta não liberada 3 dias após o pedido ou 1ª recusa | Plano B: corrigir e reenviar; o fundador decide se abre primeiro só no Android (muda a DEC-155) | Revisar em: 2027-01-04 | Aberto (2026-12-26) |
+| R-59 | Risco (score 9) | **Push e aparelho não provados:** AV-10 e TX-03 sem execução; FCM, APNs, localização, carrossel e app fechado nunca rodaram em aparelho | Alta | Alta | Fundador / QA | Ação: roteiro §7.2 antes de qualquer convite | Gatilho: qualquer passo falhar | Plano B: corrigir e gerar build novo; não convidar com falha no fluxo de pedido; push falho só abre com aceite registrado e loja acompanhando o painel | Revisar em: no 1º APK | Aberto (2026-12-26) |
+| R-60 | Risco (score 9) | **Servidor real nunca executado:** guia, TLS, e-mail e restauração só provados em sandbox; o fundador opera no Windows, sem ensaio `[HIPÓTESE]` | Alta | Alta | Fundador / backend-dev | Ação: seguir o guia em sessão única com o time de plantão; ensaio TLS `--staging` antes | Gatilho: passo do guia falhar ou mais de 4 h sem subir | Plano B: parar, mandar o log sem `.env`, time corrige guia ou script | Revisar em: dia da subida | Aberto (2026-12-26) |
+| R-61 | Risco (score 4) | **SEC-200 (CGNAT):** convidados na mesma rede móvel podem levar 429 no teste | Média | Média | Fundador / Security | Ação: aceite dentro da autorização (G5-03) | Gatilho: 429 relatado por convidado | Plano B: tentar pelo Wi-Fi e priorizar a correção | Revisar em: 1ª semana do teste | Aberto (2026-12-26) |
+| D-17 | Dependência | P1 a P4, autorização, contas, servidor e domínio para o G5 (atualiza D-02, D-03, D-05, D-08; D-01 não se aplica ao teste) | — | Alta | Fundador | G5-01, 03, 04, 05 | Aberto (2026-12-26) |
+| A-18 | Ação | Guia de go-live §0 ainda diz que a v1.2 não está no `main` e sem G4: corrigir antes de o fundador usar | — | Alta | backend-dev | Até 2026-12-29 | A fazer (2026-12-26) |
+| A-19 | Ação | Conferir que os logs não guardam `lat`/`lng` junto da conta (aditivo §7 item 5) | — | Média | security-engineer | Antes do G5-09 | A fazer (2026-12-26) |
+| A-20 | Ação | Consolidar os 4 documentos na versão do teste após P1 a P3 | — | Alta | product-owner | 1 dia após G5-01 | A fazer (2026-12-26) |
+| A-21 | Ação | Registrar o aceite do PO das histórias WB-400 a 421 (DoD) | — | Média | product-owner | Antes do G5-14 | A fazer (2026-12-26) |
+| A-22 | Ação | Condição 9.8-3 diz "só 80/443" e o guia abre também a 22: Security confirma SSH por chave como exceção | — | Média | security-engineer | Antes do G5-08 | A fazer (2026-12-26) |
+| I-08 | Problema (encerrado) | I-05, D-16, R-41, R-47, R-53 (disco e Docker): v1.2 provada com Docker e PostgreSQL 18 (DEC-168, DEC-169), 7,5 GB livres em 2026-12-26. R-17/D-08: merge no `main` feito; tag segue sem criar | — | — | PM | Encerrados com esta evidência | Fechado (2026-12-26) |
