@@ -111,6 +111,8 @@ export const featureFlags = pgTable('feature_flags', {
   description: text().notNull(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  /** SEC-237: provedor de pagamento em vigor quando o admin confirmou a flag `pagamento_no_app`. Trocar de provedor exige confirmar de novo. */
+  confirmedProvider: varchar({ length: 20 }),
 });
 
 /**
@@ -184,5 +186,47 @@ export const auditLog = pgTable(
     index('audit_log_actor_idx').on(t.actorId, t.at),
     index('audit_log_target_idx').on(t.targetType, t.targetId, t.at),
     index('audit_log_action_idx').on(t.action, t.at),
+  ],
+);
+
+/** v1.2 (WB-406 C5): versão mínima do app e link de atualização, uma linha por plataforma. Sem linha = sem bloqueio. */
+export const appReleases = pgTable(
+  'app_releases',
+  {
+    platform: text({ enum: ['android', 'ios'] }).primaryKey(),
+    minVersion: varchar({ length: 20 }),
+    latestVersion: varchar({ length: 20 }),
+    downloadUrl: varchar({ length: 300 }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [check('app_releases_platform_chk', sql`${t.platform} in ('android', 'ios')`)],
+);
+
+/**
+ * SEC-234 / DEC-159: lista de convidados do teste fechado (flag `teste_fechado`). Uma linha é UMA pessoa (e-mail; o telefone é só anotação) e vale para UMA conta:
+ * quem CONFIRMAR o e-mail primeiro a "reivindica" (`claimedByUserId`, SEC-241), então apelidos do mesmo e-mail não geram uma segunda conta. `emailKey` é o e-mail
+ * normalizado (sem `+tag`, sem pontos no Gmail). Dado pessoal: apagado na exclusão da conta de quem reivindicou.
+ */
+export const testGuests = pgTable(
+  'test_guests',
+  {
+    id: uuid().primaryKey().default(sql`gen_random_uuid()`),
+    name: varchar({ length: 80 }),
+    email: varchar({ length: 254 }),
+    emailKey: varchar({ length: 254 }),
+    phone: varchar({ length: 11 }),
+    claimedByUserId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    claimedAt: timestamp({ withTimezone: true }),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('test_guests_contact_chk', sql`${t.email} is not null or ${t.phone} is not null`),
+    check('test_guests_email_key_chk', sql`(${t.email} is null) = (${t.emailKey} is null)`),
+    uniqueIndex('test_guests_email_uq').on(t.emailKey).where(sql`${t.emailKey} is not null`),
+    uniqueIndex('test_guests_phone_uq').on(t.phone).where(sql`${t.phone} is not null`),
+    index('test_guests_claimed_idx').on(t.claimedByUserId).where(sql`${t.claimedByUserId} is not null`),
+    index('test_guests_created_idx').on(t.createdAt, t.id),
   ],
 );

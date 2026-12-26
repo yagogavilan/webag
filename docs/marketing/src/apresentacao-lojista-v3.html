@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="pt-BR" data-ready="0">
+<head>
+<meta charset="utf-8">
+<title>Webag para lojistas (v3)</title>
+<meta name="viewport" content="width=1920">
+<meta name="marketing-slides" content="14">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="v3.css">
+<!--
+  APRESENTAÇÃO DO LOJISTA, v3. Fonte: docs/marketing/roteiro-apresentacoes-v3.md (§2). Texto, ordem e tela de cada slide seguem o roteiro.
+  Parte 1 "A conversa" (ordem da rodada final, avaliação de 2026-11-25): L1 gancho, L2 tese, L5 lista vira loja, L3 pedido, L4 entrega, [L6 conta, desligado], L7 dúvidas, L8 ação.
+  Divisor. Parte 2 "Guia de início": G1 a G6.
+
+  FLAGS (src/config.json, "flags"; o fallback é o mesmo, embutido em v3.js):
+    entregaWebag    false (padrão): L4 "Sem motoboy? Você separa e marca pronto." e G5 dizem "a loja ou um motoboy parceiro entrega". true: "O Webag leva" / "o motoboy busca", com "em breve". [J8, DEC-039]
+    contaDeExemplo  false (padrão): o slide L6 (R$ 100 menos comissão e tarifa) é REMOVIDO e G6 mostra só o extrato. Decisão do CEO: comissão fora da peça.
+    semMensalidade  false (padrão): o adesivo "Sem mensalidade" (só existe dentro do L6) não aparece. Liga só com confirmação escrita do fundador.
+  CONTATO: config.json (nome, whatsapp, qrWhatsapp). Vazio vira linha para escrever à mão. Nada de contato inventado.
+
+  CAPTURAS (docs/marketing/src/capturas-v3/<ID>.png; ID = data-cap do .cap). Nenhuma foi inventada: o que não existe aparece como "Captura X pendente" na tela
+  e o render PARA com erro de imagem (de propósito: não imprimir com tela faltando). Recalibre cada recorte no style do .cap:
+     --s  zoom (px do slide por px CSS da captura; padrão --sm no celular e --sd no computador, definidos em v3.css)
+     --cx e --cy  canto superior esquerdo do recorte, em px CSS da captura (celular 390x844, computador 1440x900)
+  Os valores abaixo são o primeiro palpite SEM ver as capturas. Regra de recorte: o que a tela mostrar e não for neutro (número do pedido, nome, telefone,
+  endereço, carência, "Som desligado") fica FORA do recorte; nunca cobrir com tarja. UI da captura >= 24 px na peça (s >= 2 no celular, >= 1,9 no computador).
+-->
+</head>
+<body>
+
+<!-- ================= PARTE 1: A CONVERSA ================= -->
+
+<!-- L1. Gancho (cena). Sem tela do app. Conversa em tipografia, sem logo nem UI do WhatsApp, sem nome nem número.
+     Confirmar: frase literal ouvida nas visitas (IF8). Selo "Cena de exemplo" obrigatório (não é depoimento). -->
+<section class="slide noite" id="l1">
+  <div class="tb" style="left:120px;top:120px;width:880px">
+    <h2 style="--ts:112px"><span class="ln">Quantas</span><span class="ln">vendas</span><span class="ln"><span class="mark">“só retirando”</span></span><span class="ln">já custou?</span></h2>
+    <p class="ap">O cliente quis comprar. Você não tinha como entregar.</p>
+  </div>
+  <span class="tag" style="left:1040px;top:64px">Cena de exemplo</span>
+  <div class="chat" style="left:1040px;top:176px;width:760px">
+    <div class="bub in">Tem no 38?</div>
+    <div class="bub out">Tem sim.</div>
+    <div class="bub in" style="max-width:640px">Moro longe. Dá pra entregar?</div>
+    <div class="bub out big">Só retirando,<br>tá?</div>
+    <div class="seen">Visto. Sem resposta.</div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L2. Tese. Tela A1 (loja no app) em duas peças da mesma loja: o topo com o NOME da loja (A1T) e a grade de produtos (A1). O recorte pula a faixa
+     de chegada e a linha "entrega Webag" do topo (J8 e K4). Sem promessa de volume de vendas. -->
+<section class="slide" id="l2">
+  <div class="clip">
+    <div class="band" style="left:968px;top:0;width:952px;height:1080px"></div>
+    <div class="cap diag" style="left:1000px;top:0;width:920px;height:1080px;background:none;overflow:hidden">
+      <div class="cap mob nosh pap" data-cap="A1T" style="left:0;top:0;width:920px;height:496px;border-radius:0;--s:2.05;--cx:-58;--cy:64"><div class="shot"><img alt="App do cliente: topo da página da loja, com o nome da loja"></div></div>
+      <div class="cap mob nosh pap" data-cap="A1" style="left:0;top:496px;width:920px;height:584px;border-radius:0;--s:2.05;--cx:-58;--cy:140"><div class="shot"><img alt="App do cliente: página da loja com a grade de produtos"></div></div>
+    </div>
+  </div>
+  <div class="tb" style="left:120px;top:110px;width:820px">
+    <h2 style="--ts:150px"><span class="ln">Venda</span><span class="ln">além da</span><span class="ln"><span class="mark">sua rua.</span></span></h2>
+    <p class="ap">Sua loja no celular de quem mora longe.</p>
+  </div>
+  <span class="stk" style="left:120px;top:800px">Para lojistas. Em breve.</span>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L5. A lista vira loja. Telas P4 (colar) e P5 (revisar), lado a lado. NENHUM tempo impresso até o teste de 60 s (DEC-129). -->
+<section class="slide" id="l5">
+  <div class="tb" style="left:120px;top:70px;width:1340px">
+    <h2 style="--ts:110px"><span class="ln">Sua lista do WhatsApp</span><span class="ln">vira <span class="mark">sua loja.</span></span></h2>
+    <p class="ap" style="margin-top:22px">Cole os preços, tire a foto de cada produto e publique.</p>
+  </div>
+  <div class="legend" style="left:1500px;top:70px"><span>1. Cole</span><span>2. Confira</span><span>3. Fotos</span></div>
+  <div class="cap mob" data-cap="P4" style="left:120px;top:385px;width:760px;height:555px;--s:1.95;--cx:0;--cy:222"><div class="shot"><img alt="Painel do lojista: lista de produtos colada do WhatsApp"></div></div>
+  <div class="cap mob" data-cap="P5" style="left:1040px;top:385px;width:760px;height:555px;--s:1.95;--cx:0;--cy:232"><div class="shot"><img alt="Painel do lojista: conferência das linhas da lista"></div></div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L3. Pedido chega. Tela P10 (painel, pedidos novos, celular) em 3 peças coladas do MESMO cartão (fundo igual, sem vazio): chips e itens | total | botões Aceitar e Recusar
+     inteiros. Ficam fora: número do pedido, hora, "Marque pronto até ..." (prazo), contador de resposta e o aviso de cancelamento. "Pago no app" sob tarja da cor do cartão. Sem "10 minutos". -->
+<section class="slide roxo" id="l3">
+  <div class="tb" style="left:120px;top:110px;width:740px">
+    <h2 style="--ts:110px"><span class="ln">Chegou</span><span class="ln">pedido.</span><span class="ln">Aceite com</span><span class="ln"><span class="mark">um toque.</span></span></h2>
+    <p class="ap">Itens, total e dois botões: Aceitar pedido ou Recusar.</p>
+  </div>
+  <div class="cap mob pa nosh" data-cap="P10" style="left:880px;top:215px;width:979px;height:231px;border-radius:66px 66px 0 0;--s:2.75;--cx:17;--cy:386"><div class="shot"><img alt="Painel do lojista: pedido novo, tipo de entrega e itens"><i class="hd" style="--x:118;--y:396;--w:112;--h:30;--c:#1d1721"></i></div></div>
+  <div class="cap mob nosh" data-cap="P10" style="left:880px;top:446px;width:979px;height:146px;border-radius:0;--s:2.75;--cx:17;--cy:513"><div class="shot"><img alt="Painel do lojista: total do pedido"></div></div>
+  <div class="cap mob pb nosh" data-cap="P10" style="left:880px;top:592px;width:979px;height:236px;border-radius:0 0 66px 66px;--s:2.75;--cx:17;--cy:654"><div class="shot"><img alt="Painel do lojista: botões Aceitar pedido e Recusar"></div></div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L4. Entrega [J8]. Tela P12 em 2 peças do mesmo cartão: topo com a etiqueta "Pronto para coleta" (número do pedido sob tarja) e itens com total. Fica fora a linha "Pago no app".
+     Texto pela flag entregaWebag (padrão false): "Sem motoboy? Você separa e marca pronto." Não diz que o Webag leva nem cita prazo; bate com o bloco 3 do L7. -->
+<section class="slide noite" id="l4">
+  <div class="tb" style="left:120px;top:100px;width:800px">
+    <h2 data-if="entregaWebag" style="--ts:110px"><span class="ln">Você separa.</span><span class="ln">O Webag</span><span class="ln"><span class="mark">leva.</span></span></h2>
+    <h2 data-if="!entregaWebag" style="--ts:110px"><span class="ln">Sem motoboy?</span><span class="ln">Você separa</span><span class="ln"><span class="mark">e marca pronto.</span></span></h2>
+    <p class="ap" data-if="entregaWebag">Marcou pronto para coleta, o motoboy busca na loja.</p>
+    <p class="ap" data-if="!entregaWebag">A entrega sai pela loja ou por um motoboy parceiro. Você escolhe se entrega ou só deixa retirar.</p>
+  </div>
+  <span class="stk" data-if="entregaWebag" style="left:480px;top:335px">Em breve</span>
+  <div class="cap" style="left:990px;top:340px;width:895px;height:335px;overflow:hidden;border-radius:60px">
+    <div class="cap mob nosh" data-cap="P12" style="left:0;top:0;width:895px;height:110px;border-radius:0;--s:2.5;--cx:16;--cy:602"><div class="shot"><img alt="Painel do lojista: pedido com a etiqueta Pronto para coleta"><i class="hd" style="--x:16;--y:574;--w:360;--h:34;--c:#f2f0f5"></i></div></div>
+    <div class="cap mob nosh" data-cap="P12" style="left:0;top:110px;width:895px;height:225px;border-radius:0;--s:2.5;--cx:16;--cy:676"><div class="shot"><img alt="Painel do lojista: itens e total do pedido pronto para coleta"></div></div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L6. Quanto sobra. DESLIGADO por padrão (flag contaDeExemplo): comissão fora da peça por decisão do CEO. Texto do roteiro pronto para ligar.
+     Depende de V1 (sem mensalidade), V2 (15% e 4,98% são hipótese; J5: pode ser lido como proposta), V3 ("cai na sua conta" = split do Mercado Pago). -->
+<section class="slide lima" id="l6" data-if="contaDeExemplo">
+  <div class="tb" style="left:120px;top:70px;width:1680px">
+    <h2 style="--ts:110px"><span class="ln">Vendeu R$ 100? Veja quanto</span><span class="ln">fica com você.</span></h2>
+  </div>
+  <ul class="ledger" style="left:120px;top:340px;width:980px">
+    <li><span class="mk"></span><span class="lb">Você vendeu</span><span class="vl">R$ 100,00</span></li>
+    <li><span class="mk"></span><span class="lb">Comissão do Webag</span><span class="vl">− R$ 15,00</span></li>
+    <li><span class="mk"></span><span class="lb">Tarifa de pagamento</span><span class="vl">− até R$ 4,98</span></li>
+  </ul>
+  <div class="abs" style="left:1180px;top:320px;width:620px;color:var(--noite)">
+    <div style="font:700 56px/1.1 var(--txt)">cerca de</div>
+    <div style="font:800 200px/1 var(--disp);letter-spacing:-.04em;white-space:nowrap">R$ 80</div>
+    <div style="font:700 56px/1.15 var(--txt)">caem na sua conta.</div>
+  </div>
+  <span class="tag" data-if="semMensalidade" style="left:1330px;top:830px">Sem mensalidade</span>
+  <p class="nt" style="left:120px;top:760px;width:1100px;color:var(--noite)">Exemplo: comissão de 15% e tarifa de pagamento de até 4,98%. Condições finais no cadastro.</p>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L7. Dúvidas, uma por uma. Sem tela (P15 opcional não usada). Bloco 4 "Quanto custa?" não diz "grátis" nem valor (V1, V2 pendentes): vira a resposta real quando o fundador confirmar. Troca fica FORA (J2): responder de viva voz e anotar a pergunta.
+     "Pode ser CPF" (J4/V7 e PO); bloco 3 depende de J8 e da retirada ligada no lançamento (HIP-042). -->
+<section class="slide" id="l7">
+  <div class="tb" style="left:120px;top:70px;width:1680px">
+    <h2 style="--ts:110px"><span class="ln">Suas dúvidas, uma por uma.</span></h2>
+  </div>
+  <div class="dc d-lima" style="left:120px;top:220px;width:830px;height:350px"><div class="q">Preciso de CNPJ?</div><div class="a">Não. Pode ser CPF.</div></div>
+  <div class="dc d-roxo" style="left:970px;top:220px;width:830px;height:350px"><div class="q">Não entendo de sistema.</div><div class="a">Foto, nome e preço, como no WhatsApp.</div></div>
+  <div class="dc d-noite" style="left:120px;top:590px;width:830px;height:350px"><div class="q">Não quero entregar?</div><div class="a">Você liga ou desliga a entrega. A retirada na loja continua.</div></div>
+  <div class="dc d-papel" style="left:970px;top:590px;width:830px;height:350px"><div class="q">Quanto custa?</div><div class="a">O <span data-cfg="nome">Yago</span> mostra a conta na conversa.</div></div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- L8. Ação. Um passo, uma pessoa. Sem WhatsApp no config: linha grande (840 px) com o rótulo em 56 px, para o Yago escrever o número à mão sem apertar; o PDF não vai a ninguém sem o número. QR só com config.qrWhatsapp (arquivo gerado a partir do wa.me).
+     Confirmar: nome e "Estou montando o Webag" (V17); como a lista é guardada (V8: finalidade, base legal, onde fica); "Francisco Morato e região" no rodapé. -->
+<section class="slide lima" id="l8">
+  <div class="tb" style="left:120px;top:110px;width:780px">
+    <h2 style="--ts:130px"><span class="ln">Seu nome</span><span class="ln">na lista de</span><span class="ln">abertura.</span></h2>
+    <p class="ap" style="font-size:52px;font-weight:800">Mande “quero entrar”<br>para o <span data-cfg="nome">Yago</span>.</p>
+    <p class="nt" style="position:static;margin-top:36px;width:760px;color:var(--noite)">Usamos seu contato só para avisar da abertura do cadastro.</p>
+  </div>
+  <div class="contact" style="left:960px;top:110px;width:840px">
+    <h3>Fale com o <span data-cfg="nome">Yago</span>.</h3>
+    <p class="sub">Estou montando o Webag.</p>
+    <div class="crow"><span class="lbl" style="font-size:56px;margin-bottom:18px">WhatsApp</span>
+      <a data-if="has:whatsapp" data-href="wa" class="val" style="font-size:64px;line-height:1.1;color:var(--noite);text-decoration:none"><span data-cfg="whatsappFmt"></span></a>
+      <span data-if="!has:whatsapp" class="val blank" style="height:128px;border-bottom-width:5px"></span>
+    </div>
+    <div data-if="has:qrWhatsapp" style="margin-top:30px"><img data-qr alt="QR do WhatsApp" style="width:300px;height:300px"></div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve · Francisco Morato e região</b></div>
+</section>
+
+<!-- ================= DIVISOR ================= -->
+<section class="slide noite" id="parte2">
+  <div class="tb" style="left:120px;top:110px;width:1680px">
+    <p style="font:800 72px/1 var(--disp);letter-spacing:-.03em;color:var(--lima)">Parte 2.</p>
+    <h2 style="--ts:180px;margin-top:20px"><span class="ln">Guia de início.</span></h2>
+    <p class="ap" style="font-size:56px">Para consultar depois.</p>
+  </div>
+  <div class="steps" style="left:120px;top:640px">
+    <div class="st6"><b>1</b><span>Cadastrar a loja</span></div>
+    <div class="st6"><b>2</b><span>Produtos</span></div>
+    <div class="st6"><b>3</b><span>Preço e estoque</span></div>
+    <div class="st6"><b>4</b><span>Receber pedido</span></div>
+    <div class="st6"><b>5</b><span>Pronto para coleta</span></div>
+    <div class="st6"><b>6</b><span>Suas vendas</span></div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- G1. Cadastrar a loja. SEM TELA: as capturas P1-1..P1-4 (cadastro em 4 etapas) não existem (mapa em v3.js = null). As 4 etapas viram numeração em tipografia, com o texto do roteiro.
+     Quando existirem, colocar de volta 4 .cap data-cap="P1-1".."P1-4" e reduzir o bloco de texto. Sem lista de documentos (J4/V7) nem prazo de análise. -->
+<section class="slide" id="g1">
+  <div class="tb" style="left:120px;top:70px;width:1680px">
+    <h2 style="--ts:150px"><span class="ln">Cadastre sua loja</span><span class="ln">em quatro <span class="mark">etapas.</span></span></h2>
+  </div>
+  <div class="steps light" style="left:120px;top:440px;width:1680px">
+    <div class="st6"><b>1</b><span>Quem vai vender</span></div>
+    <div class="st6"><b>2</b><span>Sobre a loja</span></div>
+    <div class="st6"><b>3</b><span>Documentos</span></div>
+    <div class="st6"><b>4</b><span>Onde você recebe</span></div>
+  </div>
+  <p class="ap s" style="position:absolute;left:120px;top:700px;width:1560px;font-size:46px">Depois o Webag confere. Faltou algo? O painel mostra o que corrigir.</p>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+<!-- G2. Produtos, o jeito rápido. P3 (novo produto, em 2 peças) e P6 (passo "Tirar as fotos" do Adicionar vários). Produto só abre COM A LOJA APROVADA (catalog-gate, 409 STORE_NOT_APPROVED).
+     Rascunho guardado por 30 dias (RN-Q2). P3 sem a linha "Você recebe cerca de R$..." (V2 não confirmado). -->
+<section class="slide" id="g2">
+  <div class="tb" style="left:120px;top:60px;width:1200px">
+    <h2 style="--ts:110px"><span class="ln">Foto, nome e preço.</span><span class="ln"><span class="mark">Ou cole a lista.</span></span></h2>
+  </div>
+  <span class="tag" style="left:1380px;top:84px">Com a loja aprovada</span>
+  <p class="cp" style="left:1360px;top:190px;width:440px">O que você não terminar fica em rascunho.</p>
+  <p class="cp" style="left:120px;top:280px;width:780px">Um produto: toque em Novo produto, tire a foto, escreva nome e preço.</p>
+  <p class="cp" style="left:960px;top:280px;width:780px">Vários: cole a lista (até 100 linhas), confira e tire as fotos.</p>
+  <!-- P3 em 2 peças: os botões de foto e, pulando a linha "A câmera não abriu? Como liberar", nome e preço. A linha "Você recebe cerca de ..." fica fora (V2). -->
+  <div class="cap" style="left:120px;top:380px;width:780px;height:560px;overflow:hidden">
+    <div class="cap mob nosh" data-cap="P3" style="left:0;top:0;width:780px;height:224px;border-radius:0;--s:2;--cx:0;--cy:358"><div class="shot"><img alt="Painel do lojista: botões Mais uma foto e Escolher da galeria"></div></div>
+    <div class="cap mob nosh" data-cap="P3" style="left:0;top:224px;width:780px;height:336px;border-radius:0;--s:2;--cx:0;--cy:538"><div class="shot"><img alt="Painel do lojista: novo produto com nome e preço"></div></div>
+  </div>
+  <div class="cap mob" data-cap="P6" style="left:960px;top:380px;width:780px;height:560px;--s:2;--cx:0;--cy:138"><div class="shot"><img alt="Painel do lojista: passo Tirar as fotos, com a lista de produtos criada"></div></div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+<!-- G3. Preço e estoque. P8 (prévia) e P9 (aviso "Desfazer"), computador. Reajuste em massa e desfazer = R1.3 (DEC-132): só imprimir depois do aceite do QA.
+     Só o dono do catálogo faz preço em massa (isCatalogOwner). Telas de computador: recorte mostra só um trecho (zoom 1,9). -->
+<section class="slide" id="g3">
+  <div class="tb" style="left:120px;top:60px;width:1680px">
+    <h2 style="--ts:110px"><span class="ln">Mudou o preço?</span><span class="ln"><span class="mark">Ajuste vários de uma vez.</span></span></h2>
+  </div>
+  <!-- Recorte do modal "Mudar preço": o "(você recebe R$ ...)" de cada linha fica fora (corte) e sob tarja branca por segurança. -->
+  <div class="cap desk" data-cap="P8" style="left:120px;top:330px;width:804px;height:564px;--s:2.4;--cx:410;--cy:405"><div class="shot"><img alt="Painel do lojista: aumentar o preço de 3 produtos, com a prévia">
+    <i class="hd" style="--x:692.5;--y:538;--w:60;--h:26;--c:#fff"></i><i class="hd" style="--x:698;--y:567;--w:60;--h:26;--c:#fff"></i><i class="hd" style="--x:716;--y:596;--w:60;--h:26;--c:#fff"></i></div></div>
+  <div class="cap desk" data-cap="P9" style="left:960px;top:330px;width:840px;height:168px;--s:1.68;--cx:335;--cy:40"><div class="shot"><img alt="Painel do lojista: aviso com o botão Desfazer"></div></div>
+  <p class="cp" style="left:960px;top:560px;width:840px;font-weight:600;font-size:38px;line-height:1.3">Marque os produtos, escolha +10% ou +R$ 5 e veja a prévia. Errou? Desfaça em até 10 minutos.</p>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+<!-- G4. Receber pedido. P10 (a mesma do L3, agora mais da tela). Sem prazo de aceite (V4). -->
+<section class="slide" id="g4">
+  <div class="tb" style="left:120px;top:80px;width:720px">
+    <h2 style="--ts:120px"><span class="ln">Chegou</span><span class="ln">pedido?</span><span class="ln">Confira</span><span class="ln"><span class="mark">e aceite.</span></span></h2>
+    <p class="ap s" style="font-size:44px">O painel mostra os itens e o total. Não pode atender? Recuse.</p>
+  </div>
+  <div class="cap mob pa nosh" data-cap="P10" style="left:940px;top:240px;width:872px;height:206px;border-radius:59px 59px 0 0;--s:2.45;--cx:17;--cy:386"><div class="shot"><img alt="Painel do lojista: pedido novo, tipo de entrega e itens"><i class="hd" style="--x:118;--y:396;--w:112;--h:30;--c:#1d1721"></i></div></div>
+  <div class="cap mob nosh" data-cap="P10" style="left:940px;top:446px;width:872px;height:130px;border-radius:0;--s:2.45;--cx:17;--cy:513"><div class="shot"><img alt="Painel do lojista: total do pedido"></div></div>
+  <div class="cap mob pb nosh" data-cap="P10" style="left:940px;top:576px;width:872px;height:211px;border-radius:0 0 59px 59px;--s:2.45;--cx:17;--cy:654"><div class="shot"><img alt="Painel do lojista: botões Aceitar pedido e Recusar"></div></div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+<!-- G5. Pronto para coleta [J8]. P11 (pedido em separação) e P12 (a caixa). Sem horário e sem "até 2 h". Texto pela flag entregaWebag. -->
+<section class="slide" id="g5">
+  <div class="tb" style="left:120px;top:60px;width:1680px">
+    <h2 style="--ts:110px"><span class="ln">Separou? Marque</span><span class="ln"><span class="mark">pronto para coleta.</span></span></h2>
+    <p class="ap s" data-if="entregaWebag" style="margin-top:26px;font-size:40px">Diga quantos volumes. O motoboy do Webag busca na loja <span class="mark">em breve</span>.</p>
+    <p class="ap s" data-if="!entregaWebag" style="margin-top:26px;font-size:40px">Diga quantos volumes. A loja ou um motoboy parceiro entrega.</p>
+  </div>
+  <!-- P11 (em separação) e a caixa P12 (volumes) não foram capturadas (o detalhe do pedido traz dados do cliente): o cartão "Pronto para coleta" da lista, em 2 peças, sem a linha "Pago no app". -->
+  <div class="cap" style="left:120px;top:400px;width:1074px;height:402px;overflow:hidden;border-radius:72px">
+    <div class="cap mob nosh" data-cap="P12" style="left:0;top:0;width:1074px;height:132px;border-radius:0;--s:3;--cx:16;--cy:602"><div class="shot"><img alt="Painel do lojista: pedido com a etiqueta Pronto para coleta"><i class="hd" style="--x:16;--y:574;--w:360;--h:34;--c:#f2f0f5"></i></div></div>
+    <div class="cap mob nosh" data-cap="P12" style="left:0;top:132px;width:1074px;height:270px;border-radius:0;--s:3;--cx:16;--cy:676"><div class="shot"><img alt="Painel do lojista: itens e total do pedido pronto para coleta"></div></div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+<!-- G6. Suas vendas. Selo "Exemplo". Padrão (contaDeExemplo false): só o cartão Vendas do Resumo, sem comissão, sem "Você recebe" e sem "cai na sua conta" (V2 e V3 pendentes). -->
+<section class="slide" id="g6">
+  <div class="tb" style="left:120px;top:60px;width:1680px">
+    <h2 data-if="!contaDeExemplo" style="--ts:110px"><span class="ln">Veja suas vendas,</span><span class="ln"><span class="mark">pedido a pedido.</span></span></h2>
+    <h2 data-if="contaDeExemplo" style="--ts:110px"><span class="ln"><span class="mark">Veja quanto você recebeu.</span></span></h2>
+    <p class="ap s" data-if="!contaDeExemplo" style="margin-top:24px">Resumo do período e extrato de cada pedido, no painel.</p>
+    <p class="ap s" data-if="contaDeExemplo" style="margin-top:24px">Vendas, comissão e o que cai na sua conta, com extrato por pedido.</p>
+  </div>
+  <div data-if="!contaDeExemplo">
+    <!-- Só o cartão "Vendas" do Resumo (P13): R$ 1.000,00 em 5 pedidos (Moda Passo Firme, pedidos criados pelo fluxo normal; ver capturas-v3/gerador/vendas-redondas.mjs). Sem "Você recebe" nem comissão. -->
+    <div class="cap desk" data-cap="P13" style="left:120px;top:440px;width:1664px;height:493px;--s:3.2;--cx:326;--cy:387"><div class="shot"><img alt="Painel do lojista: cartão Vendas, R$ 1.000,00 em 5 pedidos"></div><span class="xtag">Exemplo</span></div>
+  </div>
+  <div data-if="contaDeExemplo">
+    <!-- Com a flag ligada: os cartões Vendas e Você recebe do Resumo (a linha "Depois da comissão e da tarifa" fica visível). Só com V2 e V3 resolvidos. -->
+    <div class="cap desk" data-cap="P13" style="left:120px;top:440px;width:1079px;height:336px;--s:2.1;--cx:328;--cy:385"><div class="shot"><img alt="Painel do lojista: vendas do dia"></div><span class="xtag">Exemplo</span></div>
+    <div class="cap desk" data-cap="P13" style="left:1260px;top:440px;width:540px;height:336px;--s:2.1;--cx:1126;--cy:385"><div class="shot"><img alt="Painel do lojista: quanto você recebe"></div></div>
+  </div>
+  <div class="foot abs" style="left:120px;bottom:56px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b><i></i><span class="qa">Dúvida? WhatsApp do <span data-cfg="nome">Yago</span>: <span data-if="has:whatsapp" data-cfg="whatsappFmt"></span><span data-if="!has:whatsapp" class="wl"></span></span></div>
+</section>
+
+
+<script>window.V3 = { capBase: "capturas-v3/", capExt: ".png" };</script>
+<script src="v3.js"></script>
+</body>
+</html>

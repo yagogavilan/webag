@@ -15,9 +15,20 @@ const closing = (e: OrderEvent): string => (e.reason ? ` Motivo: ${e.reason}.` :
 export function customerOrderNotice(e: OrderEvent, storeName: string): Notice | null {
   const data = { type: 'order', orderId: e.orderId };
   if (e.notice === 'accept_reminder') return null; // lembrete de aceite é só da loja
+  // SEC-235: a falta registrada é avisada, com o caminho da revisão (LGPD art. 20). Sem dado pessoal no push.
+  if (e.absence) {
+    const what = e.absence.reason === 'nobody_home' ? `A loja registrou que não havia ninguém para receber o pedido ${e.number}.` : `O pedido ${e.number} foi cancelado porque não foi retirado no prazo.`;
+    const blocked = e.absence.blockedInStore ? ' Por enquanto você não consegue fazer novos pedidos nesta loja.' : '';
+    return {
+      push: { title: e.absence.reason === 'nobody_home' ? 'Não houve quem recebesse' : 'Pedido não retirado', body: `Pedido ${e.number}. Não foi isso? Abra o pedido e peça uma revisão.${blocked}`, data },
+      email: { subject: `Pedido ${e.number}: falta registrada`, text: `${what}${blocked}
+Se não foi isso, abra o pedido no app e toque em pedir revisão: uma pessoa da Webag vai analisar.
+Nada foi cobrado.` },
+    };
+  }
   if (e.notice === 'pickup_reminder') {
     const until = e.pickupUntil ? e.pickupUntil.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : 'amanhã';
-    return { push: { title: 'Seu pedido espera por você', body: `Retire o pedido ${e.number} até ${until}. Depois disso ele é cancelado e o valor devolvido.`, data } };
+    return { push: { title: 'Seu pedido espera por você', body: `Retire o pedido ${e.number} até ${until}. Depois disso ele é cancelado${e.direct ? '' : ' e o valor devolvido'}.`, data } };
   }
   // RN-19 4b/4c: textos neutros (não culpam loja nem motoboy, não admitem culpa jurídica); sem dado pessoal no push.
   if (e.notice === 'late') return { push: { title: 'Seu pedido está demorando mais que o previsto', body: 'Já estamos cuidando disso. Se precisar, fale com a gente.', data } };
@@ -36,12 +47,13 @@ export function customerOrderNotice(e: OrderEvent, storeName: string): Notice | 
     case 'received':
       return {
         push: { title: 'Pedido recebido', body: `Pedido ${e.number} recebido. A loja já foi avisada.`, data },
-        email: { subject: `Pedido ${e.number} recebido`, text: `Recebemos o pagamento do pedido ${e.number} e avisamos ${storeName}. Você acompanha tudo pelo app.` },
+        // WB-400 C8: sem pagamento no app, nenhum texto diz "pago", "pagamento recebido" nem "estorno".
+        email: { subject: `Pedido ${e.number} recebido`, text: e.direct ? `Recebemos o pedido ${e.number} e avisamos ${storeName}. Período de teste: nada será cobrado. Você acompanha tudo pelo app.` : `Recebemos o pagamento do pedido ${e.number} e avisamos ${storeName}. Você acompanha tudo pelo app.` },
       };
     case 'accepted':
       return { push: { title: 'Pedido aceito', body: `${storeName} aceitou o pedido ${e.number}.`, data } };
     case 'out_for_delivery':
-      return { push: { title: 'Saiu para entrega', body: `Seu pedido ${e.number} saiu para entrega.`, data } };
+      return { push: { title: 'Saiu para entrega', body: e.direct ? `${storeName} está levando o seu pedido ${e.number}.` : `Seu pedido ${e.number} saiu para entrega.`, data } };
     case 'ready_for_pickup':
       return { push: { title: 'Pronto para retirar', body: `Pedido ${e.number} pronto. Mostre o código no app.`, data } };
     case 'delivered':
@@ -51,8 +63,8 @@ export function customerOrderNotice(e: OrderEvent, storeName: string): Notice | 
     case 'expired': {
       const word = e.to === 'cancelled' ? 'cancelado' : e.to === 'refused' ? 'recusado pela loja' : 'expirado';
       return {
-        push: { title: `Pedido ${word}`, body: `Pedido ${e.number} ${word}.${closing(e)} Se houve pagamento, o estorno foi iniciado.`, data },
-        email: { subject: `Pedido ${e.number} ${word}`, text: `O pedido ${e.number} foi ${word}.${closing(e)}\nSe houve pagamento, o estorno foi iniciado e volta pela mesma forma de pagamento.` },
+        push: { title: `Pedido ${word}`, body: `Pedido ${e.number} ${word}.${closing(e)} ${e.direct ? 'Nada foi cobrado.' : 'Se houve pagamento, o estorno foi iniciado.'}`, data },
+        email: { subject: `Pedido ${e.number} ${word}`, text: `O pedido ${e.number} foi ${word}.${closing(e)}\n${e.direct ? 'Nada foi cobrado.' : 'Se houve pagamento, o estorno foi iniciado e volta pela mesma forma de pagamento.'}` },
       };
     }
     default:
@@ -65,7 +77,7 @@ export function storeOrderNotice(e: OrderEvent): Notice | null {
   // BUG-017 / HIP-008: lembrete de pedido pago sem aceite (`loja_aceite_lembrete_min`).
   if (e.notice === 'accept_reminder') return { push: { title: 'Pedido esperando aceite', body: `O pedido ${e.number} ainda não foi aceito. Aceite ou recuse antes que ele seja cancelado.`, data: { type: 'store_order', orderId: e.orderId, storeId: e.storeId } } };
   if (e.to !== 'received' || e.from !== 'awaiting_payment') return null;
-  return { push: { title: 'Novo pedido', body: `Pedido ${e.number} pago. Aceite em poucos minutos.`, data: { type: 'store_order', orderId: e.orderId, storeId: e.storeId } } };
+  return { push: { title: 'Novo pedido', body: e.direct ? `Pedido ${e.number} (teste: não cobrar). Aceite em poucos minutos.` : `Pedido ${e.number} pago. Aceite em poucos minutos.`, data: { type: 'store_order', orderId: e.orderId, storeId: e.storeId } } };
 }
 
 export interface StoreOrderEmailContext {
@@ -79,6 +91,8 @@ export interface StoreOrderEmailContext {
   now: Date;
   /** Link do pedido no painel do lojista. */
   panelUrl: string;
+  /** Pedido sem pagamento no app (ADR-021): sem "pago" nem "estornado", e a entrega é da própria loja. */
+  direct?: boolean;
 }
 
 const MAX_EMAIL_ITEMS = 5;
@@ -101,19 +115,19 @@ export function storeOrderEmail(c: StoreOrderEmailContext): { subject: string; t
   });
   const hidden = c.items.length - MAX_EMAIL_ITEMS;
   if (hidden > 0) lines.push(`- e mais ${hidden} ${hidden === 1 ? 'item' : 'itens'}`);
-  const mode = c.mode === 'delivery' ? 'Entrega pela Webag' : 'Retirada na loja';
+  const mode = c.mode === 'delivery' ? (c.direct ? 'Entrega pela loja' : 'Entrega pela Webag') : 'Retirada na loja';
   const deadline = `Aceite até ${formatClockBr(c.acceptBy)} (horário de Brasília)`;
   const footer = 'Para parar de receber este e-mail, desligue o aviso de pedido por e-mail em Minha loja, nas configurações do painel.';
   if (c.kind === 'new') {
     return {
       subject: `Novo pedido ${c.number} em ${c.storeName}: aceite em até ${minutesLeft} min`,
       text: [
-        `Novo pedido pago em ${c.storeName}.`,
+        c.direct ? `Novo pedido em ${c.storeName}. Pedido de teste: não cobrar.` : `Novo pedido pago em ${c.storeName}.`,
         '',
         `Pedido ${c.number} (${mode})`,
         ...lines,
         '',
-        `${deadline}, em ${minutesLeft} min. Sem resposta até lá o pedido é cancelado e o cliente é estornado.`,
+        `${deadline}, em ${minutesLeft} min. Sem resposta até lá o pedido é cancelado${c.direct ? '' : ' e o cliente é estornado'}.`,
         '',
         `Abrir o pedido no painel: ${c.panelUrl}`,
         '',
@@ -126,7 +140,7 @@ export function storeOrderEmail(c: StoreOrderEmailContext): { subject: string; t
     text: [
       `O pedido ${c.number} de ${c.storeName} ainda não foi aceito.`,
       '',
-      `${deadline}: faltam ${minutesLeft} min. Depois disso o pedido é cancelado e o cliente é estornado.`,
+      `${deadline}: faltam ${minutesLeft} min. Depois disso o pedido é cancelado${c.direct ? '' : ' e o cliente é estornado'}.`,
       ...lines,
       '',
       `Aceitar ou recusar agora: ${c.panelUrl}`,

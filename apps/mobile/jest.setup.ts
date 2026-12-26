@@ -105,4 +105,7 @@ jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
 
 // WB-121: a sacola e o checkout consultam o modo manutenção; nos testes a rede real nunca entra (cada teste que precisa liga o aviso com seu próprio mock).
-jest.mock('./src/api/config-api', () => ({ fetchMaintenance: async () => ({ active: false, message: null, expectedBackAt: null }) }));
+jest.mock('./src/api/config-api', () => ({
+  fetchMaintenance: async () => ({ active: false, message: null, expectedBackAt: null }),
+  fetchAppVersion: async () => ({ platform: 'android', minVersion: null, latestVersion: null, downloadUrl: null, updateRequired: false, updateAvailable: false }),
+}));

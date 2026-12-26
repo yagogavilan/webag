@@ -449,6 +449,55 @@
       "when": 1795377034068,
       "tag": "0063_r1_bulk_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795393639610,
+      "tag": "0064_r2_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795393640692,
+      "tag": "0065_r2_dashboards_catalog_interest",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795395386091,
+      "tag": "0066_r2_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798181216080,
+      "tag": "0067_v12_direct_to_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798189505436,
+      "tag": "0068_v12_security_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798191436179,
+      "tag": "0069_v12_notices_promos",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798195641416,
+      "tag": "0070_v12_round_c",
+      "breakpoints": true
     }
   ]
 }

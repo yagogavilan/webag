@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { DRIZZLE, type Db, type DbOrTx } from '../../platform/database/database.module.js';
+import { DRIZZLE, type Db, type DbOrTx, type Tx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { ledgerEntries, ledgerTransactions } from './db/schema.js';
 import type { OrderFinance } from './domain/commission.js';
@@ -50,6 +50,15 @@ export class LedgerService {
     return true;
   }
 
+  /**
+   * Serializa estorno, chargeback e cobertura do MESMO pedido até o fim da transação de quem chama (por isso o tipo exige `Tx`: fora de
+   * transação a trava soltaria no fim do próprio comando). Trava consultiva, e não
+   * `FOR UPDATE` na venda: o razão é append-only, o papel da API (`webag_app`) não tem `UPDATE` nele e o `FOR UPDATE` exige (BUG-056).
+   */
+  private async lockOrder(tx: Tx, orderId: string): Promise<void> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ledger:${orderId}`}, 0))`);
+  }
+
   async hasSale(orderId: string, exec: DbOrTx = this.db): Promise<boolean> {
     const [row] = await exec.select({ id: ledgerTransactions.id }).from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, orderId), eq(ledgerTransactions.kind, 'sale')));
     return row !== undefined;
@@ -67,14 +76,14 @@ export class LedgerService {
 
   /**
    * Estorno confirmado pelo provedor. `refundKey` é a chave de idempotência do estorno (a mesma do `payment_refunds`).
-   * Trava a venda (`FOR UPDATE`) para serializar estornos do mesmo pedido e lê o já estornado dentro da transação.
+   * Trava o pedido (`lockOrder`) para serializar estornos e lê o já estornado dentro da transação.
    */
-  async recordRefund(tx: DbOrTx, input: { orderId: string; refundCents: number; refundKey: string; reason?: string }): Promise<boolean> {
+  async recordRefund(tx: Tx, input: { orderId: string; refundCents: number; refundKey: string; reason?: string }): Promise<boolean> {
+    await this.lockOrder(tx, input.orderId);
     const [sale] = await tx
       .select()
       .from(ledgerTransactions)
-      .where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale')))
-      .for('update');
+      .where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale')));
     if (!sale) throw errors.conflict('LEDGER_SALE_NOT_FOUND', 'Pedido sem venda lançada', 'O estorno só é lançado depois da venda.');
     const dedupeKey = `refund:${input.orderId}:${input.refundKey}`;
     const [existing] = await tx.select({ id: ledgerTransactions.id }).from(ledgerTransactions).where(eq(ledgerTransactions.dedupeKey, dedupeKey));
@@ -89,8 +98,9 @@ export class LedgerService {
    * I2: chargeback. O provedor debitou o valor ainda não devolvido; para o ledger é um estorno forçado (a comissão e as taxas voltam
    * e a loja fica devendo a parte dela), lançado como `adjustment` com chave única por pedido. A tarifa do provedor não volta.
    */
-  async recordChargeback(tx: DbOrTx, input: { orderId: string; reason?: string }): Promise<boolean> {
-    const [sale] = await tx.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale'))).for('update');
+  async recordChargeback(tx: Tx, input: { orderId: string; reason?: string }): Promise<boolean> {
+    await this.lockOrder(tx, input.orderId);
+    const [sale] = await tx.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale')));
     if (!sale) return false;
     const dedupeKey = `chargeback:${input.orderId}`;
     const [existing] = await tx.select({ id: ledgerTransactions.id }).from(ledgerTransactions).where(eq(ledgerTransactions.dedupeKey, dedupeKey));
@@ -106,8 +116,9 @@ export class LedgerService {
    * Cobertura da Webag (DEC-020a): o provedor não concluiu o estorno e a Webag devolveu o valor ao cliente com dinheiro dela.
    * Mesmas partes do estorno (comissão e taxa voltam, a loja fica devendo), mas sai de `webag_coverage_cash`, não do provedor.
    */
-  async recordCoverage(tx: DbOrTx, input: { orderId: string; coverageCents: number; coverageKey: string; reason?: string }): Promise<boolean> {
-    const [sale] = await tx.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale'))).for('update');
+  async recordCoverage(tx: Tx, input: { orderId: string; coverageCents: number; coverageKey: string; reason?: string }): Promise<boolean> {
+    await this.lockOrder(tx, input.orderId);
+    const [sale] = await tx.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, input.orderId), eq(ledgerTransactions.kind, 'sale')));
     if (!sale) throw errors.conflict('LEDGER_SALE_NOT_FOUND', 'Pedido sem venda lançada', 'A cobertura só é lançada depois da venda.');
     const dedupeKey = `coverage:${input.orderId}:${input.coverageKey}`;
     const [existing] = await tx.select({ id: ledgerTransactions.id }).from(ledgerTransactions).where(eq(ledgerTransactions.dedupeKey, dedupeKey));
@@ -167,7 +178,7 @@ export class LedgerService {
   }
 
   /** Devolvido ao cliente, por estorno do provedor, cobertura da Webag OU chargeback (base das partes proporcionais). */
-  private async refundedCents(tx: DbOrTx, orderId: string): Promise<number> {
+  async refundedCents(tx: DbOrTx, orderId: string): Promise<number> {
     const [row] = await tx
       .select({ total: sql<string>`coalesce(sum(case when ${ledgerEntries.account} in ('provider_clearing', 'webag_coverage_cash') and ${ledgerEntries.direction} = 'credit' then ${ledgerEntries.amountCents} else 0 end), 0)` })
       .from(ledgerEntries)

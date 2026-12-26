@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { parameters } from '../src/platform/database/schema.js';
 import { CommissionService } from '../src/modules/finance/commission.service.js';
 import { LedgerService } from '../src/modules/finance/ledger.service.js';
+import type { Db } from '../src/platform/database/database.module.js';
 import { computeOrderFinance } from '../src/modules/finance/domain/commission.js';
 import { ledgerEntries, ledgerTransactions } from '../src/modules/finance/db/schema.js';
 import { auditLog } from '../src/platform/database/schema.js';
@@ -14,6 +15,19 @@ async function dbRejects(promise: PromiseLike<unknown>, pattern: RegExp): Promis
   const error = (await promise.then(() => null, (e: unknown) => e)) as { message?: string; cause?: { message?: string } } | null;
   expect(error, 'esperava erro do banco').not.toBeNull();
   expect(`${error?.cause?.message ?? ''} ${error?.message ?? ''}`).toMatch(pattern);
+}
+
+/**
+ * Revisão v1.2 §9.7-3 (verificado pelo `typecheck`, nunca executado): estorno, chargeback e cobertura só aceitam transação. Fora dela a
+ * trava consultiva do pedido solta no fim do próprio comando e a serialização some sem erro.
+ */
+export function ledgerRequiresTransaction(ledger: LedgerService, db: Db): void {
+  // @ts-expect-error `Db` não é transação
+  void ledger.recordRefund(db, { orderId: '', refundCents: 1, refundKey: '' });
+  // @ts-expect-error `Db` não é transação
+  void ledger.recordChargeback(db, { orderId: '' });
+  // @ts-expect-error `Db` não é transação
+  void ledger.recordCoverage(db, { orderId: '', coverageCents: 1, coverageKey: '' });
 }
 
 describe('Finanças: comissão por loja/categoria e ledger de dupla entrada (WB-105, WB-111, WB-156, SEC-041)', () => {
@@ -122,10 +136,10 @@ describe('Finanças: comissão por loja/categoria e ledger de dupla entrada (WB-
     it('SEC-041: a aplicação não atualiza, apaga nem trunca lançamentos', async () => {
       const orderId = randomUUID();
       await ctx.db.transaction((tx) => ledger.recordSale(tx, { orderId, storeId, attemptId: null, finance: finance() }));
-      await dbRejects(ctx.db.execute(sql`update ledger_entries set amount_cents = 1 where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`delete from ledger_entries where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`update ledger_transactions set kind = 'adjustment' where order_id = ${orderId}`), /append-only/);
-      await dbRejects(ctx.db.execute(sql`truncate ledger_entries`), /append-only/);
+      await dbRejects(ctx.db.execute(sql`update ledger_entries set amount_cents = 1 where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`delete from ledger_entries where transaction_id in (select id from ledger_transactions where order_id = ${orderId})`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`update ledger_transactions set kind = 'adjustment' where order_id = ${orderId}`), /append-only|permission denied/); // webag_app nem tem o privilégio
+      await dbRejects(ctx.db.execute(sql`truncate ledger_entries`), /append-only|permission denied/); // webag_app nem tem o privilégio
       expect((await ledger.verifyOrder(orderId)).ok).toBe(true);
     });
 

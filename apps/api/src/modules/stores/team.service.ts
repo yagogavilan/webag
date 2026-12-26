@@ -9,7 +9,7 @@ import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { MailService } from '../../platform/mail/mail.service.js';
 import { staffInviteEmail } from '../../platform/mail/templates.js';
-import { ParametersService } from '../admin/index.js';
+import { ParametersService, TestAccessService } from '../admin/index.js';
 import { invitations, storeMembers, userRoles, users } from '../identity/db/schema.js';
 import { PasswordService, SessionService } from '../identity/index.js';
 import { storeActivity, type stores } from './db/schema.js';
@@ -27,6 +27,7 @@ export class TeamService {
     private readonly sessions: SessionService,
     private readonly passwords: PasswordService,
     private readonly params: ParametersService,
+    private readonly testAccess: TestAccessService,
   ) {}
 
   private validatePermissions(permissions: string[]): string[] {
@@ -95,12 +96,13 @@ export class TeamService {
 
   /** Convite aceito: conta nova nasce com e-mail confirmado (o clique prova a posse, R-09e); conta existente confirma a senha. */
   async accept(input: { token: string; password: string }, ctx: RequestContext) {
+    const closed = await this.testAccess.closed(); // SEC-234: conta nova de funcionário também precisa estar na lista
     const gone = () => errors.gone('INVITATION_INVALID', 'Convite inválido', 'Peça um novo convite.');
     return this.db.transaction(async (tx) => {
       const [invite] = await tx.select().from(invitations).where(eq(invitations.tokenHash, sha256Hex(input.token))).for('update');
       if (!invite || invite.kind !== 'store_staff' || invite.usedAt || invite.revokedAt || invite.expiresAt <= new Date()) throw gone();
       const payload = invite.payload as { storeId: string; permissions: string[] };
-      const [existing] = await tx.select().from(users).where(eq(users.email, invite.email));
+      const [existing] = await tx.select().from(users).where(eq(users.email, invite.email)).for('update'); // SEC-241: "corrigir e-mail" espera esta transação
       let userId: string;
       if (existing) {
         if (!(await this.passwords.verify(existing.passwordHash, input.password))) throw new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos', { detail: 'E-mail ou senha incorretos.' });
@@ -108,6 +110,7 @@ export class TeamService {
         if (member) throw this.cannotInvite();
         userId = existing.id;
         if (!existing.emailVerifiedAt) await tx.update(users).set({ emailVerifiedAt: new Date(), updatedAt: new Date() }).where(eq(users.id, existing.id));
+        await this.testAccess.claimVerified(tx, existing.id, invite.email);
       } else {
         this.passwords.assertPolicy(input.password, await this.params.getNumber('senha_min'));
         const [created] = await tx
@@ -115,6 +118,8 @@ export class TeamService {
           .values({ email: invite.email, name: invite.name, passwordHash: await this.passwords.hash(input.password), emailVerifiedAt: new Date(), passwordChangedAt: new Date() })
           .returning({ id: users.id });
         if (!created) throw new Error('Falha ao criar a conta');
+        await this.testAccess.assertCanSignup(tx, closed, invite.email);
+        await this.testAccess.claimVerified(tx, created.id, invite.email); // o clique no convite de equipe já provou a posse do e-mail
         await tx.insert(userRoles).values({ userId: created.id, role: 'customer' });
         userId = created.id;
       }

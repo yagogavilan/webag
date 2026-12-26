@@ -26,9 +26,9 @@ describe('DEC-072: regras alinhadas ao código', () => {
     }
   });
 
-  it('comissão padrão nasce em 15% e as tarifas estimadas do provedor têm padrão (PIX 0,99%, cartão 4,98%) e faixa', async () => {
+  it('comissão padrão nasce em 10% (DEC-154) e as tarifas estimadas do provedor têm padrão (PIX 0,99%, cartão 4,98%) e faixa', async () => {
     const list = (await ctx.http.get('/v1/admin/parameters').set(bearer(superAdmin.accessToken)).expect(200)).body.data as { key: string; default: number; min: number; max: number }[];
-    expect(list.find((p) => p.key === 'comissao_padrao_pct')).toMatchObject({ default: 15 });
+    expect(list.find((p) => p.key === 'comissao_padrao_pct')).toMatchObject({ default: 10 });
     expect(list.find((p) => p.key === 'taxa_provedor_pix_pct')).toMatchObject({ default: 0.99, min: 0 });
     expect(list.find((p) => p.key === 'taxa_provedor_cartao_pct')).toMatchObject({ default: 4.98, min: 0 });
     expect((await put('taxa_provedor_pix_pct', 11)).status).toBe(422);

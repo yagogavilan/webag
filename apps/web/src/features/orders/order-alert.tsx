@@ -6,14 +6,14 @@ import { useState } from 'react';
 import { Banner, Button, Dialog } from '@/components/ui';
 import { ordersApi, ordersKeys, type StoreOrderSummary } from '@/lib/api/orders';
 import { formatCents } from '@/lib/format';
-import { attributesText, formatCountdown } from '@/lib/orders/status';
+import { attributesText, formatCountdown, isDirect } from '@/lib/orders/status';
 import { ltid } from '@/lib/testid';
 import { useNow } from '@/lib/use-now';
 import { useOnline } from '@/lib/use-online';
 import { useOrdersRuntime } from './orders-runtime';
 import s from './orders.module.css';
 import { RejectFields, useRejectForm } from './reject-form';
-import { ModeBadge } from './status-badge';
+import { ModeBadge, TestOrderBadge } from './status-badge';
 import { useOrderActions } from './use-order-actions';
 
 const T = (id: string) => ltid('alert', id);
@@ -94,7 +94,7 @@ function OrderAlert({ order, queue }: { order: StoreOrderSummary; queue: number 
       {rejecting ? (
         <>
           <p className="wb-text-body" style={{ margin: 0 }}>
-            Pedido {order.number}. O cliente recebe o valor de volta.
+            Pedido {order.number}. {isDirect(order) ? 'O cliente é avisado. Nada foi cobrado.' : 'O cliente recebe o valor de volta.'}
           </p>
           <RejectFields form={reject} />
         </>
@@ -112,7 +112,8 @@ function OrderAlert({ order, queue }: { order: StoreOrderSummary; queue: number 
             {order.itemCount} {order.itemCount === 1 ? 'item' : 'itens'}
           </p>
           <div>
-            <ModeBadge mode={order.mode} />
+            <ModeBadge mode={order.mode} deliveryBy={order.deliveryBy} />
+            {isDirect(order) ? <> <TestOrderBadge /></> : null}
           </div>
           {detail.data ? (
             <ul className={s.alertItems} aria-label="Itens do pedido">

@@ -7,6 +7,7 @@ import { errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../../platform/http/pagination.js';
 import { MailService } from '../../platform/mail/mail.service.js';
 import { AuditService, ParametersService } from '../admin/index.js';
+import { NoticesService } from '../notices/index.js';
 import { businessDeadline } from '../stores/index.js';
 import { type ReportTarget } from './db/schema.js';
 
@@ -26,6 +27,7 @@ export class ContentReportsService {
     private readonly audit: AuditService,
     private readonly params: ParametersService,
     private readonly mail: MailService,
+    private readonly notices: NoticesService,
   ) {}
 
   // ------------------------------------------------------------------ cliente
@@ -34,6 +36,8 @@ export class ContentReportsService {
   private async ownerStoreId(type: ReportTarget, id: string): Promise<string | null> {
     if (type === 'store') return (await this.db.select({ id: t.stores.id }).from(t.stores).where(and(eq(t.stores.id, id), eq(t.stores.status, 'approved'))))[0]?.id ?? null;
     if (type === 'product') return (await this.db.select({ id: t.products.storeId }).from(t.products).where(eq(t.products.id, id)))[0]?.id ?? null;
+    // v1.2 (WB-416 C1): só aviso que está no ar.
+    if (type === 'store_notice') return this.notices.one(id).then((n) => n.storeId, () => null);
     return (await this.db.select({ id: t.reviews.storeId }).from(t.reviews).where(and(eq(t.reviews.id, id), eq(t.reviews.status, 'published'))))[0]?.id ?? null;
   }
 
@@ -67,6 +71,10 @@ export class ContentReportsService {
     if (type === 'product') {
       const [p] = await this.db.select({ name: t.products.name, status: t.products.moderationStatus }).from(t.products).where(eq(t.products.id, id));
       return { title: p?.name ?? 'Produto', excerpt: null, available: p !== undefined && p.status !== 'removed' };
+    }
+    if (type === 'store_notice') {
+      const [n] = await this.db.select({ text: t.storeNotices.text, removedAt: t.storeNotices.removedAt, store: t.stores.name }).from(t.storeNotices).innerJoin(t.stores, eq(t.stores.id, t.storeNotices.storeId)).where(eq(t.storeNotices.id, id));
+      return { title: `Novidade de ${n?.store ?? 'loja'}`, excerpt: n?.text ?? null, available: n !== undefined && n.removedAt === null };
     }
     const [s] = await this.db.select({ name: t.stores.name, status: t.stores.status }).from(t.stores).where(eq(t.stores.id, id));
     return { title: s?.name ?? 'Loja', excerpt: null, available: s?.status === 'approved' };
@@ -103,6 +111,10 @@ export class ContentReportsService {
     if (type === 'review') {
       const [row] = await this.db.select({ r: t.reviews, author: t.users.name, store: t.stores.name }).from(t.reviews).innerJoin(t.users, eq(t.users.id, t.reviews.userId)).innerJoin(t.stores, eq(t.stores.id, t.reviews.storeId)).where(eq(t.reviews.id, id));
       if (row) item = { rating: row.r.rating, comment: row.r.comment, status: row.r.status, author: initials(row.author), store: row.store, createdAt: row.r.createdAt.toISOString(), storeReply: row.r.storeReply };
+    }
+    if (type === 'store_notice') {
+      const [row] = await this.db.select({ n: t.storeNotices, store: t.stores.name }).from(t.storeNotices).innerJoin(t.stores, eq(t.stores.id, t.storeNotices.storeId)).where(eq(t.storeNotices.id, id));
+      if (row) item = { comment: row.n.text, store: row.store, storeId: row.n.storeId, status: row.n.removedAt ? 'removed' : 'published', createdAt: row.n.createdAt.toISOString() };
     }
     return {
       ...base,
@@ -153,7 +165,22 @@ export class ContentReportsService {
     return { status: 'removed' as const, reports: out.reporters.length };
   }
 
-  async forward(ctx: RequestContext, type: Exclude<ReportTarget, 'review'>, id: string) {
+  /** WB-416 C2: remove a novidade (com ou sem denúncia aberta), avisa denunciantes e a loja, e pode desligar os envios dela. */
+  async removeNotice(ctx: RequestContext, id: string, input: { reasonCode: (typeof REMOVAL_REASONS)[number]; note?: string | undefined; disableSends?: boolean | undefined }) {
+    const reason = `${REMOVAL_TEXT[input.reasonCode]}${input.note ? `: ${input.note}` : ''}`.slice(0, 200);
+    const { storeId } = await this.notices.removeByAdmin(id, { reason, disableSends: input.disableSends === true }, ctx);
+    const closed = await this.db
+      .update(t.contentReports)
+      .set({ status: 'removed', handledBy: ctx.principal?.userId ?? null, handledAt: new Date(), resolution: reason })
+      .where(and(eq(t.contentReports.targetType, 'store_notice'), eq(t.contentReports.targetId, id), eq(t.contentReports.status, 'open')))
+      .returning({ reporterId: t.contentReports.reporterId });
+    await this.notify(closed.map((r) => r.reporterId), 'Analisamos a sua denúncia', 'Analisamos a sua denúncia e a novidade foi removida. Obrigado por avisar.');
+    const [owner] = await this.db.select({ id: t.stores.ownerUserId }).from(t.stores).where(eq(t.stores.id, storeId));
+    if (owner) await this.notify([owner.id], 'Uma novidade sua foi removida', `Removemos uma novidade da sua loja por ${REMOVAL_TEXT[input.reasonCode]}.${input.disableSends ? ' Os avisos no celular da sua loja foram desligados.' : ''} Fale com o suporte se tiver dúvida.`);
+    return { status: 'removed' as const, reports: closed.length };
+  }
+
+  async forward(ctx: RequestContext, type: Exclude<ReportTarget, 'review' | 'store_notice'>, id: string) {
     const reporters = await this.db.transaction(async (tx) => {
       const who = await this.close(tx, type, id, 'forwarded', ctx, 'Encaminhado à moderação');
       await this.audit.record(tx, ctx, { action: 'content_report.forwarded', targetType: type, targetId: id });

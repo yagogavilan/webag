@@ -11,6 +11,8 @@ import { ReviewsController } from './reviews.controller.js';
 import { ReviewsService } from './reviews.service.js';
 import { FavoritesService } from './favorites.service.js';
 import { MeDiscoveryController } from './me-discovery.controller.js';
+import { PromoPagesController } from './promo-pages.controller.js';
+import { PromoPagesService } from './promo-pages.service.js';
 import { SearchHistoryService } from './search-history.service.js';
 import { DiscoveryController } from './discovery.controller.js';
 import { DiscoveryService } from './discovery.service.js';
@@ -20,8 +22,8 @@ import { StoreFeedService } from './store-feed.service.js';
 /** Descoberta do cliente (Onda 3): banners, home, busca e favoritos. Leitura pública com cache. */
 @Module({
   imports: [AdminModule, LogisticsModule, MediaModule, StoresModule],
-  controllers: [BannersController, DiscoveryController, BrowseController, MeDiscoveryController, ReviewsController],
-  providers: [ReviewsService, FavoritesService, SearchHistoryService, BrowseService, BannersService, DiscoveryService, StoreFeedService, ProductFeedService],
+  controllers: [BannersController, DiscoveryController, BrowseController, MeDiscoveryController, ReviewsController, PromoPagesController],
+  providers: [PromoPagesService, ReviewsService, FavoritesService, SearchHistoryService, BrowseService, BannersService, DiscoveryService, StoreFeedService, ProductFeedService],
   exports: [BannersService, DiscoveryService, StoreFeedService],
 })
 export class DiscoveryModule {}

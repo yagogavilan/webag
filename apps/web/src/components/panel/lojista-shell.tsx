@@ -20,7 +20,7 @@ import { useOnline } from '@/lib/use-online';
 import { LojistaMaintenanceBanner } from './maintenance-banner';
 import f from './frame.module.css';
 
-const ICONS = { inicio: 'home', pedidos: 'orders', trocas: 'exchange', produtos: 'box', financeiro: 'wallet', loja: 'store', equipe: 'team', avaliacoes: 'star' } as const satisfies Record<LojistaSection, string>;
+const ICONS = { inicio: 'home', pedidos: 'orders', trocas: 'exchange', produtos: 'box', financeiro: 'wallet', loja: 'store', equipe: 'team', avaliacoes: 'star', novidades: 'bell' } as const satisfies Record<LojistaSection, string>;
 
 const TEST_IDS: FrameTestIds = {
   side: (key) => `lojista.nav.${key}`,

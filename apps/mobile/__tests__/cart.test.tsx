@@ -237,7 +237,7 @@ describe('Sacola da conta (S1)', () => {
     await renderScreen(<CartScreen />);
     await screen.findByTestId('cart.item-v40');
     await fireEvent.press(screen.getByTestId('cart.submit'));
-    expect(await screen.findByText('Conecte-se para pagar. Sua sacola está salva.')).toBeOnTheScreen();
+    expect(await screen.findByText('Conecte-se para continuar. Sua sacola está salva.')).toBeOnTheScreen();
   });
 
   describe('cupom', () => {

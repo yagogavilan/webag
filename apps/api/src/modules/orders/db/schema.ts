@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigserial, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
-import { coupons } from '../../cart/db/schema.js';
+import { campaigns, coupons } from '../../campaigns/db/schema.js';
 import { products, productVariants } from '../../catalog/db/schema.js';
 import { users } from '../../identity/db/schema.js';
 import { paymentAttempts } from '../../payments/db/schema.js';
@@ -41,6 +41,9 @@ export const orders = pgTable(
     pickupCode: varchar({ length: 6 }),
     couponId: uuid().references(() => coupons.id, { onDelete: 'set null' }),
     couponCode: varchar({ length: 20 }),
+    /** v1.1 R2 (WB-341 C6): campanha do cupom e o SNAPSHOT do que o cliente viu e do que o motor decidiu (fonte, parte da loja, `autofin_teto_pct`, margem prevista, custo previsto do motoboy e sua origem, desconto bruto, da loja e da Webag). Mudar a campanha ou a tabela depois não altera o pedido (RN-05). */
+    campaignId: uuid().references(() => campaigns.id),
+    couponSnapshot: jsonb().$type<Record<string, unknown> | null>(),
     subtotalCents: integer().notNull(),
     deliveryFeeCents: integer().notNull(),
     serviceFeeCents: integer().notNull(),
@@ -55,8 +58,30 @@ export const orders = pgTable(
     finance: jsonb().$type<Record<string, unknown>>().notNull(),
     /** Faixa da tabela de entrega usada, com distância e taxa de troca (RN-05, DEC-036): mudar a tabela depois não altera o pedido. */
     deliverySnapshot: jsonb().$type<Record<string, unknown>>(),
-    paymentMethod: text({ enum: ['pix', 'card'] }).notNull(),
+    paymentMethod: text({ enum: ['pix', 'card', 'on_delivery'] }).notNull(),
     paymentAttemptId: uuid().references(() => paymentAttempts.id),
+    /**
+     * v1.2 (ADR-021): `direct` = sem pagamento no app (nunca passa por PaymentProvider nem pelo ledger; a `commissionCents` é SIMULADA).
+     * Nele `paidAt` significa "pedido recebido pela loja" (RN-15 conta por ele). Nunca muda depois de criado.
+     */
+    settlement: text({ enum: ['in_app', 'direct'] }).notNull().default('in_app'),
+    /** Quem entrega (ADR-021): `store` = a própria loja, sem corrida da logística. */
+    deliveryBy: text({ enum: ['webag', 'store'] }).notNull().default('webag'),
+    /** Antiabuso do modo direto (WB-404): `CEP|número` normalizados da entrega e SHA-256 do aparelho; nulos fora dele. */
+    directAddressKey: varchar({ length: 64 }),
+    directDeviceHash: varchar({ length: 64 }),
+    /** Parte da comissão SIMULADA desfeita por devolução concluída (RN-T04). No modo com pagamento é o ledger que estorna. */
+    commissionReturnedCents: integer().notNull().default(0),
+    /** DEC-161 B2: o que a loja devolveu ao cliente em pedido SEM pagamento no app (devolução concluída). Sai do resultado simulado; no modo pago quem faz isso é o ledger. */
+    directRefundedCents: integer().notNull().default(0),
+    /** RN-T09: não comparecimento (retirada vencida ou ninguém para receber); `noShowWaivedAt` = o admin desfez. */
+    noShowAt: timestamp({ withTimezone: true }),
+    noShowReason: text({ enum: ['pickup_expired', 'nobody_home'] }),
+    noShowWaivedAt: timestamp({ withTimezone: true }),
+    noShowWaivedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** SEC-235 (LGPD art. 20): o cliente pediu a revisão da falta registrada (o admin decide desfazer ou manter). */
+    noShowReviewRequestedAt: timestamp({ withTimezone: true }),
+    noShowReviewNote: varchar({ length: 300 }),
     exchangeVoluntaryDays: integer().notNull().default(0),
     exchangeCollectionFeeCents: integer().notNull().default(0),
     exchangePolicyVersion: integer().notNull().default(1),
@@ -93,7 +118,19 @@ export const orders = pgTable(
     uniqueIndex('orders_number_uq').on(t.number),
     index('orders_user_idx').on(t.userId, t.createdAt.desc(), t.id.desc()),
     index('orders_store_idx').on(t.storeId, t.status, t.createdAt.desc()),
+    index('orders_campaign_idx').on(t.campaignId, t.paidAt).where(sql`${t.campaignId} is not null`),
+    // R4 (review R2.1): o job de agregação dos painéis (R2.3) lê pelos pedidos que mudaram (`updated_at`) e pelo dia do PAGAMENTO; sem os índices seria varredura completa por hora.
+    index('orders_updated_idx').on(t.updatedAt),
+    index('orders_paid_idx').on(t.paidAt).where(sql`${t.paidAt} is not null`),
     index('orders_payment_expiry_idx').on(t.paymentExpiresAt).where(sql`${t.status} = 'awaiting_payment'`),
+    index('orders_direct_open_user_idx').on(t.userId).where(sql`${t.settlement} = 'direct' and ${t.status} not in ('delivered', 'cancelled', 'refused', 'expired')`),
+    index('orders_direct_open_address_idx').on(t.directAddressKey).where(sql`${t.directAddressKey} is not null and ${t.status} not in ('delivered', 'cancelled', 'refused', 'expired')`),
+    index('orders_direct_open_device_idx').on(t.directDeviceHash).where(sql`${t.directDeviceHash} is not null and ${t.status} not in ('delivered', 'cancelled', 'refused', 'expired')`),
+    index('orders_no_show_idx').on(t.userId, t.noShowAt).where(sql`${t.noShowAt} is not null`),
+    // Defesa em profundidade: pedido direto nunca tem cobrança, split nem taxa de serviço.
+    check('orders_settlement_chk', sql`${t.settlement} in ('in_app', 'direct') and ${t.deliveryBy} in ('webag', 'store') and (${t.settlement} = 'direct') = (${t.paymentMethod} = 'on_delivery') and (${t.settlement} <> 'direct' or (${t.paymentAttemptId} is null and ${t.applicationFeeCents} = 0 and ${t.serviceFeeCents} = 0 and ${t.discountCents} = 0))`),
+    check('orders_commission_returned_chk', sql`${t.commissionReturnedCents} >= 0 and ${t.commissionReturnedCents} <= ${t.commissionCents}`),
+    check('orders_direct_refunded_chk', sql`${t.directRefundedCents} >= 0 and ${t.directRefundedCents} <= ${t.totalCents} and (${t.settlement} = 'direct' or ${t.directRefundedCents} = 0)`),
     index('orders_accept_deadline_idx').on(t.acceptDeadlineAt).where(sql`${t.status} = 'received'`),
     check('orders_money_chk', sql`${t.subtotalCents} >= 0 and ${t.deliveryFeeCents} >= 0 and ${t.serviceFeeCents} >= 0 and ${t.discountCents} >= 0 and ${t.totalCents} >= 0 and ${t.commissionCents} >= 0 and ${t.applicationFeeCents} >= 0`),
     check('orders_mode_chk', sql`(${t.mode} = 'delivery' and ${t.address} is not null) or (${t.mode} = 'pickup' and ${t.pickup} is not null)`),

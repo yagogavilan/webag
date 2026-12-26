@@ -40,7 +40,7 @@ export interface OrderFilters {
   /** Lista separada por vírgula (`received,accepted`). */
   status?: string | undefined;
   mode?: 'delivery' | 'pickup' | undefined;
-  paymentMethod?: 'pix' | 'card' | undefined;
+  paymentMethod?: 'pix' | 'card' | 'on_delivery' | undefined;
   city?: string | undefined;
   storeId?: string | undefined;
   userId?: string | undefined;
@@ -109,7 +109,8 @@ export const ALERT_AREA_LABEL: Record<AdminAlertArea, string> = {
 export const ALERT_SEVERITY_LABEL: Record<AdminAlertSeverity, string> = { critical: 'Crítico', warning: 'Atenção', info: 'Acompanhar' };
 
 export const MODE_LABEL = { delivery: 'Entrega', pickup: 'Retirada' } as const;
-export const PAYMENT_LABEL = { pix: 'PIX', card: 'Cartão' } as const;
+/** `on_delivery` = pedido de teste, sem pagamento no app (ADR-021): nada é cobrado. */
+export const PAYMENT_LABEL = { pix: 'PIX', card: 'Cartão', on_delivery: 'Direto à loja (teste, não cobrado)' } as const;
 
 /** Rótulos do pedido para o admin: o estado como o cliente e a loja entendem, sem "Aguardando você" (que é do lojista). */
 export const ADMIN_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {

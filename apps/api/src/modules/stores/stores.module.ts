@@ -6,7 +6,7 @@ import { AdminModule } from '../admin/index.js';
 import { FinanceModule } from '../finance/index.js';
 import { IdentityModule } from '../identity/index.js';
 import { MediaModule } from '../media/index.js';
-import { PaymentsModule } from '../payments/index.js';
+import { PaymentsModule, selectByPaymentProvider } from '../payments/index.js';
 import { AdminStoreEditController, StoreAdminChangesController } from './admin-store-edit.controller.js';
 import { AdminStoreEditService } from './admin-store-edit.service.js';
 import { AdminViewAsController } from './admin-view-as.controller.js';
@@ -15,17 +15,20 @@ import { AdminStoresService } from './admin-stores.service.js';
 import { AdminExposureController, StoreExposureController } from './exposure-limit.controllers.js';
 import { ExposureLimitService } from './exposure-limit.service.js';
 import { FakeGeocodingProvider, GEOCODING_PROVIDER, HttpGeocodingProvider } from './geocoding.js';
-import { FakePaymentOAuthProvider, MercadoPagoOAuthProvider, PAYMENT_OAUTH_PROVIDER, PaymentAccountService } from './payment-account.service.js';
+import { DisabledPaymentOAuthProvider, FakePaymentOAuthProvider, MercadoPagoOAuthProvider, PAYMENT_OAUTH_PROVIDER, PaymentAccountService, type PaymentOAuthProvider } from './payment-account.service.js';
 import { StoreSettingsService } from './store-settings.service.js';
 import { CepController, StorePaymentController, StoreTeamController, StoresController } from './stores.controllers.js';
 import { StoresService } from './stores.service.js';
 import { TeamService } from './team.service.js';
+import { PaymentModeController } from './payment-mode.controller.js';
+import { PaymentModeService } from './payment-mode.service.js';
 
 @Module({
   imports: [AdminModule, FinanceModule, IdentityModule, MediaModule, PaymentsModule],
-  controllers: [AdminViewAsController, AdminStoreEditController, StoreAdminChangesController, StoresController, CepController, StorePaymentController, StoreTeamController, AdminStoresController, StoreExposureController, AdminExposureController],
+  controllers: [AdminViewAsController, AdminStoreEditController, StoreAdminChangesController, StoresController, CepController, StorePaymentController, StoreTeamController, AdminStoresController, StoreExposureController, AdminExposureController, PaymentModeController],
   providers: [
     DeliveryQuoteRegistry,
+    PaymentModeService,
     StoresService,
     StoreSettingsService,
     PaymentAccountService,
@@ -37,6 +40,7 @@ import { TeamService } from './team.service.js';
     HttpGeocodingProvider,
     FakePaymentOAuthProvider,
     MercadoPagoOAuthProvider,
+    DisabledPaymentOAuthProvider,
     {
       provide: GEOCODING_PROVIDER,
       inject: [ConfigService, FakeGeocodingProvider, HttpGeocodingProvider],
@@ -44,8 +48,9 @@ import { TeamService } from './team.service.js';
     },
     {
       provide: PAYMENT_OAUTH_PROVIDER,
-      inject: [ConfigService, FakePaymentOAuthProvider, MercadoPagoOAuthProvider],
-      useFactory: (config: ConfigService<Env, true>, fake: FakePaymentOAuthProvider, mp: MercadoPagoOAuthProvider) => (config.get('PAYMENT_PROVIDER', { infer: true }) === 'mercadopago' ? mp : fake),
+      inject: [ConfigService, FakePaymentOAuthProvider, MercadoPagoOAuthProvider, DisabledPaymentOAuthProvider],
+      useFactory: (config: ConfigService<Env, true>, fake: FakePaymentOAuthProvider, mp: MercadoPagoOAuthProvider, none: DisabledPaymentOAuthProvider) =>
+        selectByPaymentProvider<PaymentOAuthProvider>(config.get('PAYMENT_PROVIDER', { infer: true }), { fake, mercadopago: mp, none }),
     },
   ],
   exports: [StoresService, AdminStoresService, AdminStoreEditService, DeliveryQuoteRegistry, ExposureLimitService, StoreSettingsService, TeamService, GEOCODING_PROVIDER],

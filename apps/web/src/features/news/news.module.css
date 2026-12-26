@@ -1,0 +1,8 @@
+/* Novidades da loja: três contadores lado a lado também em 360 px. Só tokens. */
+.counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wb-space-2); margin: 0; padding: 0; list-style: none; }
+.counter { display: flex; flex-direction: column; gap: var(--wb-space-1); padding: var(--wb-space-3) var(--wb-space-2); border: var(--wb-border-width-hairline) solid var(--wb-color-border-subtle); border-radius: var(--wb-radius-card); background: var(--wb-color-surface-card); min-width: 0; }
+.blocked { border-color: var(--wb-color-feedback-danger-border); }
+.status { margin: 0; color: var(--wb-color-text-secondary); }
+.previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--wb-space-3); }
+.push { display: flex; flex-direction: column; gap: 2px; padding: var(--wb-space-3); border-radius: var(--wb-radius-card); background: var(--wb-color-surface-sunken); overflow-wrap: anywhere; }
+.photo { width: 100%; max-height: 180px; object-fit: cover; border-radius: var(--wb-radius-md); display: block; }

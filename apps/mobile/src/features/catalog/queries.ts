@@ -119,6 +119,24 @@ export function useCategoryNames(): { names: ReadonlyMap<string, string>; tree: 
   }, [tree, query.isLoading]);
 }
 
+/**
+ * Existe ao menos 1 loja assim neste ponto? Usado para só mostrar o que faz sentido: "Melhor avaliação" (loja com 3+ avaliações;
+ * `minRating` da API só considera média pública) e "Entrega grátis". Uma leitura de 1 item; sem resposta, o controle não aparece.
+ */
+function useStoreSignal(point: DeliveryPoint | null, signal: 'rated' | 'free'): boolean {
+  const query = useQuery({
+    queryKey: ['store-signal', signal, point ? roundPoint(point.lat) : null, point ? roundPoint(point.lng) : null],
+    queryFn: ({ signal: abort }) =>
+      fetchSearchStores({ lat: point?.lat ?? 0, lng: point?.lng ?? 0, limit: 1, ...(signal === 'rated' ? { minRating: 1 } : { freeShipping: 'true' as const }) }, abort),
+    enabled: point !== null,
+    staleTime: 5 * 60_000,
+  });
+  return (query.data?.data?.length ?? 0) > 0;
+}
+
+export const useHasRatedStores = (point: DeliveryPoint | null): boolean => useStoreSignal(point, 'rated');
+export const useHasFreeDelivery = (point: DeliveryPoint | null): boolean => useStoreSignal(point, 'free');
+
 // ---- Loja e produto ----
 
 // Mesmas opções para a tela e para o prefetch no toque (mesma chave: o que o prefetch trouxe a tela encontra pronto, sem repetir).

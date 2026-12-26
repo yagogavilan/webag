@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR" data-ready="0">
+<head>
+<meta charset="utf-8">
+<title>Webag para clientes (v3)</title>
+<meta name="viewport" content="width=1920">
+<meta name="marketing-slides" content="5">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="v3.css">
+<!--
+  APRESENTAÇÃO DO CLIENTE, v3. Fonte: docs/marketing/roteiro-apresentacoes-v3.md (§4). 5 slides, 16:9 (1920x1080), que é o que o pipeline gera hoje.
+  Canal: PDF por WhatsApp ou Instagram, lido no celular em 30 s. Por isso: texto mínimo 56 px (inclusive rodapé), no máximo 3 blocos de texto por slide.
+  O formato 4:5 em pé (1080x1350) do roteiro está em aberto [confirmar]: exige mudar SLIDE e @page em scripts/marketing-render.mjs e reorganizar os 5 quadros.
+
+  J8 (DEC-039): C2 "Agora ela entrega." e C4 "Acompanhe ... até a sua porta" dependem do parecer. Nenhuma frase aqui diz "motoboy do Webag",
+  então a flag entregaWebag NÃO muda este deck. Plano B do roteiro §3 (se o parecer vier negativo): C2 = "Agora ela está no seu celular." com apoio
+  "Veja os produtos e os tamanhos que tem."; C4 = "Acompanhe o pedido." com a captura A3 (Em separação) no lugar da A4, sem "porta".
+  Contato: config.json (instagram). O @webag é PROVISÓRIO (IF1/V9): trocar no config antes de enviar. Sem WhatsApp neste deck.
+
+  CAPTURAS: src/capturas-v3/<ID>.png (A1, A2, A4). Se faltar, aparece "Captura X pendente" na tela e o render para com erro de imagem.
+  Recalibre no style do .cap: --s (zoom), --cx e --cy (canto do recorte em px CSS da captura 390x844). UI da captura >= 24 px na peça (s >= 2).
+  Valores abaixo são o primeiro palpite, sem ver as capturas. O que não for neutro fica fora do recorte; nunca tarja.
+-->
+</head>
+<body>
+
+<!-- C1. Gancho. Sem tela. Só tipografia (foto de fachada só com autorização escrita do dono, IF6). É fato do dia a dia, não do Webag. -->
+<section class="slide noite" id="c1">
+  <div class="tb" style="left:120px;top:150px;width:1680px">
+    <h2 style="--ts:140px"><span class="ln">Aquela loja</span><span class="ln">que você adora.</span><span class="ln lima-t" style="font-size:240px;margin-top:10px">Não entrega.</span></h2>
+    <p class="ap2">Só dá pra comprar indo lá.</p>
+  </div>
+  <div class="foot c abs" style="left:120px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- C2. Virada [J8]. Tela A1 (loja no app), grande, sangrando por cima e por baixo. Foto de produto real (sem degradê de placeholder).
+     O adesivo "Em breve" faz o papel do rodapé neste slide. -->
+<section class="slide roxo" id="c2">
+  <div class="clip">
+    <!-- A1 em duas peças da mesma loja: topo com o NOME (A1T) e a grade (A1); o recorte pula a faixa de chegada e a linha "entrega Webag" do topo. -->
+    <div class="cap" style="left:1000px;top:-40px;width:800px;height:1160px;overflow:hidden">
+      <div class="cap mob nosh pap" data-cap="A1T" style="left:0;top:0;width:800px;height:496px;border-radius:0;--s:2.05;--cx:0;--cy:64"><div class="shot"><img alt="App do Webag: topo da página de uma loja, com o nome da loja"></div></div>
+      <div class="cap mob nosh pap" data-cap="A1" style="left:0;top:496px;width:800px;height:664px;border-radius:0;--s:2.05;--cx:0;--cy:140"><div class="shot"><img alt="App do Webag: página de uma loja com os produtos"></div></div>
+    </div>
+  </div>
+  <span class="tag c" style="left:120px;top:80px">Em breve</span>
+  <div class="tb" style="left:120px;top:200px;width:820px">
+    <h2 style="--ts:170px"><span class="ln">Agora</span><span class="ln">ela</span><span class="ln"><span class="mark">entrega.</span></span></h2>
+    <p class="ap2">As lojas que entrarem ficam no app. Você escolhe e pede de onde estiver.</p>
+  </div>
+  <div class="foot c abs" style="left:120px"><img src="assets/webag-logo-branca.svg" alt="Webag"></div>
+</section>
+
+<!-- C3. Prova: o tamanho. Tela A2 (Tênis casual com tamanhos 36 a 40; só o 38 esgotado e riscado, nenhum escolhido). Não depende de J8.
+     No app o esgotado é texto apagado com um risco por cima, sem a palavra "Esgotado" (styles.strike em product/[id].tsx): por isso o apoio diz "riscado". -->
+<section class="slide" id="c3">
+  <div class="tb" style="left:120px;top:120px;width:820px">
+    <h2 style="--ts:112px"><span class="ln">Tem no <span class="mark">38</span>?</span><span class="ln">Você vê antes</span><span class="ln">de pedir.</span></h2>
+    <p class="ap2">Tamanho esgotado fica riscado. Sem esperar resposta no WhatsApp.</p>
+  </div>
+  <!-- A2: Tênis casual R$ 200,00 com tamanhos 36 a 40; só o 38 esgotado (riscado), nenhum escolhido. Recorte do preço ao seletor; o aviso de arrependimento fica fora. -->
+  <div class="cap mob" data-cap="A2" style="left:980px;top:190px;width:820px;height:630px;--s:2.1;--cx:0;--cy:398"><div class="shot"><img alt="App do Webag: Tênis casual R$ 200,00 com os tamanhos 36 a 40, o 38 riscado por estar esgotado"></div></div>
+  <div class="foot c abs" style="left:120px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- C4. Acompanhar [J8]. Tela A3 (Em separação) com a flag entregaWebag desligada, A4 (A caminho) com ela ligada; sem horário, sem código, sem nome ou foto de motoboy.
+     "Aviso a cada etapa" (WB-191) FICA FORA até o mobile-dev confirmar a notificação. Sem mapa nem previsão. -->
+<section class="slide lima" id="c4">
+  <div class="clip">
+    <!-- Linha do tempo do pedido com todas as etapas (A3, "Em separação" ativa), sem o cabeçalho escuro (que traz a faixa "Chega entre ..."). Horários "11:36" sob tarja da cor do fundo.
+         Com entregaWebag ligada (J8 liberado): A4 (A caminho), em duas peças como antes. -->
+    <div class="cap mob nosh" data-if="!entregaWebag" data-cap="A3" style="left:1000px;top:130px;width:859px;height:768px;--s:2.4;--cx:16;--cy:440"><div class="shot"><img alt="App do Webag: linha do tempo do pedido, etapa Em separação"><i class="hd" style="--x:48;--y:467;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:523;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:579;--w:56;--h:20;--c:#faf8fb"></i></div></div>
+    <div class="cap mob pa nosh" data-if="entregaWebag" data-cap="A4" style="left:1000px;top:105px;width:680px;height:248px;--s:1.9;--cx:16;--cy:87"><div class="shot"><img alt="App do Webag: acompanhamento do pedido, etapa A caminho"></div></div>
+    <div class="cap mob pb nosh" data-if="entregaWebag" data-cap="A4" style="left:1000px;top:353px;width:680px;height:621px;--s:1.9;--cx:16;--cy:385"><div class="shot"><img alt="App do Webag: acompanhamento do pedido, etapa A caminho"><i class="hd" style="--x:48;--y:467;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:523;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:579;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:635;--w:56;--h:20;--c:#faf8fb"></i><i class="hd" style="--x:48;--y:691;--w:56;--h:20;--c:#faf8fb"></i></div></div>
+  </div>
+  <div class="tb" style="left:120px;top:100px;width:860px">
+    <h2 style="--ts:110px"><span class="ln">Acompanhe</span><span class="ln">o pedido,</span><span class="ln">etapa por etapa.</span></h2>
+    <p class="ap2">Recebido, aceito, em separação, saiu para entrega, entregue.</p>
+    <p class="ap2">Dúvida? Fale com a loja.</p>
+  </div>
+  <div class="foot c abs" style="left:120px"><img src="assets/webag-logo.svg" alt="Webag"><i></i><b class="em">Em breve</b></div>
+</section>
+
+<!-- C5. Ação. Uma só (@ provisório, IF1/V9; link tocável no PDF). Sem WhatsApp. "Francisco Morato e região" só aqui [confirmar]. -->
+<section class="slide noite" id="c5">
+  <!-- Padrão (ctaLojaQueQuer false): "Saiba quando abre. Siga @webag". O @ ainda NÃO é confirmado (IF1/V9). Variante da estrategista pronta atrás da flag ctaLojaQueQuer (config.json):
+       "Qual loja você quer ver aqui? Mande o nome para @webag no Instagram. Avisamos quando abrir." Só liga com o @ real e um canal para ler as respostas. -->
+  <div class="tb" data-if="!ctaLojaQueQuer" style="left:120px;top:100px;width:1680px">
+    <h2 style="--ts:200px"><span class="ln">Saiba quando</span><span class="ln">abre.</span></h2>
+    <p class="cta" style="margin-top:60px">Siga <a class="mark" data-href="ig" href="#"><span data-cfg="instagram">@webag</span></a> no Instagram.</p>
+    <p class="ap2">Tem uma loja? Mostre isto ao dono.</p>
+  </div>
+  <div class="tb" data-if="ctaLojaQueQuer" style="left:120px;top:90px;width:1680px">
+    <h2 style="--ts:180px"><span class="ln">Qual loja você</span><span class="ln"><span class="mark">quer ver aqui?</span></span></h2>
+    <p class="ap2" style="margin-top:56px;color:#fff">Mande o nome para <a class="mark" data-href="ig" href="#"><span data-cfg="instagram">@webag</span></a> no Instagram. Avisamos quando abrir.</p>
+    <p class="ap2">Tem uma loja? Mostre isto ao dono.</p>
+  </div>
+  <div class="foot c abs" style="left:120px"><img src="assets/webag-logo-branca.svg" alt="Webag"><i></i><b class="em">Em breve · Francisco Morato e região</b></div>
+</section>
+
+<script>window.V3 = { capBase: "capturas-v3/", capExt: ".png" };</script>
+<script src="v3.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { json, mockFetch, renderPanel } from '../../../test/render';
@@ -59,11 +59,31 @@ describe('BannersPage (MK1)', () => {
     renderPanel(<BannersPage />);
     await userEvent.click(await screen.findByTestId('admin.banners.new-banner'));
     await userEvent.click(screen.getByTestId('admin.banners.submit'));
-    expect(await screen.findByText('Escolha uma imagem.')).toBeInTheDocument();
+    expect(await screen.findByText('Escolha a imagem do banner.')).toBeInTheDocument();
     expect(screen.getByText('Escreva o título do banner.')).toBeInTheDocument();
     expect(screen.getByText('Escolha onde o banner leva.')).toBeInTheDocument();
-    expect(screen.getByText('Informe quando começa.')).toBeInTheDocument();
+    expect(screen.queryByText('Informe quando começa.')).not.toBeInTheDocument();
     expect(calls.some((c) => c.init.method === 'POST')).toBe(false);
+  });
+
+  it('duplica sem reenviar a imagem, mostra "sem fim" e reordena arrastando', async () => {
+    const rows = [banner({ openEnded: true, endsAt: '9999-12-31T23:59:59.000Z' }), banner({ id: 'b2', title: 'Dia das mães', position: 1 })];
+    const { impl, calls } = mockFetch(
+      (url, init) => (url.pathname.endsWith('/admin/banners/b1/duplicate') && init.method === 'POST' ? json(banner({ id: 'b3', active: false }), 201) : undefined),
+      (url, init) => (init.method === 'PATCH' ? json(banner({})) : undefined),
+      (url) => (url.pathname.endsWith('/admin/banners') ? json(page(rows)) : undefined),
+      () => json(page([])),
+    );
+    vi.stubGlobal('fetch', impl);
+    renderPanel(<BannersPage />);
+    const first = await screen.findByTestId('admin.banners.row-b1');
+    expect(first).toHaveTextContent('sem fim');
+    await userEvent.click(screen.getByTestId('admin.banners.row-b1-duplicate'));
+    expect(await screen.findByText('Cópia criada, pausada.')).toBeInTheDocument();
+    fireEvent.dragStart(screen.getByTestId('admin.banners.row-b2'));
+    fireEvent.drop(screen.getByTestId('admin.banners.row-b1'));
+    await waitFor(() => expect(calls.filter((c) => c.init.method === 'PATCH')).toHaveLength(2));
+    expect(calls.filter((c) => c.init.method === 'PATCH').map((c) => [c.url.pathname.split('/').pop(), JSON.parse(String(c.init.body))])).toEqual([['b2', { position: 0 }], ['b1', { position: 1 }]]);
   });
 
   it('financeiro e suporte não têm a tela', async () => {

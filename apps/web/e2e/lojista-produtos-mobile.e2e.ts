@@ -20,8 +20,8 @@ test('Produtos no celular: 3 produtos na 1ª tela, interruptor de pausa e estoqu
         fetch(`/api/proxy/lojista/stores/${storeId}/products/${id}${path}`, { method, headers: { 'content-type': 'application/json', 'x-webag-client': 'web' }, body: JSON.stringify(body) });
       const list = (await (await fetch(`/api/proxy/lojista/stores/${storeId}/products?limit=50`)).json()) as { data: { id: string }[] };
       for (const { id } of list.data) {
-        await call(id, 'PATCH', '', { categoryId: 'cat-1' });
-        await call(id, 'PUT', '/images', { imageIds: ['asset-x'] });
+        await call(id, 'PATCH', '', { categoryId: '00000000-0000-4000-8000-0000000000c1' });
+        await call(id, 'PUT', '/images', { imageIds: ['00000000-0000-4000-8000-0000000000a1'] });
         await call(id, 'POST', '/publish', {});
       }
     },

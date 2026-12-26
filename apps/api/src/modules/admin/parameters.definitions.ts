@@ -33,7 +33,14 @@ export const DISABLED_PARAMETERS: Readonly<Record<string, string>> = {
 };
 
 export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
-  { key: 'comissao_padrao_pct', type: 'decimal', default: 15, min: 0, max: 30, description: 'Comissão padrão sobre o subtotal de produtos (%)', ref: 'HIP-001' },
+  { key: 'comissao_padrao_pct', type: 'decimal', default: 10, min: 0, max: 30, description: 'Comissão padrão sobre o subtotal de produtos (%)', ref: 'DEC-154' },
+  // v1.2 (ADR-021): modo sem pagamento no app (`pagamento_no_app` desligada). Antiabuso do pedido sem cobrança.
+  int('pedidos_abertos_sem_pagamento_max', 3, 1, 10, 'Pedidos sem pagamento no app abertos ao mesmo tempo, por conta, por endereço e por aparelho', 'WB-404'),
+  int('pedido_sem_pagamento_max_cents', 100000, 1000, 200000, 'Valor máximo do pedido sem pagamento no app (centavos)', 'WB-404'),
+  int('pedidos_sem_pagamento_dia_max', 5, 1, 50, 'Pedidos sem pagamento no app por conta em 24 horas (contam também os cancelados e recusados)', 'DEC-162'),
+  int('nao_comparecimento_bloqueio', 2, 1, 5, 'Não comparecimentos em 30 dias que bloqueiam novos pedidos sem pagamento no app', 'RN-T09'),
+  int('banners_ativos_max', 6, 1, 10, 'Banners no ar ao mesmo tempo, por cidade', 'RN-T12'),
+  int('regiao_atendida_raio_km', 50, 5, 200, 'Raio em volta de Francisco Morato em que um ponto de loja informado à mão é aceito (km)', 'WB-421'),
   { key: 'taxa_provedor_pix_pct', type: 'decimal', default: 0.99, min: 0, max: 10, description: 'Tarifa estimada do provedor no PIX (%), só para o "Você recebe" do lojista; a tarifa real vem do provedor e é a que vale no extrato', ref: 'HIP-C02' },
   { key: 'taxa_provedor_cartao_pct', type: 'decimal', default: 4.98, min: 0, max: 15, description: 'Tarifa estimada do provedor no cartão (%), só para o "Você recebe" do lojista; a tarifa real vem do provedor e é a que vale no extrato', ref: 'HIP-C02' },
   { key: 'taxa_servico_tipo', type: 'enum', default: 'nenhuma', values: ['nenhuma', 'fixa', 'percentual'], description: 'Tipo da taxa de serviço ao cliente', ref: 'HIP-003' },
@@ -46,6 +53,7 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('parcela_min_cents', 3000, 1000, undefined, 'Valor mínimo da parcela (centavos)', 'HIP-011'),
   int('pedido_max_cents', 200000, 10000, undefined, 'Valor máximo por pedido (centavos)', 'HIP-012'),
   int('raio_max_km', 15, 1, 50, 'Raio máximo de entrega, global (km; a loja não tem raio próprio, DEC-036b)', 'HIP-013'),
+  int('loja_ponto_alerta_m', 500, 100, 50000, 'Loja aprovada que move o ponto no mapa mais que isto (metros) gera alerta ao admin [HIPÓTESE]', 'SEC-238'),
   int('pedido_minimo_cents', 2000, 0, 50000, 'Pedido mínimo global, sobre o subtotal de produtos (centavos)', 'HIP-L12'),
   int('frete_gratis_acima_cents', 0, 0, 1000000, 'Entrega grátis acima deste subtotal (centavos; 0 desliga; subsídio da Webag)', 'HIP-L12'),
   int('logistica_sla_atribuir_min', 10, 1, 120, 'Espera sem motoboy que deixa a corrida amarela ("Espera longa", min)', 'HIP-L10'),
@@ -112,6 +120,7 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('retencao_log_acesso_meses', 6, 6, 24, 'Retenção do registro de acesso (meses); piso do Marco Civil, art. 15', 'SEC-075'),
   int('retencao_bloqueio_anos', 5, 1, 10, 'Retenção do histórico de bloqueio e desbloqueio de conta (anos); [HIPÓTESE: validar com o jurídico]', 'SEC-185'),
   int('retencao_foto_troca_dias', 180, 30, 365, 'Retenção das fotos de troca após a conclusão (dias)', 'WB-215'),
+  int('retencao_aviso_destinatario_dias', 30, 8, 90, 'Dias para apagar o registro de quem recebeu cada aviso de loja (o teto por cliente olha só a semana); [HIPÓTESE: validar com o jurídico]', 'SEC-243'),
   int('retencao_loja_reprovada_dias', 90, 30, 365, 'Retenção dos documentos de loja reprovada (dias)', 'HIP-035'),
   int('exportacao_link_min', 5, 1, 30, 'Validade do link de download da exportação (minutos); uso único', 'WB-212'),
   int('exportacao_validade_dias', 7, 1, 30, 'Validade do link de exportação de dados (dias)', 'HIP-025'),
@@ -130,6 +139,14 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('reajuste_max_pct', 30, 5, 100, 'Preço de produto: variação (nos dois sentidos) acima da qual a edição pede confirmação (%)', 'RN-Q9'),
   int('cadastro_sessao_max_min', 15, 5, 120, 'Cadastro rápido contínuo: minutos entre abrir "Novo produto" e publicar para entrar na mediana de tempo [HIPÓTESE]', 'D11'),
   int('cupom_total_minimo_cents', 100, 0, 1000, 'Total mínimo cobrado com cupom (centavos)', 'HIP-037'),
+  // v1.1 R2 (ADR-019 D15; todos nascem no valor seguro). Só o super admin altera (`parameters:write`), com antes e depois na auditoria.
+  int('autofin_teto_pct', 50, 0, 100, 'Campanha autofinanciada: o desconto da Webag não passa deste % da margem prevista do pedido (comissão + taxas - custo do motoboy)', 'WB-340'),
+  int('cupom_orcamento_mensal_webag_cents', 0, 0, 100_000_000, 'Orçamento mensal GLOBAL de cupons pagos pela Webag (centavos). R$ 0 por padrão (F2): com zero nenhuma campanha com custo da Webag ativa', 'F2'),
+  int('cupom_tentativas_conta_hora', 10, 3, 100, 'Tentativas de aplicar cupom por conta, por hora (acima: 429 e bloqueio de 1 hora)', 'C-CUP-06'),
+  int('cupom_tentativas_ip_hora', 30, 10, 1000, 'Tentativas de aplicar cupom por IP, por hora (teto anti-inundação; o IP de operadora móvel é compartilhado, SEC-200)', 'C-CUP-06'),
+  int('cupom_tentativas_aparelho_hora', 10, 3, 100, 'Tentativas de aplicar cupom por aparelho, por hora', 'C-CUP-06'),
+  int('cupom_fraude_retencao_meses', 12, 1, 24, 'Retenção do antifraude de cupom (HMAC de identificadores, avistamentos e sinais), em meses', 'WB-344'),
+  int('cupom_suspeitos_alerta_pct', 20, 5, 100, 'Alerta quando mais deste % dos usos de uma campanha são suspeitos nos últimos 7 dias', 'WB-344'),
   int('estorno_super_admin_cents', 50000, 1000, undefined, 'Acima disto o estorno manual exige super admin (centavos)', 'HIP-039'),
   int('estorno_financeiro_dia_cents', 200000, 1000, undefined, 'Total que um operador do financeiro estorna por dia, em todos os pedidos; acima disto só o super admin (centavos)', 'SEC-142'),
   int('estorno_cobertura_teto_cents', 30000, 0, 100000, 'Teto por pedido que a Webag cobre quando o provedor não conclui o estorno (centavos)', 'DEC-020a'),
@@ -139,6 +156,10 @@ export const PARAMETER_DEFINITIONS: readonly ParameterDefinition[] = [
   int('endereco_pino_max_m', 2000, 0, 20000, 'Endereço: distância máxima entre o ponto enviado pelo app e o centro do CEP (m); acima disso o endereço é recusado e a cidade do CEP precisa bater com a informada; 0 desliga a conferência (SEC-169)', 'SEC-169'),
   int('enderecos_max', 8, 1, 20, 'Endereços salvos por cliente', 'HIP-041'),
   int('cancelamento_loja_alerta_pct', 10, 1, 50, 'Taxa de cancelamento da loja que gera alerta (%, 30 dias)', 'HIP-008'),
+  int('aviso_cliente_max_dia', 3, 0, 20, 'Avisos de lojas: máximo de push por cliente por dia, somando todas as lojas [HIPÓTESE]', 'RN-T19'),
+  int('aviso_cliente_max_semana', 10, 0, 100, 'Avisos de lojas: máximo de push por cliente por semana [HIPÓTESE]', 'RN-T19'),
+  { key: 'aviso_loja_janela', type: 'window', default: '09:00-20:00', description: 'Horário (Brasília) em que o aviso de loja sai; fora dele fica agendado para a próxima abertura', ref: 'RN-T15' },
+  int('cliente_ausente_espera_min', 10, 5, 120, 'Teste sem pagamento: minutos depois de "saiu para entrega" antes de a loja poder registrar "cliente ausente"', 'SEC-235'),
   int('denuncia_prazo_dias_uteis', 2, 1, 10, 'Prazo para tratar uma denúncia (dias úteis); depois vira Atrasado', 'WB-124'),
 ];
 

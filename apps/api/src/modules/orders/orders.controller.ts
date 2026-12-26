@@ -22,7 +22,7 @@ const createSchema = z
     mode: z.enum(['delivery', 'pickup']),
     addressId: z.uuid().optional(),
     cartRevision: z.number().int().min(0),
-    paymentMethod: z.enum(['pix', 'card']),
+    paymentMethod: z.enum(['pix', 'card', 'on_delivery']),
     /** SEC-147: obrigatório. O total que o cliente viu; se frete ou desconto mudaram, o pedido não sai sem ele ver o novo valor. */
     expectedTotalCents: z.number().int().min(0),
     card: z
@@ -38,7 +38,9 @@ const createSchema = z
     acceptedEtaToAt: z.iso.datetime({ offset: true }).optional(),
   })
   .refine((v) => v.paymentMethod !== 'card' || v.card !== undefined, { message: 'Informe o cartão.', path: ['card'] })
-  .refine((v) => v.paymentMethod !== 'pix' || v.card === undefined, { message: 'Cartão só com paymentMethod=card.', path: ['card'] });
+  .refine((v) => v.paymentMethod === 'card' || v.card === undefined, { message: 'Cartão só com paymentMethod=card.', path: ['card'] })
+  // RN-T02: sem pagamento no app não se pede (nem se guarda) CPF.
+  .refine((v) => v.paymentMethod !== 'on_delivery' || v.payerDocument === undefined, { message: 'Não envie CPF sem pagamento no app.', path: ['payerDocument'] });
 const intentSchema = z.strictObject({
   mode: z.enum(['delivery', 'pickup']),
   addressId: z.uuid().optional(),
@@ -51,6 +53,7 @@ const intentPaySchema = z.strictObject({
 });
 const listSchema = z.strictObject({ scope: z.enum(['active', 'past']).optional(), cursor: z.string().max(200).optional(), limit: limitQuery });
 const cancelSchema = z.strictObject({ reason: z.string().trim().max(200).optional() });
+const reviewSchema = z.strictObject({ message: z.string().trim().max(300).optional() });
 
 /** Pedidos do cliente. Tudo filtra pelo `userId` do token: pedido de outra conta é 404 (SEC-020). */
 @Controller('v1/orders')
@@ -65,12 +68,13 @@ export class OrdersController {
   @Post()
   async create(
     @CurrentPrincipal() principal: Principal,
+    @Ctx() ctx: RequestContext,
     @Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     const key = parseIdempotencyKey(idempotencyKey, true)!;
-    const { created, orderId } = await this.orders.create(principal, body, key);
+    const { created, orderId } = await this.orders.create(principal, body, key, ctx);
     res.status(created ? 201 : 200);
     return this.orders.getForCustomer(principal.userId, orderId);
   }
@@ -96,6 +100,16 @@ export class OrdersController {
   @Post(':orderId/not-received')
   reportNotReceived(@CurrentPrincipal() principal: Principal, @Ctx() ctx: RequestContext, @Param('orderId') orderId: string) {
     return this.orders.reportNotReceived(principal, orderIdParam(orderId), ctx);
+  }
+
+  /** SEC-235 / LGPD art. 20: "não foi isso" na falta registrada; vai para a operação. */
+  @HttpCode(200)
+  @RateLimit({ name: 'order-no-show-review', limit: 10, windowSeconds: 3600 })
+  @Post(':orderId/no-show-review')
+  async reviewNoShow(@CurrentPrincipal() principal: Principal, @Param('orderId') orderId: string, @Body(new ZodPipe(reviewSchema)) body: z.infer<typeof reviewSchema>) {
+    const id = orderIdParam(orderId);
+    await this.orders.requestNoShowReview(principal.userId, id, body.message || null);
+    return this.orders.getForCustomer(principal.userId, id);
   }
 
   /** BUG-015 / WB-028 C2: com o pedido em separação o cliente pede o cancelamento e a loja decide. */

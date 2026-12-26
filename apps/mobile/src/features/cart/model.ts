@@ -63,9 +63,18 @@ export interface CartView {
   subtotalCents: number;
   blockers: CartBlocker[];
   canCheckout: boolean;
+  /**
+   * Modo do teste fechado (ADR-021): o servidor diz em `paymentOptions` que se paga na entrega/retirada, direto à loja.
+   * Falso (ou ausente) = pagamento no app, como na 1.0. O app nunca decide isso sozinho.
+   */
+  direct: boolean;
+  /** Teto por pedido do modo direto, em centavos (só vem com `direct`). */
+  testMaxCents: number | null;
   /** Unidades que valem no pedido (item esgotado conta 0). */
   count: number;
 }
+
+export const isDirectCart = (cart: Pick<Cart, 'paymentOptions'>): boolean => cart.paymentOptions?.includes('on_delivery') ?? false;
 
 export function fromServer(cart: Cart): CartView | null {
   if (!cart.store || cart.items.length === 0) return null;
@@ -111,6 +120,8 @@ export function fromServer(cart: Cart): CartView | null {
     subtotalCents: s.subtotal.amount,
     blockers: cart.checkout.blockers,
     canCheckout: cart.checkout.canCheckout,
+    direct: isDirectCart(cart),
+    testMaxCents: cart.checkout.testMaxOrder?.amount ?? null,
     count: cart.items.reduce((n, i) => n + i.quantity, 0),
   };
 }
@@ -148,6 +159,8 @@ export function fromLocal(state: CartState): CartView | null {
     subtotalCents: subtotal,
     blockers: [],
     canCheckout: false,
+    direct: false,
+    testMaxCents: null,
     count: lines.reduce((n, l) => n + l.quantity, 0),
   };
 }

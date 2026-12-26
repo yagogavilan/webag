@@ -34,6 +34,7 @@ export const ORDER_STATUS_TONE: Record<OrderStatus, OrderTone> = {
 export type OrderGroup = 'new' | 'preparing' | 'ready';
 export const ORDER_GROUPS: readonly OrderGroup[] = ['new', 'preparing', 'ready'];
 export const ORDER_GROUP_LABEL: Record<OrderGroup, string> = { new: 'Novos', preparing: 'Em separação', ready: 'Prontos' };
+export const DIRECT_GROUP_LABEL: Record<OrderGroup, string> = { new: 'Novos', preparing: 'Em preparo', ready: 'A entregar' };
 
 export function groupOf(status: OrderStatus): OrderGroup | null {
   if (status === 'received') return 'new';
@@ -46,40 +47,74 @@ export const isFinished = (status: OrderStatus): boolean => status === 'delivere
 
 export interface NextStep {
   /** Ação da API que o botão executa. */
-  action: Extract<StoreOrderAction, 'prepare' | 'ready' | 'complete'>;
+  action: Extract<StoreOrderAction, 'prepare' | 'dispatch' | 'ready' | 'complete'>;
   label: string;
   /** Destino enviado a `POST /status`. */
   to: OrderAdvanceStatus;
 }
 
+type StepOrder = { mode: 'delivery' | 'pickup'; allowedActions: StoreOrderAction[]; deliveryBy?: 'webag' | 'store' | undefined };
+
+function readyStep(order: StepOrder): NextStep | null {
+  if (!order.allowedActions.includes('ready')) return null;
+  if (order.mode === 'delivery') return { action: 'ready', to: 'ready_for_collection', label: 'Pronto para coleta' };
+  return { action: 'ready', to: 'ready_for_pickup', label: order.deliveryBy === 'store' ? 'Marcar pronto para retirar' : 'Pronto para retirar' };
+}
+
+const dispatchStep = (order: StepOrder): NextStep | null => (order.allowedActions.includes('dispatch') ? { action: 'dispatch', to: 'out_for_delivery', label: 'Saiu para entrega' } : null);
+
 /**
  * O próximo passo do pedido (StatusAction, P2): um botão só. Quem manda é `allowedActions` da API; aqui só se escolhe o rótulo.
  * Entrega Webag: a loja termina em "Pronto para coleta" (DEC-036); "saiu" e "entregue" são da logística e nunca aparecem.
+ * Entrega da própria loja (ADR-021): "Saiu para entrega" e "Confirmar entrega" com o código do cliente.
  * Retirada: "Pronto para retirar" e depois "Entregar com código".
  */
-export function nextStep(order: { status: OrderStatus; mode: 'delivery' | 'pickup'; allowedActions: StoreOrderAction[] }): NextStep | null {
+export function nextStep(order: StepOrder & { status: OrderStatus }): NextStep | null {
   const allowed = new Set(order.allowedActions);
-  const ready: NextStep | null = allowed.has('ready')
-    ? order.mode === 'delivery'
-      ? { action: 'ready', to: 'ready_for_collection', label: 'Pronto para coleta' }
-      : { action: 'ready', to: 'ready_for_pickup', label: 'Pronto para retirar' }
-    : null;
+  const onward = dispatchStep(order) ?? readyStep(order);
   switch (order.status) {
     case 'accepted':
-      return allowed.has('prepare') ? { action: 'prepare', to: 'in_preparation', label: 'Iniciar separação' } : ready;
+      return allowed.has('prepare') ? { action: 'prepare', to: 'in_preparation', label: 'Iniciar separação' } : onward;
     case 'in_preparation':
-      return ready;
+      return onward;
+    case 'out_for_delivery':
+      return order.deliveryBy === 'store' && allowed.has('complete') ? { action: 'complete', to: 'delivered', label: 'Confirmar entrega' } : null;
     case 'ready_for_pickup':
-      return allowed.has('complete') ? { action: 'complete', to: 'delivered', label: 'Entregar com código' } : null;
+      return allowed.has('complete') ? { action: 'complete', to: 'delivered', label: order.deliveryBy === 'store' ? 'Entregar ao cliente' : 'Entregar com código' } : null;
     default:
       return null;
   }
 }
 
-/** Atalho em "aceito": pular a separação e ir direto a "pronto". */
-export function skipStep(order: { mode: 'delivery' | 'pickup'; allowedActions: StoreOrderAction[] }): NextStep | null {
-  if (!order.allowedActions.includes('ready')) return null;
-  return order.mode === 'delivery' ? { action: 'ready', to: 'ready_for_collection', label: 'Já está pronto para coleta' } : { action: 'ready', to: 'ready_for_pickup', label: 'Já está pronto para retirar' };
+/** Atalho em "aceito": pular a separação e ir direto a "pronto" (ou "saiu"). */
+export function skipStep(order: StepOrder): NextStep | null {
+  const dispatch = dispatchStep(order);
+  if (dispatch) return { ...dispatch, label: 'Já saiu para entrega' };
+  const ready = readyStep(order);
+  if (!ready) return null;
+  return { ...ready, label: order.mode === 'delivery' ? 'Já está pronto para coleta' : 'Já está pronto para retirar' };
+}
+
+/** Pedido de teste, sem pagamento no app (ADR-021): nada de cobrar, repasse ou "valor de volta". */
+export const isDirect = (order: { settlement?: 'in_app' | 'direct' | undefined }): boolean => order.settlement === 'direct';
+/** A própria loja leva (marca "saiu" e conclui com o código do cliente). */
+export const isStoreDelivery = (order: { mode: 'delivery' | 'pickup'; deliveryBy?: 'webag' | 'store' | undefined }): boolean => order.mode === 'delivery' && order.deliveryBy === 'store';
+/** Na entrega da própria loja, `out_for_delivery` é "Saiu para entrega" (não há entregador da Webag). */
+export function orderStatusLabel(order: { status: OrderStatus; mode: 'delivery' | 'pickup'; deliveryBy?: 'webag' | 'store' | undefined }): string | undefined {
+  return order.status === 'out_for_delivery' && isStoreDelivery(order) ? 'Saiu para entrega' : undefined;
+}
+/** Comissão não aparece nem soma em recusado, cancelado (inclui cliente ausente) ou vencido (WB-417 C6). */
+export const countsCommission = (status: OrderStatus): boolean => status !== 'cancelled' && status !== 'refused' && status !== 'expired';
+
+/**
+ * DEC-169 (spec v1.2 §4.1): no extrato e nas listas do admin, só o pedido de teste entregue tem valor.
+ * `null` = entregue; nos demais, o selo e a dica visível dizem por quê.
+ */
+export function notCounted(status: string): { pending: boolean; label: string; hint: string } | null {
+  if (status === 'delivered') return null;
+  return countsCommission(status as OrderStatus)
+    ? { pending: true, label: 'Ainda não conta', hint: 'Passa a contar quando o pedido for entregue.' }
+    : { pending: false, label: 'Não conta', hint: 'Pedido recusado ou cancelado.' };
 }
 
 /** Hora em que o pedido "chegou" para a loja: o pagamento aprovado (a loja nem vê o que não foi pago). */

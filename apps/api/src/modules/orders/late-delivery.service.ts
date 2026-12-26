@@ -6,7 +6,7 @@ import { capOldest } from '../../platform/bounded.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AuditService, ParametersService } from '../admin/index.js';
-import { coupons } from '../cart/db/schema.js';
+import { coupons } from '../campaigns/db/schema.js';
 import { deliveryEvents, DeliveriesService, type Delivery, type DeliveryListener, type DeliveryStatus } from '../logistics/index.js';
 import { PaymentsService } from '../payments/index.js';
 import { orderCancelRequests, orders } from './db/schema.js';
@@ -132,8 +132,10 @@ export class LateDeliveryService implements DeliveryListener, OnModuleInit, OnAp
       if (!order) throw errors.notFound('Pedido não encontrado.');
       const [request] = await tx.select().from(orderCancelRequests).where(and(eq(orderCancelRequests.orderId, orderId), eq(orderCancelRequests.kind, 'late'), eq(orderCancelRequests.status, 'pending'))).for('update');
       if (!request) throw errors.conflict('NO_CANCEL_REQUEST', 'Não há pedido de cancelamento por atraso', 'O cliente não pediu o cancelamento, ou ele já foi respondido.');
-      const delivery = await this.deliveries.forOrder(orderId, tx, true);
-      if (order.status !== 'out_for_delivery' || !delivery || delivery.status !== 'out_for_delivery') {
+      // ADR-021: entrega da própria loja não tem corrida; só o estado do pedido vale.
+      const ownDelivery = order.deliveryBy === 'store';
+      const delivery = ownDelivery ? null : await this.deliveries.forOrder(orderId, tx, true);
+      if (order.status !== 'out_for_delivery' || (!ownDelivery && delivery?.status !== 'out_for_delivery')) {
         superseded = true;
         await tx.update(orderCancelRequests).set({ status: 'superseded', decidedAt: new Date(), decidedBy: by, decisionNote: SUPERSEDED_NOTE }).where(eq(orderCancelRequests.id, request.id));
         await this.audit.record(tx, ctx, { action: 'order.late_cancel_superseded', targetType: 'order', targetId: orderId, after: { decidedBy: by, orderStatus: order.status, deliveryStatus: delivery?.status ?? null } });
@@ -142,7 +144,11 @@ export class LateDeliveryService implements DeliveryListener, OnModuleInit, OnAp
       await tx.update(orderCancelRequests).set({ status: decision, decidedAt: new Date(), decidedBy: by, decisionNote: noteText }).where(eq(orderCancelRequests.id, request.id));
       await this.audit.record(tx, ctx, { action: `order.late_cancel_${decision === 'approved' ? 'accepted' : 'answered'}`, targetType: 'order', targetId: orderId, after: { decidedBy: by, note: noteText } });
       // A corrida segue o fluxo existente: "não entregue" -> devolução à loja -> a loja confirma -> pedido cancelado e estorno total (SEC-143).
-      if (decision === 'approved') {
+      if (decision === 'approved' && !delivery) {
+        // Entrega da loja: aceitar o cancelamento encerra o pedido direto (não há dinheiro a devolver).
+        const closed = await this.orders.closeOrder(tx, order, 'cancelled', by, LATE_CANCEL_REASON, ctx.principal?.userId ?? null, { skipTransitionCheck: true });
+        afterAct = () => this.bus.emit(closed.event);
+      } else if (decision === 'approved' && delivery) {
         const moved = await this.deliveries.actInTx(tx, delivery.id, 'not_delivered', { failReason: 'other', reason: 'Cancelamento por atraso aceito: devolver à loja' }, ctx);
         afterAct = moved.after;
       }
@@ -150,7 +156,7 @@ export class LateDeliveryService implements DeliveryListener, OnModuleInit, OnAp
     const current = order as unknown as typeof orders.$inferSelect;
     if (!superseded) {
       if (afterAct) await (afterAct as () => Promise<void>)();
-      await this.bus.emit({ orderId, number: current.number, userId: current.userId, storeId: current.storeId, from: current.status, to: current.status, actor: by, reason: decision === 'approved' ? 'Cancelamento por atraso aceito' : noteText, at: new Date() }).catch(() => undefined);
+      await this.bus.emit({ ...(current.settlement === 'direct' ? { direct: true } : {}), orderId, number: current.number, userId: current.userId, storeId: current.storeId, from: current.status, to: current.status, actor: by, reason: decision === 'approved' ? 'Cancelamento por atraso aceito' : noteText, at: new Date() }).catch(() => undefined);
     }
     return (await this.orders.lateCancelRequestOf(orderId))!;
   }

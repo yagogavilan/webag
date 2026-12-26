@@ -21,6 +21,7 @@ import {
   buildExchangeRequest,
   firstMissing,
   formatDay,
+  moneyMode,
   reasonState,
   type ExchangeDraft,
   type ReasonId,
@@ -85,10 +86,16 @@ export default function NewExchangeScreen() {
       </Screen>
     );
   }
-  if (options.isError || !options.data || !item) {
+  // Sem o pedido faltam número, loja e endereço: não se mostra o formulário pela metade
+  const orderData = order.data;
+  if (options.isError || !options.data || !item || !orderData) {
+    const retry = () => {
+      if (options.isError || !options.data) void options.refetch();
+      if (!orderData) void order.refetch();
+    };
     return (
       <Screen header={header}>
-        <ErrorState offline={!online} onRetry={() => void options.refetch()} retryLabel={t('common.tryAgain')} testID="exchange.error" text={online ? t('states.errorText') : t('states.offlineText')} title={online ? t('states.errorTitle') : t('states.offlineTitle')} />
+        <ErrorState offline={!online} onRetry={retry} retryLabel={t('common.tryAgain')} testID="exchange.error" text={online ? t('states.errorText') : t('states.offlineText')} title={online ? t('states.errorTitle') : t('states.offlineTitle')} />
       </Screen>
     );
   }
@@ -100,14 +107,16 @@ export default function NewExchangeScreen() {
     );
   }
 
+  // Pedido sem pagamento no app: sem coleta paga, sem estorno; só "Levar à loja" (WB-403 C3)
+  const direct = moneyMode(options.data.settlement, orderData) === 'direct';
   const states = Object.fromEntries(REASON_ORDER.map((r) => [r, reasonState(item, r)])) as Record<ReasonId, ReturnType<typeof reasonState>>;
   const anyEligible = items.some(eligibleOf);
   if (!anyEligible) {
-    const phone = order.data?.store.whatsapp ?? null;
+    const phone = orderData.store.whatsapp ?? null;
     return (
       <Screen header={header}>
         <EmptyState
-          {...(phone ? { actionLabel: t('order.talkStore'), onAction: () => void openWhatsapp(phone, t('order.whatsappMessage', { number: order.data?.number ?? '' })) } : {})}
+          {...(phone ? { actionLabel: t('order.talkStore'), onAction: () => void openWhatsapp(phone, t('order.whatsappMessage', { number: orderData.number })) } : {})}
           icon={Clock}
           testID="exchange.expired"
           text={t('exchange.expiredText')}
@@ -123,7 +132,7 @@ export default function NewExchangeScreen() {
         <View accessibilityLiveRegion="polite" style={styles.success}>
           <CheckCircle color={theme.color.feedback.success.base} size={theme.size.iconEmpty} weight="fill" />
           <Text style={styles.center} variant="title1">{t('exchange.successTitle')}</Text>
-          <Text color="secondary" style={styles.center}>{done.regret ? t('exchange.successRegret', { number: done.number }) : t('exchange.successText', { number: done.number, when: done.when })}</Text>
+          <Text color="secondary" style={styles.center}>{done.regret ? t(direct ? 'direct.exchangeSuccessRegret' : 'exchange.successRegret', { number: done.number }) : t('exchange.successText', { number: done.number, when: done.when })}</Text>
           <Button label={t('exchange.successTrack')} onPress={() => router.replace({ pathname: '/exchange/[id]', params: { id: done.id } } as never)} size="lg" testID="exchange.success-track" />
           <Button label={t('exchange.successOrders')} onPress={() => router.replace('/orders' as never)} variant="text" />
         </View>
@@ -160,7 +169,7 @@ export default function NewExchangeScreen() {
   const from = Object.values(item.attributes ?? {})[0] ?? '';
   const to = Object.values(target?.attributes ?? {})[0] ?? '';
   const refundOnly = reason === 'regret' || (reason === 'defect' && prefer === 'refund') || (needsSwap && !swapAvailable);
-  const summary = refundOnly ? t('exchange.summaryRefund') : t('exchange.summarySwap', { from, to: to || '…' });
+  const summary = refundOnly ? t(direct ? 'direct.exchangeSummaryRefund' : 'exchange.summaryRefund') : t('exchange.summarySwap', { from, to: to || '…' });
 
   const draft = (): ExchangeDraft => ({ orderItemId: item.orderItemId ?? '', reason: reason as ReasonId, newVariantId, prefer, method, photoIds: photos.flatMap((p) => (p.id ? [p.id] : [])), note });
 
@@ -189,8 +198,14 @@ export default function NewExchangeScreen() {
       setDone({ id: created.id, number: created.number, when: new Date(created.answerDeadlineAt).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', ''), regret: created.type === 'withdrawal' });
     } catch (error) {
       void haptic('error');
-      if (error instanceof ApiError && error.code === 'EXCHANGE_NO_STOCK') setSendError(t('exchange.errNoStock'));
+      if (error instanceof ApiError && error.code === 'EXCHANGE_NO_STOCK') setSendError(t(direct ? 'direct.exchangeErrNoStock' : 'exchange.errNoStock'));
       else if (error instanceof ApiError && error.code === 'EXCHANGE_ALREADY_OPEN') setSendError(t('exchange.errOpen'));
+      // A coleta deixou de valer com o formulário aberto (modo do pedido ou área): volta para "levar à loja" e mostra o motivo do servidor
+      else if (error instanceof ApiError && error.code === 'PICKUP_NOT_AVAILABLE') {
+        setMethod('drop_at_store');
+        setSendError(error.detail ?? t('exchange.returnPickupOff'));
+        void options.refetch();
+      }
       else if (error instanceof ApiError && error.code?.startsWith('EXCHANGE_')) setSendError(error.detail ?? t('exchange.errSend'));
       else {
         setSendError(t('exchange.errSend'));
@@ -210,17 +225,17 @@ export default function NewExchangeScreen() {
   const footer = (
     <View accessibilityLiveRegion="polite" style={styles.footer} testID="exchange.summary">
       {reason ? <Text variant="bodyStrong">{summary}</Text> : null}
-      <Text color="secondary" testID="exchange.pay-today" variant="caption">{t('exchange.payToday')}</Text>
+      <Text color="secondary" testID="exchange.pay-today" variant="caption">{t(direct ? 'direct.exchangePayToday' : 'exchange.payToday')}</Text>
       {sectionError ? <Text color="danger" testID="exchange.section-error" variant="captionStrong">{sectionError}</Text> : null}
       {sendError ? <Banner text={sendError} tone="danger" /> : null}
-      <Button label={sending ? t('exchange.submitting') : refundOnly && reason ? t('exchange.submitRefund') : t('exchange.submit')} loading={sending} onPress={() => void onSubmit()} size="lg" testID="exchange.submit" />
+      <Button label={sending ? t('exchange.submitting') : refundOnly && reason ? t(direct ? 'direct.exchangeSummaryRefund' : 'exchange.submitRefund') : t('exchange.submit')} loading={sending} onPress={() => void onSubmit()} size="lg" testID="exchange.submit" />
     </View>
   );
 
   return (
     <Screen footer={footer} header={header} testID="exchange.screen">
-      <Text color="secondary" variant="caption">{t('exchange.context', { number: order.data?.number ?? '', store: order.data?.store.name ?? '' })}</Text>
-      <Button accessibilityHint={t('exchange.policyHint')} label={t('exchange.policyLink')} onPress={() => void openPolicy()} testID="exchange.policy-link" variant="text" />
+      <Text color="secondary" variant="caption">{t('exchange.context', { number: orderData.number, store: orderData.store.name })}</Text>
+      <Button accessibilityHint={t('exchange.policyHint')} label={t(direct ? 'direct.exchangePolicyLink' : 'exchange.policyLink')} onPress={() => void openPolicy()} testID="exchange.policy-link" variant="text" />
       {states.size.deadline ? <Banner testID="exchange.deadline-banner" text={t('exchange.deadlineBanner', { date: formatDay(states.size.deadline) })} tone="info" /> : null}
 
       <Text accessibilityRole="header" variant="title2">{items.length > 1 ? t('exchange.itemPick') : t('exchange.item')}</Text>
@@ -261,7 +276,7 @@ export default function NewExchangeScreen() {
                   if (r === 'regret') setMethod('drop_at_store');
                 }}
                 selected={reason === r}
-                subtitle={s.eligible ? t(k.hint, { date }) : (s.blocked ?? '')}
+                subtitle={s.eligible ? t(direct && r === 'regret' ? 'direct.exchangeRegretHint' : k.hint, { date }) : (s.blocked ?? '')}
                 testID={`exchange.reason-${r === 'regret' ? 'regret' : r}`}
                 title={t(k.title)}
               />
@@ -299,7 +314,7 @@ export default function NewExchangeScreen() {
             <Banner testID="exchange.swap-none-refund" text={t('exchange.swapNone')} tone="warning" />
           )}
           {swapAvailable ? <Text color="secondary" variant="caption">{t('exchange.swapReserve')}</Text> : null}
-          <View style={styles.diff} testID="exchange.price-diff"><Info color={theme.color.text.secondary} size={theme.size.iconSm} /><Text color="secondary" style={styles.flex} variant="caption">{t('exchange.priceDiffNote')}</Text></View>
+          <View style={styles.diff} testID="exchange.price-diff"><Info color={theme.color.text.secondary} size={theme.size.iconSm} /><Text color="secondary" style={styles.flex} variant="caption">{t(direct ? 'direct.exchangeDiffNote' : 'exchange.priceDiffNote')}</Text></View>
         </View>
       ) : null}
 
@@ -308,16 +323,18 @@ export default function NewExchangeScreen() {
           <PhotoPicker onChange={setPhotos} photos={photos} />
           <Text accessibilityRole="header" variant="bodyStrong">{t('exchange.preferTitle')}</Text>
           <RadioListItem onPress={() => setPrefer('replace')} selected={prefer === 'replace'} testID="exchange.defect-prefer-swap" title={t('exchange.preferSwap')} />
-          <RadioListItem onPress={() => setPrefer('refund')} selected={prefer === 'refund'} testID="exchange.defect-prefer-refund" title={t('exchange.preferRefund')} />
+          <RadioListItem onPress={() => setPrefer('refund')} selected={prefer === 'refund'} testID="exchange.defect-prefer-refund" title={t(direct ? 'direct.exchangePreferRefund' : 'exchange.preferRefund')} />
           <NoteField onChange={setNote} value={note} />
         </View>
       ) : null}
-      {reason === 'regret' ? <Text color="secondary">{t('exchange.regretText')}</Text> : null}
+      {reason === 'regret' ? <Text color="secondary">{t(direct ? 'direct.exchangeRegretText' : 'exchange.regretText')}</Text> : null}
+      {direct && reason === 'defect' && prefer === 'refund' ? <Text color="secondary">{t('direct.exchangeRefund')}</Text> : null}
 
       {reason ? (
         <View style={styles.group}>
           <Text accessibilityRole="header" variant="title2">{t('exchange.returnTitle')}</Text>
-          <RadioListItem onPress={() => setMethod('drop_at_store')} selected={method === 'drop_at_store'} subtitle={`${t('exchange.returnStoreFree')} · ${order.data?.pickup?.address ?? order.data?.store.name ?? ''}`} testID="exchange.return-store" title={t('exchange.returnStore')} />
+          <RadioListItem onPress={() => setMethod('drop_at_store')} selected={method === 'drop_at_store'} subtitle={`${t('exchange.returnStoreFree')} · ${orderData.pickup?.address ?? orderData.store.name}`} testID="exchange.return-store" title={t('exchange.returnStore')} />
+          {direct ? null : (
           <View style={!options.data.pickupAvailable && styles.inert}>
             <RadioListItem
               onPress={() => (options.data.pickupAvailable ? setMethod('pickup_at_home') : setExplain(t('exchange.returnPickupOff')))}
@@ -327,6 +344,7 @@ export default function NewExchangeScreen() {
               title={t('exchange.returnPickup')}
             />
           </View>
+          )}
           {method === 'pickup_at_home' && feeCents > 0 && (reason === 'size' || reason === 'color') ? <Banner testID="exchange.fee-notice" text={t('exchange.feeNotice', { fee: formatMoney(feeCents) })} tone="info" /> : null}
           {method === 'pickup_at_home' ? <Text color="secondary" variant="caption">{t('exchange.returnPickupHint')}</Text> : null}
         </View>

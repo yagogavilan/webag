@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { reportNotReceived } from '../../../src/api/orders-api';
 import { Banner } from '../../../src/components/Banner';
 import { Button } from '../../../src/components/Button';
+import { Card } from '../../../src/components/Card';
 import { Dialog } from '../../../src/components/Dialog';
 import { Header } from '../../../src/components/Header';
 import { ArrowsLeftRight, Star, WhatsappLogo } from '../../../src/components/icons';
@@ -24,11 +25,12 @@ import { CompensationTicket } from '../../../src/features/coupons/CompensationTi
 import { refundOf } from '../../../src/features/orders/refund';
 import { RefundBlock } from '../../../src/features/orders/RefundBlock';
 import { OrderNotice } from '../../../src/features/orders/OrderNotice';
+import { NoShowBlock } from '../../../src/features/orders/NoShowBlock';
 import { SUPPORT_WHATSAPP } from '../../../src/features/checkout/config';
 import { TextField } from '../../../src/components/TextField';
 import { useNow } from '../../../src/lib/useNow';
 import { openDirections, openWhatsapp } from '../../../src/features/orders/links';
-import { isActive, formatDateTime, formatHour, itemCountLabel } from '../../../src/features/orders/model';
+import { isActive, isDirectOrder, formatDateTime, formatHour, itemCountLabel } from '../../../src/features/orders/model';
 import { reorderItems } from '../../../src/features/orders/reorder';
 import { StatusTimeline } from '../../../src/features/orders/StatusTimeline';
 import { useInvalidateOnEvent } from '../../../src/features/realtime/useRealtime';
@@ -133,7 +135,7 @@ export default function OrderScreen() {
       const done = await cancel.mutateAsync(undefined);
       void haptic('success');
       setCancelOpen(false);
-      toast.show(done.payment.status === 'approved' || done.payment.status === 'refunded' ? t('order.cancelDone') : t('order.cancelDoneUnpaid'));
+      toast.show(isDirectOrder(done) ? t('direct.cancelDone') : done.payment.status === 'approved' || done.payment.status === 'refunded' ? t('order.cancelDone') : t('order.cancelDoneUnpaid'));
     } catch (error) {
       setCancelOpen(false);
       toast.show(error instanceof ApiError && error.code === 'ORDER_NOT_CANCELLABLE' ? t('order.cancelTooLate') : t('order.cancelFailed'));
@@ -152,7 +154,7 @@ export default function OrderScreen() {
       const done = await cancelLate.mutateAsync();
       void haptic('success');
       setLateConfirmOpen(false);
-      if (done.status === 'cancelled') toast.show(t('order.cancelDone'));
+      if (done.status === 'cancelled') toast.show(isDirectOrder(done) ? t('direct.cancelDone') : t('order.cancelDone'));
       else toast.show(wasOut ? t('cancelRequest.sent') : t('late.raceOut'));
     } catch (error) {
       void haptic('error');
@@ -202,15 +204,22 @@ export default function OrderScreen() {
 
   // Entrega: a faixa de horário vai no herói (OrderHero); aqui só a retirada tem prazo em minutos
   const eta = order.pickup && order.mode === 'pickup' ? `${order.pickup.prepMinMinutes} a ${order.pickup.prepMaxMinutes} min` : null;
+  const direct = isDirectOrder(order);
+  const directEnded = order.status === 'refused' ? t('direct.hintRefused') : order.status === 'cancelled' || order.status === 'expired' ? t('direct.hintCancelled') : null;
   const hint =
     order.status === 'awaiting_payment'
       ? t('order.hintAwaiting')
-      : order.status === 'received'
-        ? t('order.hintReceived')
-        : active && eta
-          ? t('order.hintPickup', { eta })
-          : null;
-  const paidMethod = order.payment.method === 'pix' ? t('order.paymentPix') : t('order.paymentCard');
+      : direct && directEnded
+        ? directEnded
+        : order.status === 'received'
+          ? t(direct ? 'direct.hintReceived' : 'order.hintReceived')
+          : direct && order.status === 'ready_for_pickup'
+            ? t('direct.hintReady')
+            : active && eta
+              ? t('order.hintPickup', { eta })
+              : null;
+  const paidMethod = direct ? t(order.mode === 'pickup' ? 'direct.paymentPickup' : 'direct.payment') : order.payment.method === 'pix' ? t('order.paymentPix') : t('order.paymentCard');
+  const addressLineOfOrder = order.delivery ? `${order.delivery.address.street}, ${order.delivery.address.number} · ${order.delivery.address.neighborhood}` : null;
   const updatedAt = query.dataUpdatedAt > 0 ? formatHour(new Date(query.dataUpdatedAt).toISOString()) : null;
 
   return (
@@ -223,7 +232,19 @@ export default function OrderScreen() {
         <Banner actionLabel={t('confirmed.pushSettings')} onAction={() => void openNotificationSettings()} testID="order.banner-push" text={t('confirmed.pushBlocked')} tone="info" />
       ) : null}
 
-      <OrderHero hint={hint} order={order} refund={notice?.kind === 'cancelled-late' ? formatMoney(refund?.amountCents ?? order.summary.total.amount) : null} />
+      <OrderHero hint={hint} order={order} refund={!direct && notice?.kind === 'cancelled-late' ? formatMoney(refund?.amountCents ?? order.summary.total.amount) : null} />
+      {direct && !directEnded ? (
+        <Text style={styles.center} testID="order.test-notice" variant="captionStrong">
+          {t('direct.totalNotice', { total: formatMoney(order.summary.total.amount) })}
+        </Text>
+      ) : null}
+      {direct && active && (order.pickup || addressLineOfOrder) ? (
+        <Card testID="order.where">
+          <Text selectable variant="bodyStrong">
+            {order.mode === 'pickup' && order.pickup ? t('direct.pickupAt', { address: order.pickup.address }) : t('direct.deliverAt', { address: addressLineOfOrder ?? '' })}
+          </Text>
+        </Card>
+      ) : null}
       {notice ? (
         <OrderNotice
           busy={cancelLate.isPending}
@@ -236,6 +257,8 @@ export default function OrderScreen() {
           waiting={waiting}
         />
       ) : null}
+
+      <NoShowBlock order={order} />
 
       <RefundBlock refund={refund} />
       <CompensationTicket compensation={order.compensation ?? null} onOpen={() => router.push('/coupons' as never)} />
@@ -251,7 +274,7 @@ export default function OrderScreen() {
         {allowed.has('report_not_received') ? <Button label={t('order.notReceived')} onPress={() => setNotReceivedOpen(true)} testID="order.not-received" variant="text" /> : null}
         {allowed.has('cancel') ? <Button label={t('order.cancel')} onPress={() => setCancelOpen(true)} testID="order.cancel" variant="text" /> : null}
         {allowed.has('request_cancel') && !pendingRequest ? <Button label={t('cancelRequest.open')} onPress={() => setRequestOpen(true)} testID="order.request-cancel" variant="text" /> : null}
-        {order.status === 'cancelled' || order.status === 'refused' || order.status === 'expired' ? <Button label={t('order.seeStores')} onPress={() => router.replace('/')} size="lg" testID="order.see-stores" /> : null}
+        {order.status === 'cancelled' || order.status === 'refused' || order.status === 'expired' ? <Button label={t(direct ? 'direct.seeOtherStores' : 'order.seeStores')} onPress={() => router.replace('/')} size="lg" testID="order.see-stores" /> : null}
       </View>
 
       <Button label={details ? t('order.hideDetails') : t('order.details')} onPress={() => setDetails((v) => !v)} testID="order.details-toggle" variant="text" />
@@ -296,7 +319,7 @@ export default function OrderScreen() {
       <Dialog
         onClose={() => setNotReceivedOpen(false)}
         testID="order.not-received-dialog"
-        text={t('order.notReceivedText')}
+        text={t(direct ? 'direct.notReceivedText' : 'order.notReceivedText')}
         title={t('order.notReceivedTitle')}
         visible={notReceivedOpen}
       >
@@ -306,7 +329,7 @@ export default function OrderScreen() {
       <Dialog
         onClose={() => setLateConfirmOpen(false)}
         testID="tracking.late-cancel-sheet"
-        text={t('late.confirmBody', { total: formatMoney(order.summary.total.amount) })}
+        text={direct ? t('direct.lateConfirmBody') : t('late.confirmBody', { total: formatMoney(order.summary.total.amount) })}
         title={t('late.confirmTitle', { number: order.number })}
         visible={lateConfirmOpen}
       >
@@ -318,7 +341,7 @@ export default function OrderScreen() {
         <Button label={t('cancelRequest.confirm')} loading={requestCancel.isPending} onPress={() => void onRequestCancel()} testID="order.request-cancel-confirm" variant="destructive" />
         <Button label={t('cancelRequest.keep')} onPress={() => setRequestOpen(false)} variant="text" />
       </Dialog>
-      <Dialog onClose={() => setCancelOpen(false)} testID="order.cancel-dialog" text={`${order.payment.status === 'approved' ? t('order.cancelPaid', { total: formatMoney(order.summary.total.amount) }) : t('order.cancelPix')}`} title={t('order.cancelTitle')} visible={cancelOpen}>
+      <Dialog onClose={() => setCancelOpen(false)} testID="order.cancel-dialog" text={direct ? t('direct.cancelText') : order.payment.status === 'approved' ? t('order.cancelPaid', { total: formatMoney(order.summary.total.amount) }) : t('order.cancelPix')} title={t('order.cancelTitle')} visible={cancelOpen}>
         <Button label={t('order.cancelKeep')} onPress={() => setCancelOpen(false)} />
         <Button label={t('order.cancel')} loading={cancel.isPending} onPress={() => void onCancel()} testID="order.cancel-confirm" variant="destructive" />
       </Dialog>

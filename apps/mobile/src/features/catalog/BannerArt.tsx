@@ -13,6 +13,8 @@ function ctaLabel(type: Banner['destination']['type']): string | null {
   switch (type) {
     case 'coupon':
       return t('home.bannerCtaCoupon');
+    case 'promo':
+      return t('home.bannerCtaPromo');
     case 'category':
       return t('home.bannerCtaCategory');
     case 'store':

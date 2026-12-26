@@ -13,7 +13,7 @@ import { haptic } from '../../lib/haptics';
 import { useCountdown } from '../../lib/useCountdown';
 import { useOnline } from '../../lib/useOnline';
 import { theme } from '../../theme';
-import { classifyCodeError } from './errors';
+import { classifyCodeError, codeLimitMessage } from './errors';
 
 /** `otp_reenvio_s` (parâmetro do negócio, valor padrão 60) e `otp_tentativas` (5). Ver onda-1b §E4. */
 const RESEND_SECONDS = 60;
@@ -30,6 +30,8 @@ export interface OtpEntryProps {
   /** Pede outro código. Sem esta função não há reenvio (ex.: o chamador trata). */
   onResend?: () => Promise<void>;
   onChangeEmail?: () => void;
+  /** Rótulo do link acima; padrão "Trocar e-mail". */
+  changeEmailLabel?: string;
   /** Mostra "Enviando o código…" até o chamador confirmar o envio. */
   sending?: boolean;
   /** Falha vinda do chamador (ex.: código venceu no passo final do reset). */
@@ -37,7 +39,7 @@ export interface OtpEntryProps {
 }
 
 /** Tela de código por e-mail (E4), compartilhada por cadastro, reset e step-up. Verifica sozinha no 6º dígito. */
-export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmail, sending, externalMessage }: OtpEntryProps) {
+export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmail, changeEmailLabel, sending, externalMessage }: OtpEntryProps) {
   const toast = useToast();
   const online = useOnline();
   const { remaining, restart } = useCountdown(RESEND_SECONDS);
@@ -114,7 +116,7 @@ export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmai
       toast.show(t('otp.sent'));
     } catch (error) {
       void haptic('error');
-      if (error instanceof ApiError && error.status === 429) setErrorText(t('otp.tooManyResends'));
+      if (error instanceof ApiError && error.status === 429) setErrorText(codeLimitMessage(error.retryAfter, 'resend'));
       else setErrorText(t('otp.network'));
     }
   };
@@ -173,7 +175,7 @@ export function OtpEntry({ title, text, onVerify, onDone, onResend, onChangeEmai
         )
       ) : null}
       <Button label={t('otp.openMail')} onPress={() => void openMailApp()} testID="auth.otp-open-mail" variant="secondary" />
-      {onChangeEmail ? <Button label={t('otp.changeEmail')} onPress={onChangeEmail} testID="auth.otp-change-email" variant="text" /> : null}
+      {onChangeEmail ? <Button label={changeEmailLabel ?? t('otp.changeEmail')} onPress={onChangeEmail} testID="auth.otp-change-email" variant="text" /> : null}
     </View>
   );
 }

@@ -10,22 +10,28 @@ import { limitQuery } from '../../platform/http/pagination.js';
 
 const bool = z.enum(['true']).transform(() => true);
 const money = z.coerce.number().int().min(0).max(9_999_999);
+/** DEC-160: várias categorias, separadas por vírgula ou repetindo o parâmetro (em OU). */
+const uuidList = z.preprocess((v) => (v === undefined ? undefined : (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(','))), z.array(z.uuid()).min(1).max(20).optional());
 const common = {
   ...geoQuery,
   q: z.string().trim().max(80).optional(),
   categoryId: z.uuid().optional(),
+  categoryIds: uuidList,
   maxDistanceKm: z.coerce.number().min(0.5).max(50).optional(),
   freeShipping: bool.optional(),
   minRating: z.coerce.number().min(1).max(5).optional(),
   acceptsExchange: bool.optional(),
+  /** WB-408 C4: só lojas abertas agora. */
+  openNow: bool.optional(),
   cursor: z.string().max(200).optional(),
   limit: limitQuery,
 };
 const homeQuery = z.strictObject({ ...geoQuery, mode: z.enum(['delivery', 'pickup']).default('delivery') });
-const storesQuery = z.strictObject({ ...common, sort: z.enum(['relevance', 'distance', 'rating', 'fee', 'eta']).default('relevance') });
-const productsQuery = z
-  .strictObject({ ...common, minPriceCents: money.optional(), maxPriceCents: money.optional(), sort: z.enum(['relevance', 'price_asc', 'distance', 'rating', 'discount']).default('relevance') })
-  .refine((v) => v.minPriceCents === undefined || v.maxPriceCents === undefined || v.minPriceCents <= v.maxPriceCents, { message: 'O preço mínimo não pode passar do máximo.', path: ['minPriceCents'] });
+const productFilters = { promoOnly: bool.optional(), minDiscountPct: z.coerce.number().int().min(1).max(90).optional(), minPriceCents: money.optional(), maxPriceCents: money.optional() };
+const priceOrder = (v: { minPriceCents?: number | undefined; maxPriceCents?: number | undefined }) => v.minPriceCents === undefined || v.maxPriceCents === undefined || v.minPriceCents <= v.maxPriceCents;
+const PRICE_ORDER = { message: 'O preço mínimo não pode passar do máximo.', path: ['minPriceCents'] };
+const storesQuery = z.strictObject({ ...common, ...productFilters, sort: z.enum(['relevance', 'distance', 'rating', 'fee', 'eta', 'discount']).default('relevance') }).refine(priceOrder, PRICE_ORDER);
+const productsQuery = z.strictObject({ ...common, ...productFilters, sort: z.enum(['relevance', 'price_asc', 'distance', 'rating', 'discount']).default('relevance') }).refine(priceOrder, PRICE_ORDER);
 const suggestionsQuery = z.strictObject({ ...geoQuery, q: z.string().trim().max(80) });
 
 /** Resposta de descoberta é por posição e vira lixo logo: cache curto no aparelho, nunca em cache compartilhado. */

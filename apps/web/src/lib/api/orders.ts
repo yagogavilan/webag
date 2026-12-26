@@ -7,6 +7,7 @@ import { apiRequest } from './client';
  * (ver `docs/arquitetura/pendencias-contrato-web-lojista.md`, seção Onda 4C).
  */
 export type { OrderStatus, OrderTimelineEntry, StoreOrder, StoreOrderAction, StoreOrderCounts, StoreOrderPage, StoreOrderSummary };
+
 export type OrderScope = 'new' | 'in_progress' | 'history';
 export interface AdvanceExtra {
   /** Retirada: os 4 dígitos que o cliente informa. */
@@ -15,7 +16,7 @@ export interface AdvanceExtra {
   volumes?: number | undefined;
   note?: string | undefined;
 }
-export type OrderAdvanceStatus = 'in_preparation' | 'ready_for_collection' | 'ready_for_pickup' | 'delivered';
+export type OrderAdvanceStatus = 'in_preparation' | 'ready_for_collection' | 'ready_for_pickup' | 'out_for_delivery' | 'delivered';
 
 const L = 'lojista' as const;
 const base = (storeId: string) => `stores/${storeId}/orders`;
@@ -42,7 +43,8 @@ export const ordersApi = {
     if (extra.note?.trim() && status === 'ready_for_collection') body.note = extra.note.trim();
     return apiRequest<StoreOrder>(L, `${base(storeId)}/${orderId}/status`, { method: 'POST', body });
   },
-  cancel: (storeId: string, orderId: string, reason: string) => apiRequest<StoreOrder>(L, `${base(storeId)}/${orderId}/cancel`, { method: 'POST', body: { reason } }),
+  /** `customerAbsent`: entrega da própria loja sem ninguém para receber (conta contra o cliente, ADR-021). */
+  cancel: (storeId: string, orderId: string, reason: string, customerAbsent = false) => apiRequest<StoreOrder>(L, `${base(storeId)}/${orderId}/cancel`, { method: 'POST', body: customerAbsent ? { reason, customerAbsent } : { reason } }),
 };
 
 /** Chaves do cache. Tudo do painel de pedidos fica sob `['lojista', 'orders', storeId]` para invalidar de uma vez. */

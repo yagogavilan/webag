@@ -24,7 +24,7 @@ jobs:
   checks:
     name: lint, typecheck, test, build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -104,6 +104,11 @@ jobs:
       - name: Testes (unitários + E2E da API)
         run: pnpm test
 
+      # BUG-056 (DT-090): a suíte acima conecta como superusuário e não vê falta de privilégio. Estorno e financeiro rodam de novo com o
+      # papel da produção (`webag_app`): foi assim que `FOR UPDATE` numa tabela append-only passou despercebido.
+      - name: E2E de estorno e financeiro com o papel da API (webag_app)
+        run: pnpm --filter @webag/api test:e2e:app-role
+
       - name: Build (API, shared, web e bundle do app)
         run: pnpm build
 
@@ -165,3 +170,19 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 3
           if-no-files-found: ignore
+
+  # DEC-168 (BUG-051/052/053 escaparam porque a composição de produção nunca tinha rodado): sobe o compose de produção pelos
+  # scripts do guia, com CA de teste, envia fotos, apaga arquivos, recria API/web e confere 200. Sem segredo real (tudo sorteado
+  # na hora) e sem publicar nada. Usa minutos do GitHub Actions (cerca de 10 min por execução).
+  smoke-prod:
+    name: Smoke da composição de produção
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cabeçalhos do nginx por host e caminho
+        run: sh infra/scripts/check-nginx-headers.sh
+
+      - name: Composição de produção (upload, exclusão de arquivo, atualização)
+        run: sh infra/scripts/smoke-prod-compose.sh

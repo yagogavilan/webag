@@ -26,6 +26,11 @@ jest.mock('../src/api/catalog-api', () => ({
   setFavoriteStore: (...a: unknown[]) => mockSetFavorite(...a),
 }));
 
+jest.mock('../src/api/notices-api', () => ({
+  fetchStoreNotices: () => Promise.resolve({ data: [], nextCursor: null }),
+  fetchFollowState: (id: string) => Promise.resolve({ storeId: id, following: false, followedAt: null, consentVersion: '1', consentText: 'x' }),
+}));
+
 const item = (id: string, over = {}) => ({ id, name: `Produto ${id}`, sectionId: null, image: { urls: { '400': 'https://img.test/x.webp' } }, price: { amount: 5000, currency: 'BRL' }, originalPrice: null, discountPercent: null, available: true, ...over });
 
 beforeEach(async () => {
@@ -116,11 +121,29 @@ describe('Loja (D8)', () => {
     expect(screen.getByText('Arrependimento: você pode desistir em até 7 dias depois de receber.')).toBeOnTheScreen();
   });
 
+  it('modo do teste (`paymentInApp: false`): sem taxa, sem "Coleta em casa" e sem reembolso pelo app (spec §6.6)', async () => {
+    mockStore.mockResolvedValue(browseStore({ paymentInApp: false }));
+    await renderScreen(<StoreScreen />);
+    await fireEvent.press(await screen.findByTestId('store.exchange-policy'));
+    expect(await screen.findByText('Essa loja aceita, em até 7 dias depois de receber. Leve o produto à loja.')).toBeOnTheScreen();
+    expect(screen.getByText('Arrependimento: você pode desistir em até 7 dias depois de receber. Leve o produto à loja: ela devolve o valor direto a você.')).toBeOnTheScreen();
+    expect(screen.getByText('Defeito: troca ou devolução do valor pela loja, direto a você.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Coleta em casa|custo de coleta|reembolso/i)).toBeNull();
+  });
+
+  it('modo do teste, loja sem troca voluntária: só o piso legal', async () => {
+    mockStore.mockResolvedValue(browseStore({ paymentInApp: false, exchangePolicy: { voluntaryDays: 0, collectionFeeCents: 500, version: 1 } }));
+    await renderScreen(<StoreScreen />);
+    await fireEvent.press(await screen.findByTestId('store.exchange-policy'));
+    expect(await screen.findByText('Essa loja não faz troca por tamanho ou cor.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Coleta em casa|reembolso/i)).toBeNull();
+  });
+
   it('sobre a loja traz o fornecedor com documento mascarado e o aviso de quem vende', async () => {
     await renderScreen(<StoreScreen />);
     await fireEvent.press(await screen.findByTestId('store.about'));
     expect(await screen.findByText('12.345.678/****-**')).toBeOnTheScreen();
-    expect(screen.getByText('Quem vende é a loja. O Webag cuida do pagamento e da entrega combinada.')).toBeOnTheScreen();
+    expect(screen.getByText('Quem vende é a loja. O Webag conecta você a ela.')).toBeOnTheScreen();
   });
 
   it('loja sem produtos mostra o próximo passo', async () => {

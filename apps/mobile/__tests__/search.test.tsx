@@ -1,14 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { getSearchStoresUrl } from '@webag/shared';
 import ResultsScreen from '../app/(customer)/results';
 import SearchScreen from '../app/(customer)/(tabs)/search';
 import { ApiError } from '../src/api/problem';
 import { sessionStore } from '../src/api/session';
 import { pushTerm, searchHistoryStore } from '../src/features/search/history';
 import {
-  activeChips, activeFilterCount, centsToField, NO_FILTERS, parseMoneyToCents, priceRangeInvalid, toProductParams, toStoreParams,
+  activeChips, activeFilterCount, centsToField, MAX_CATEGORIES, NO_FILTERS, parseMoneyToCents, priceRangeInvalid, toggleCategory, toProductParams, toStoreParams,
 } from '../src/features/search/filters';
-import { categories, productCard, seedAddress, storeCard } from '../src/test/fixtures';
+import { categories, productCard, seedAddress, storeCard, rating } from '../src/test/fixtures';
 import { renderScreen } from '../src/test/render';
 
 const expoRouter = jest.requireMock('expo-router') as { __router: { push: jest.Mock; replace: jest.Mock }; useLocalSearchParams: jest.Mock };
@@ -50,8 +51,8 @@ describe('filtros (lógica)', () => {
   it('monta os parâmetros da API só com o que está ativo', () => {
     const f = { ...NO_FILTERS, maxDistanceKm: 3, freeShipping: true, minPriceCents: 1000 };
     expect(toProductParams({ lat: 1, lng: 2 }, f, 'tênis', 'price_asc')).toEqual({ lat: 1, lng: 2, q: 'tênis', maxDistanceKm: 3, freeShipping: 'true', minPriceCents: 1000, sort: 'price_asc', limit: 20 });
-    // loja não leva preço
-    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'distance', 'abc')).toEqual({ lat: 1, lng: 2, maxDistanceKm: 3, freeShipping: 'true', sort: 'distance', limit: 20, cursor: 'abc' });
+    // loja também filtra por preço (ao menos um produto que atende)
+    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'distance', 'abc')).toEqual({ lat: 1, lng: 2, maxDistanceKm: 3, freeShipping: 'true', minPriceCents: 1000, sort: 'distance', limit: 20, cursor: 'abc' });
   });
 
   it('preço em reais vira centavos e valida mínimo maior que máximo', () => {
@@ -64,12 +65,28 @@ describe('filtros (lógica)', () => {
   });
 
   it('conta filtros e gera chips removíveis', () => {
-    const f = { ...NO_FILTERS, categoryId: 'c', minRating: 4, acceptsExchange: true };
+    const f = { ...NO_FILTERS, categoryIds: ['c'], minRating: 4, acceptsExchange: true };
     expect(activeFilterCount(f)).toBe(3);
     expect(activeFilterCount(f, { withCategory: false })).toBe(2);
     const chips = activeChips(f, () => 'Calçados');
     expect(chips.map((c) => c.label)).toEqual(['Calçados', '4+ estrelas', 'Aceita troca']);
     expect(chips[1]?.remove(f).minRating).toBeNull();
+  });
+
+  it('várias categorias: um chip por categoria, `categoryIds` nas duas buscas e teto de 20', () => {
+    const f = { ...NO_FILTERS, categoryIds: ['a', 'b'] };
+    expect(activeFilterCount(f)).toBe(2);
+    const chips = activeChips(f, (id) => id.toUpperCase());
+    expect(chips.map((c) => [c.id, c.label])).toEqual([['category-a', 'A'], ['category-b', 'B']]);
+    expect(chips[0]?.remove(f).categoryIds).toEqual(['b']);
+    expect(toProductParams({ lat: 1, lng: 2 }, f, undefined, 'relevance')).toMatchObject({ categoryIds: ['a', 'b'] });
+    expect(toStoreParams({ lat: 1, lng: 2 }, f, undefined, 'relevance')).toMatchObject({ categoryIds: ['a', 'b'] });
+    expect(toProductParams({ lat: 1, lng: 2 }, NO_FILTERS, undefined, 'relevance')).not.toHaveProperty('categoryIds');
+    const full = Array.from({ length: MAX_CATEGORIES }, (_, i) => `c${i}`);
+    expect(toggleCategory(full, 'x')).toEqual(full);
+    expect(toggleCategory(full, 'c0')).toHaveLength(MAX_CATEGORIES - 1);
+    // o cliente gerado manda a lista separada por vírgula (`explode: false`)
+    expect(getSearchStoresUrl({ lat: 1, lng: 2, categoryIds: ['a', 'b'] })).toContain('categoryIds=a%2Cb');
   });
 
   it('histórico: repetido (sem acento e caixa) só volta ao topo; máximo de 10', () => {
@@ -174,7 +191,7 @@ describe('Busca (D6)', () => {
 describe('Resultados e filtros (D7)', () => {
   beforeEach(() => expoRouter.useLocalSearchParams.mockReturnValue({ q: 'tênis' }));
 
-  it('skeleton, depois produtos em grade com a loja; aba Lojas lista as lojas', async () => {
+  it('skeleton, depois produtos em lista com a loja; aba Lojas lista as lojas', async () => {
     let release: (v: unknown) => void = () => undefined;
     mockProducts.mockReturnValue(new Promise((r) => (release = r)));
     await renderScreen(<ResultsScreen />);
@@ -253,15 +270,22 @@ describe('Resultados e filtros (D7)', () => {
     await fireEvent.press(screen.getByTestId('results.filters'));
     await fireEvent.press(await screen.findByTestId('filters.rating-4'));
     await fireEvent.press(screen.getByTestId('filters.apply'));
-    expect(await screen.findByText('Nenhum resultado com esses filtros.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(await screen.findByText('Ainda sem avaliações suficientes.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver sem esse filtro' }));
     await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ minRating: 4 }), expect.anything()));
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await fireEvent.press(await screen.findByTestId('filters.distance-1'));
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    expect(await screen.findByText('Nada com esses filtros.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ maxDistanceKm: 1 }), expect.anything()));
   });
 
   it('erro com tentar de novo e offline com a mensagem da busca', async () => {
     mockProducts.mockRejectedValue(new ApiError({ kind: 'server', status: 500 }));
     await renderScreen(<ResultsScreen />);
-    expect(await screen.findByText('Não conseguimos carregar agora.')).toBeOnTheScreen();
+    expect(await screen.findByText('Não conseguimos carregar os resultados.')).toBeOnTheScreen();
+    expect(screen.getByText('Os filtros continuam marcados.')).toBeOnTheScreen();
     mockProducts.mockResolvedValue({ data: [productCard()], nextCursor: null });
     await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
     expect(await screen.findByTestId('results.product-p1')).toBeOnTheScreen();
@@ -271,9 +295,27 @@ describe('Resultados e filtros (D7)', () => {
     expoRouter.useLocalSearchParams.mockReturnValue({ categoryId: 'cat-calcados', title: 'Calçados' });
     await renderScreen(<ResultsScreen />);
     await screen.findByTestId('results.product-p1');
-    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ categoryId: 'cat-calcados' });
-    expect(screen.queryByTestId('results.chip-category')).toBeNull();
+    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ categoryIds: ['cat-calcados'] });
+    expect(screen.queryByTestId('results.chip-category-cat-calcados')).toBeNull();
     expect(screen.getByText('Calçados')).toBeOnTheScreen();
+  });
+
+  it('WB-408: marca várias categorias, vai às duas abas com `categoryIds` e cada chip sai sozinho', async () => {
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await fireEvent.press(await screen.findByTestId('filters.category-cat-casa'));
+    await fireEvent.press(screen.getByTestId('filters.category-cat-calcados'));
+    expect(screen.getByTestId('filters.category-cat-casa').props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByTestId('filters.category-cat-calcados').props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-casa', 'cat-calcados'] }), expect.anything()));
+    expect(await screen.findByLabelText('Filtros, 2 ativos')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    await waitFor(() => expect(mockStores).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-casa', 'cat-calcados'] }), expect.anything()));
+    await fireEvent.press(screen.getByTestId('results.chip-category-cat-casa'));
+    await waitFor(() => expect(mockStores).toHaveBeenLastCalledWith(expect.objectContaining({ categoryIds: ['cat-calcados'] }), expect.anything()));
+    expect(screen.getByLabelText('Filtros, 1 ativos')).toBeOnTheScreen();
   });
 
   it('produto de loja fechada abre, com o selo "Fechada"', async () => {
@@ -283,5 +325,73 @@ describe('Resultados e filtros (D7)', () => {
     expect(tile.props.accessibilityLabel).toContain('Fechada');
     await fireEvent.press(tile);
     expect(router.push).toHaveBeenCalledWith('/product/p1');
+  });
+
+  it('atalho "Maiores descontos": pede só promoção, ordena por desconto e o filtro fica visível e removível', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ promo: '1', sort: 'discount', title: 'Maiores descontos' });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    expect(mockProducts.mock.calls[0]?.[0]).toMatchObject({ promoOnly: 'true', sort: 'discount' });
+    expect(screen.getByText('Ordenar: Maiores descontos')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Remover filtro Com desconto'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ promoOnly: 'true' }), expect.anything()));
+  });
+
+  it('atalho "Maiores descontos" sem oferta: "Nenhuma oferta agora."', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ promo: '1', sort: 'discount' });
+    mockProducts.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    expect(await screen.findByText('Nenhuma oferta agora.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver todos os produtos' }));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.not.objectContaining({ promoOnly: 'true' }), expect.anything()));
+  });
+
+  it('atalho "Filtros": a folha já abre; desconto mínimo, abertas agora e faixa de preço vão à API', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ sheet: 'filters' });
+    await renderScreen(<ResultsScreen />);
+    await fireEvent.press(await screen.findByTestId('filters.discount-20'));
+    await fireEvent(screen.getByTestId('filters.open-now'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('filters.preset-50-100'));
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await waitFor(() => expect(mockProducts).toHaveBeenLastCalledWith(expect.objectContaining({ promoOnly: 'true', minDiscountPct: 20, openNow: 'true', minPriceCents: 5000, maxPriceCents: 10000 }), expect.anything()));
+    expect(await screen.findByLabelText('Filtros, 3 ativos')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Remover filtro 20% ou mais de desconto')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Remover filtro Abertas agora')).toBeOnTheScreen();
+
+    // na aba Lojas os mesmos critérios valem (contrato 0.8.0)
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    await waitFor(() => expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ openNow: 'true', promoOnly: 'true', minDiscountPct: 20, minPriceCents: 5000, maxPriceCents: 10000 }), expect.anything()));
+    expect(screen.getByLabelText('Filtros, 3 ativos')).toBeOnTheScreen();
+  });
+
+  it('produto mostra a nota da loja e a loja mostra o maior desconto', async () => {
+    mockProducts.mockResolvedValue({ data: [productCard({ store: { id: 's1', name: 'Casa Bela', open: true, opensAt: null, distanceM: 1200, rating: rating(4.6, 12) } })], nextCursor: null });
+    mockStores.mockResolvedValue({ data: [storeCard({ maxDiscountPct: 30 })], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    expect(await screen.findByTestId('results.product-p1.rating')).toHaveTextContent('4,6 · 12');
+    await fireEvent.press(screen.getByTestId('results.tab-stores'));
+    expect(await screen.findByText('até 30% off')).toBeOnTheScreen();
+  });
+
+  it('sem loja com 3+ avaliações (nem frete grátis): o filtro de nota, a ordenação por nota e "Entrega grátis" somem', async () => {
+    mockStores.mockResolvedValue({ data: [], nextCursor: null });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.product-p1');
+    await fireEvent.press(screen.getByTestId('results.filters'));
+    await screen.findByTestId('filters.open-now');
+    expect(screen.queryByTestId('filters.rating-3')).toBeNull();
+    expect(screen.queryByTestId('filters.free-delivery')).toBeNull();
+    await fireEvent.press(screen.getByTestId('filters.apply'));
+    await fireEvent.press(screen.getByTestId('results.sort'));
+    expect(await screen.findByTestId('sort.option-discount')).toBeOnTheScreen();
+    expect(screen.queryByTestId('sort.option-rating')).toBeNull();
+  });
+
+  it('atalho "Melhor avaliação": abre na aba Lojas ordenada por nota', async () => {
+    expoRouter.useLocalSearchParams.mockReturnValue({ tab: 'stores', sort: 'rating' });
+    await renderScreen(<ResultsScreen />);
+    await screen.findByTestId('results.store-s1');
+    expect(mockStores).toHaveBeenCalledWith(expect.objectContaining({ sort: 'rating', limit: 20 }), expect.anything());
+    expect(screen.getByText('Ordenar: Melhor avaliação')).toBeOnTheScreen();
   });
 });

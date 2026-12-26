@@ -1,10 +1,11 @@
 // API falsa para os testes E2E do painel: reproduz o comportamento observável de apps/api (módulos identity e admin)
-// sem Postgres/Redis. Contrato = o dos controllers reais (ver docs/arquitetura/divida-tecnica.md, DT-014).
+// sem Postgres/Redis. Contrato = o openapi.yaml: respostas 2xx são validadas em ./contract.mjs (DT-121).
 // Uso: node e2e/fake-api/server.mjs  (PORT, FAKE_ACCESS_TTL_S)
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { deflateSync } from 'node:zlib';
+import { checkResponse, violations } from './contract.mjs';
 
 const PORT = Number(process.env.PORT ?? 3999);
 const ACCESS_TTL = Number(process.env.FAKE_ACCESS_TTL_S ?? 900);
@@ -49,21 +50,22 @@ users.set('lojista', { id: randomUUID(), email: 'lojista@webag.local', name: 'Ma
 users.set('customer', { id: randomUUID(), email: 'cliente@webag.local', name: 'Cliente', password: 'Cliente-Dev-2026', profile: null, active: true });
 
 const cities = [
-  { id: randomUUID(), name: 'Francisco Morato', state: 'SP', slug: 'francisco-morato-sp', active: true, neighborhoods: [] },
-  { id: randomUUID(), name: 'Caieiras', state: 'SP', slug: 'caieiras-sp', active: true, neighborhoods: [] },
+  { id: randomUUID(), name: 'Francisco Morato', state: 'SP', slug: 'francisco-morato-sp', active: true, createdAt: now(), updatedAt: now(), neighborhoods: [] },
+  { id: randomUUID(), name: 'Caieiras', state: 'SP', slug: 'caieiras-sp', active: true, createdAt: now(), updatedAt: now(), neighborhoods: [] },
 ];
 for (const city of cities) {
   for (const name of city.name === 'Caieiras' ? ['Centro', 'Laranjeiras'] : ['Centro', 'Vila Rosa', 'Jardim Alegria']) {
-    city.neighborhoods.push({ id: randomUUID(), cityId: city.id, name, active: true });
+    city.neighborhoods.push({ id: randomUUID(), cityId: city.id, name, active: true, createdAt: now(), updatedAt: now() });
   }
 }
-const cat = (name, icon, position, parentId = null) => ({ id: randomUUID(), name, icon, position, parentId, active: true });
+const cat = (name, icon, position, parentId = null) => ({ id: randomUUID(), name, icon, position, parentId, active: true, createdAt: now(), updatedAt: now() });
 const calcados = cat('Calçados', 'sneaker', 0);
 const categories = [calcados, cat('Tênis', 'sneaker', 0, calcados.id), cat('Mercado', 'basket', 1), cat('Farmácia', 'pill', 2)];
 const ICONS = ['basket', 'shopping-bag', 'storefront', 'pizza', 'hamburger', 'bread', 'cake', 'coffee', 'sneaker', 'pill', 'tag', 'gift', 'house', 'paw-print', 't-shirt'];
 
 const param = (key, type, def, min, max, description, legalFloor = false, extra = {}) => ({ key, value: def, default: def, type, min: min ?? null, max: max ?? null, values: null, description, ref: 'HIP', legalFloor, updatedAt: null, ...extra });
 const parameters = [
+  param('banners_ativos_max', 'int', 6, 1, 10, 'Banners no ar ao mesmo tempo, por cidade'),
   param('pix_expiracao_min', 'int', 15, 5, 60, 'Validade do PIX (min)'),
   param('entrega_preparo_padrao_min', 'int', 20, 5, 120, 'ETA: preparo padrão da loja (min); a loja pode definir o seu'),
   param('entrega_despacho_min', 'int', 15, 0, 60, 'ETA: espera de despacho até o motoboy sair (min)'),
@@ -96,6 +98,8 @@ const flags = [
   ['login_social', false, 'Login com Google e Apple'],
   ['taxa_servico', false, 'Taxa de serviço ao cliente'],
   ['cadastro_lojista', true, 'Cadastro aberto de lojistas'],
+  ['pagamento_no_app', false, 'Pagamento no app'],
+  ['teste_fechado', true, 'Teste fechado'],
 ].map(([key, enabled, description]) => ({ key, enabled, description, updatedAt: null }));
 // Textos legais: os REAIS do seed da API (apps/api/seed/legal, DEC-080). SEC-187: como o seed real, escreve os valores de empresa no texto ao gravar
 // a versão (aqui só foro e e-mail do encarregado têm valor; o resto vira "a definir"); só SITE_URL, VERSAO e VIGENCIA ficam como variável.
@@ -111,11 +115,20 @@ const legal = {
 };
 
 // ---------------------------------------------------------------- utilitários
+const omit = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 const problem = (res, status, code, title, detail, extra = {}) => {
   res.writeHead(status, { 'content-type': 'application/problem+json', ...(extra.headers ?? {}) });
   res.end(JSON.stringify({ type: `https://api.webag.com.br/errors/${code.toLowerCase()}`, title, status, code, ...(detail ? { detail } : {}), ...(extra.errors ? { errors: extra.errors } : {}), ...(extra.extra ?? {}) }));
 };
+// DT-121: toda resposta 2xx de `/v1` é conferida com o schema do contrato antes de sair (ver contract.mjs).
 const json = (res, status, body) => {
+  if (status < 300 && res.route) {
+    const issues = checkResponse(res.route, body);
+    if (issues.length) {
+      console.error(`[fake-api] fora do contrato: ${res.route}\n  ${issues.slice(0, 12).join('\n  ')}`);
+      return problem(res, 500, 'FAKE_CONTRACT_MISMATCH', 'API falsa fora do contrato', issues.slice(0, 3).join('; '));
+    }
+  }
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 };
@@ -173,6 +186,7 @@ const PERMS = {
   'legal:read': ['super_admin', 'operations', 'finance', 'support'],
   'legal:write': ['super_admin'],
   'audit:read': ['super_admin'],
+  'audit:own': ['super_admin', 'operations', 'finance', 'support'],
   'admins:manage': ['super_admin'],
   'stores:read': ['super_admin', 'operations', 'support'],
   'stores:write': ['super_admin', 'operations'],
@@ -190,7 +204,7 @@ const publicUser = (u) => ({ id: u.id, email: u.email, emailVerified: u.emailVer
 
 // ---------------------------------------------------------------- rotas
 const routes = [];
-const route = (method, pattern, opts, handler) => routes.push({ method, regex: new RegExp(`^${pattern.replace(/:[a-zA-Z]+/g, '([^/]+)')}$`), opts, handler });
+const route = (method, pattern, opts, handler) => routes.push({ method, pattern, regex: new RegExp(`^${pattern.replace(/:[a-zA-Z]+/g, '([^/]+)')}$`), opts, handler });
 
 const mfaTokens = new Map();
 const resetTickets = new Map();
@@ -335,15 +349,17 @@ route('POST', '/v1/admin/totp/confirm', { mfaOptional: true }, (req, res, ctx) =
 });
 
 // regiões
+// Só a lista traz os bairros; criar e editar devolvem a cidade sem eles.
+const presentCity = (city) => omit(city, ['neighborhoods']);
 route('GET', '/v1/admin/regions/cities', { perm: 'regions:read' }, (req, res) => json(res, 200, { data: cities, nextCursor: null }));
 route('POST', '/v1/admin/regions/cities', { perm: 'regions:write' }, (req, res, ctx) => {
   const { name, state = 'SP', active = false } = ctx.body;
   if (!name || String(name).trim().length < 2) return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos', undefined, { errors: [{ field: 'name', message: 'Informe o nome.' }] });
   if (cities.some((c) => c.name.toLowerCase() === String(name).trim().toLowerCase() && c.state === state)) return problem(res, 409, 'CITY_EXISTS', 'Cidade já cadastrada');
-  const city = { id: randomUUID(), name: String(name).trim(), state, slug: `${String(name).toLowerCase().replace(/\s+/g, '-')}-${state.toLowerCase()}`, active, neighborhoods: [] };
+  const city = { id: randomUUID(), name: String(name).trim(), state, slug: `${String(name).toLowerCase().replace(/\s+/g, '-')}-${state.toLowerCase()}`, active, createdAt: now(), updatedAt: now(), neighborhoods: [] };
   cities.push(city);
   record(req, ctx, { action: 'city.create', targetType: 'city', targetId: city.id, after: { name: city.name, active } });
-  json(res, 201, city);
+  json(res, 201, presentCity(city));
 });
 route('PATCH', '/v1/admin/regions/cities/:id', { perm: 'regions:write' }, (req, res, ctx) => {
   const city = cities.find((c) => c.id === ctx.params[0]);
@@ -351,13 +367,13 @@ route('PATCH', '/v1/admin/regions/cities/:id', { perm: 'regions:write' }, (req, 
   const before = { name: city.name, active: city.active };
   Object.assign(city, ctx.body);
   record(req, ctx, { action: 'city.update', targetType: 'city', targetId: city.id, before, after: { name: city.name, active: city.active } });
-  json(res, 200, city);
+  json(res, 200, presentCity(city));
 });
 route('POST', '/v1/admin/regions/cities/:id/neighborhoods', { perm: 'regions:write' }, (req, res, ctx) => {
   const city = cities.find((c) => c.id === ctx.params[0]);
   if (!city) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   if (city.neighborhoods.some((n) => n.name.toLowerCase() === String(ctx.body.name).trim().toLowerCase())) return problem(res, 409, 'NEIGHBORHOOD_EXISTS', 'Bairro já cadastrado nesta cidade');
-  const hood = { id: randomUUID(), cityId: city.id, name: String(ctx.body.name).trim(), active: ctx.body.active ?? true };
+  const hood = { id: randomUUID(), cityId: city.id, name: String(ctx.body.name).trim(), active: ctx.body.active ?? true, createdAt: now(), updatedAt: now() };
   city.neighborhoods.push(hood);
   record(req, ctx, { action: 'neighborhood.create', targetType: 'neighborhood', targetId: hood.id, after: hood });
   json(res, 201, hood);
@@ -488,10 +504,12 @@ route('POST', '/v1/privacy/requests', { public: true }, (req, res, ctx) => {
 route('GET', '/__test/privacy-requests', { public: true }, (req, res) => json(res, 200, { data: privacyRequests }));
 
 // auditoria
-route('GET', '/v1/admin/audit-log', { perm: 'audit:read' }, (req, res, ctx) => {
+route('GET', '/v1/admin/audit-log', { perm: 'audit:own' }, (req, res, ctx) => {
   const q = ctx.query;
   const limit = Math.min(Number(q.get('limit') ?? 50), 100);
-  let rows = audit.filter((a) => (!q.get('actorId') || a.actorId === q.get('actorId')) && (!q.get('action') || a.action === q.get('action')) && (!q.get('targetType') || a.targetType === q.get('targetType')) && (!q.get('targetId') || a.targetId === q.get('targetId')) && (!q.get('from') || a.at >= q.get('from')) && (!q.get('to') || a.at <= q.get('to')));
+  // Como a API: super admin vê tudo; os demais, só as próprias ações.
+  const actorId = ctx.user.profile === 'super_admin' ? q.get('actorId') : ctx.user.id;
+  let rows = audit.filter((a) => (!actorId || a.actorId === actorId) && (!q.get('action') || a.action === q.get('action')) && (!q.get('targetType') || a.targetType === q.get('targetType')) && (!q.get('targetId') || a.targetId === q.get('targetId')) && (!q.get('from') || a.at >= q.get('from')) && (!q.get('to') || a.at <= q.get('to')));
   const cursor = q.get('cursor');
   if (cursor) rows = rows.filter((a) => a.id < Number(cursor));
   const page = rows.slice(0, limit);
@@ -585,6 +603,9 @@ const apiStore = (s, viewer = 'owner') => ({
   logo: null,
   cover: null,
   pendingReview: false,
+  // v1.2 (ADR-021): loja do teste sem pagamento (`direct`) não precisa de conta de recebimento; `locationSource` diz de onde veio o ponto.
+  paymentAccountRequired: !s.direct,
+  locationSource: s.locationSource ?? (s.address?.lat != null ? 'geocoder' : null),
   reviewItems: s.reviewItems.filter((i) => !i.resolved).map((i) => ({ item: i.item, reason: i.reason })),
   submittedAt: s.submittedAt,
   decisionReason: s.status === 'rejected' || s.status === 'suspended' ? s.decisionReason : null,
@@ -618,7 +639,7 @@ const addHistory = (s, from, to, actor, reason) => s.history.push({ from, to, at
 route('GET', '/v1/categories', {}, (req, res) => json(res, 200, { data: tree().map((c) => ({ ...c, createdAt: now(), updatedAt: now() })), nextCursor: null }));
 route('GET', '/v1/regions', {}, (req, res) => json(res, 200, { data: cities.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name, state: c.state, slug: c.slug, neighborhoods: c.neighborhoods.filter((n) => n.active).map((n) => ({ id: n.id, name: n.name })) })), nextCursor: null }));
 route('GET', '/v1/cep/:cep', {}, (req, res, ctx) => {
-  if (ctx.params[0].replace('-', '') === '07900000') return json(res, 200, { street: 'Rua das Flores', neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 });
+  if (ctx.params[0].replace('-', '') === '07900000') return json(res, 200, { cep: '07900-000', street: 'Rua das Flores', neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 });
   problem(res, 404, 'NOT_FOUND', 'Não encontrado', 'CEP não encontrado.');
 });
 
@@ -631,7 +652,7 @@ route('POST', '/v1/auth/register', { public: true }, (req, res, ctx) => {
   const user = { id: randomUUID(), email, name: b.name, password: b.password, profile: null, active: true, roles: ['customer'], emailVerified: false };
   users.set(user.id, user);
   const { tokens } = newSession(user, { mfaVerified: false });
-  json(res, 201, { user: publicUser(user), tokens });
+  json(res, 201, { user: publicUser(user), tokens, mfaSetupRequired: false });
 });
 route('POST', '/v1/auth/email/verify', {}, (req, res, ctx) => {
   if (ctx.body.code !== '123456') return problem(res, 401, 'CODE_INVALID', 'Código inválido', 'Código incorreto ou vencido.');
@@ -639,6 +660,14 @@ route('POST', '/v1/auth/email/verify', {}, (req, res, ctx) => {
   empty(res);
 });
 route('POST', '/v1/auth/email/resend', {}, (req, res) => empty(res));
+// SEC-245: no teste fechado o novo endereço precisa estar no convite. Aqui "fora da lista" = domínio @fora.test.
+route('POST', '/v1/auth/email/correct', {}, (req, res, ctx) => {
+  const email = String(ctx.body.newEmail ?? '').toLowerCase();
+  if (ctx.body.password !== ctx.user.password) return problem(res, 401, 'INVALID_PASSWORD', 'Senha incorreta');
+  if (email.endsWith('@fora.test')) return problem(res, 403, 'NOT_INVITED', 'Teste fechado');
+  ctx.user.email = email;
+  empty(res);
+});
 route('POST', '/v1/me/merchant-role', {}, (req, res, ctx) => {
   if (!ctx.user.emailVerified) return problem(res, 403, 'EMAIL_VERIFICATION_REQUIRED', 'Confirme seu e-mail');
   if (!ctx.user.roles.includes('merchant')) ctx.user.roles.push('merchant');
@@ -738,7 +767,7 @@ route('POST', '/v1/uploads/:id/complete', {}, (req, res, ctx) => {
   if (!upload) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   upload.status = 'ready';
   const urls = upload.purpose === 'product_image' ? { 160: `http://localhost:${PORT}/__storage/img-${upload.id}.png`, 400: `http://localhost:${PORT}/__storage/img-${upload.id}.png` } : null;
-  json(res, 200, { id: upload.id, status: 'ready', urls, rejectionReason: null });
+  json(res, 200, { id: upload.id, purpose: upload.purpose, status: 'ready', urls, rejectionReason: null, createdAt: now() });
 });
 
 // admin: fila, caso e decisões
@@ -789,6 +818,7 @@ function decide(req, res, ctx, from, to, apply) {
 }
 route('POST', '/v1/admin/stores/:id/approve', { perm: 'stores:decide' }, (req, res, ctx) => {
   const s = stores.get(ctx.params[0]);
+  if (s?.status === 'in_review' && s.address?.lat == null) return void problem(res, 409, 'STORE_LOCATION_MISSING', 'Loja sem localização', 'Confirme a latitude e a longitude da loja antes de aprovar.');
   if (s?.status === 'in_review') {
     // SEC-188: 409 DOCUMENTS_NOT_REVIEWED com `errors[].field = documents.<kind>` do que quem aprova ainda não abriu.
     const missing = s.documents.filter((d) => !d.superseded && !s.viewedBy?.has(`${ctx.user.id}:${d.id}`));
@@ -824,7 +854,7 @@ const storeProducts = (storeId) => [...products.values()].filter((p) => p.storeI
 const imageUrls = (assetId) => ({ 160: `http://localhost:${PORT}/__storage/img-${assetId}.png`, 400: `http://localhost:${PORT}/__storage/img-${assetId}.png` });
 const presentVariant = (v) => ({ id: v.id, attributes: v.attributes, sku: v.sku, priceCents: v.priceCents, effectivePriceCents: v.priceCents, originalPriceCents: null, discountPercent: null, stock: v.stock, reserved: 0, available: v.stock, soldOut: v.stock <= 0, low: v.stock > 0 && v.stock <= 3 });
 const presentProduct = (p) => ({
-  id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, sectionId: p.sectionId, status: p.status, moderationStatus: p.moderationStatus, moderationReason: null,
+  id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, sectionId: p.sectionId, status: p.status, moderationStatus: p.moderationStatus, moderationReason: null, sizeChart: p.sizeChart ?? null, noVoluntaryExchange: p.noVoluntaryExchange ?? false,
   basePriceCents: p.basePriceCents, promotion: { priceCents: p.promoPriceCents, startsAt: p.promoStartsAt, endsAt: p.promoEndsAt, active: false },
   variantAttributes: p.variantAttributes, variants: p.variants.map(presentVariant), images: p.images.map((assetId, position) => ({ id: assetId, position, urls: imageUrls(assetId) })),
   soldOut: p.variants.length > 0 && p.variants.every((v) => v.stock <= 0), publishedAt: p.publishedAt, createdAt: p.createdAt, updatedAt: p.updatedAt,
@@ -1124,6 +1154,8 @@ route('POST', '/__test/seed-merchant', { public: true }, (req, res, ctx) => {
   users.set(owner.id, owner);
   const document = String(Math.floor(10_000_000_000 + Math.random() * 89_999_999_999));
   const s = { id: randomUUID(), ownerId: owner.id, status: ctx.body.status ?? 'approved', documentType: 'cpf', document, legalName: null, name: ctx.body.name ?? 'Casa Bela', description: null, whatsapp: '11987654321', mainCategoryId: categories[2].id, address: { cep: '07900-000', street: 'Rua das Flores', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 }, documents: CPF_KINDS.map((kind) => ({ id: randomUUID(), kind, createdAt: now(), superseded: false })), reviewItems: [], history: [], payment: { status: 'active' }, submittedAt: now(), decidedBy: null, decisionReason: null, createdAt: now() };
+  // v1.2: loja do teste sem pagamento no app, sem conta de recebimento.
+  if (ctx.body.direct) Object.assign(s, { direct: true, payment: null });
   stores.set(s.id, s);
   json(res, 201, { email: owner.email, password: owner.password, storeId: s.id });
 });
@@ -1135,6 +1167,7 @@ route('POST', '/__test/seed-store', { public: true }, (req, res, ctx) => {
   users.set(owner.id, owner);
   const document = String(Math.floor(10_000_000_000 + Math.random() * 89_999_999_999));
   const s = { id: randomUUID(), ownerId: owner.id, status: 'in_review', documentType: 'cpf', document, legalName: null, name, description: null, whatsapp: '11987654321', mainCategoryId: categories[2].id, address: { cep: '07900-000', street: 'Rua das Flores', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.28, lng: -46.74 }, documents: CPF_KINDS.map((kind) => ({ id: randomUUID(), kind, createdAt: now(), superseded: false })), reviewItems: [], history: [], payment: { status: 'active' }, submittedAt: ctx.body.submittedAt ?? now(), decidedBy: null, decisionReason: null, createdAt: now() };
+  if (ctx.body.noLocation) Object.assign(s.address, { lat: null, lng: null });
   stores.set(s.id, s);
   json(res, 201, { id: s.id, name, documents: s.documents.map((d) => d.id) });
 });
@@ -1146,15 +1179,27 @@ const couriers = new Map();
 const exchanges = new Map();
 let orderSeq = 4000;
 const money = (amount) => ({ amount, currency: 'BRL' });
+const DIRECT_CODE = '4321';
+const directActionsFor = (o) => {
+  const own = o.mode === 'delivery';
+  if (o.status === 'received') return ['accept', 'refuse'];
+  if (o.status === 'accepted') return ['prepare', own ? 'dispatch' : 'ready', 'cancel'];
+  if (o.status === 'in_preparation') return [own ? 'dispatch' : 'ready', 'cancel'];
+  if (o.status === 'out_for_delivery' || o.status === 'ready_for_pickup') return ['complete', 'cancel'];
+  return [];
+};
 const storeActionsFor = (o) => {
+  if (o.settlement === 'direct') return directActionsFor(o);
   const a = [];
   if (o.status === 'received') a.push('accept', 'refuse');
   if (o.status === 'accepted') a.push('prepare', 'ready', 'cancel');
   if (o.status === 'in_preparation') a.push('ready', 'cancel');
   return a;
 };
-const orderSummary = (o) => ({ id: o.id, number: o.number, status: o.status, mode: o.mode, createdAt: o.createdAt, paidAt: o.createdAt, acceptDeadlineAt: o.status === 'received' ? new Date(Date.parse(o.createdAt) + 10 * 60_000).toISOString() : null, customerFirstName: 'Carla', itemCount: 2, firstItemName: 'Camiseta Básica', total: money(8990), allowedActions: storeActionsFor(o) });
-const orderDetail = (o) => ({ ...orderSummary(o), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: {}, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined });
+const orderSummary = (o) => ({ id: o.id, number: o.number, status: o.status, mode: o.mode, createdAt: o.createdAt, paidAt: o.createdAt, acceptDeadlineAt: o.status === 'received' ? new Date(Date.parse(o.createdAt) + 10 * 60_000).toISOString() : null, customerFirstName: 'Carla', itemCount: 2, firstItemName: 'Camiseta Básica', total: money(o.settlement === 'direct' ? 9490 : 8990), allowedActions: storeActionsFor(o), settlement: o.settlement ?? 'in_app', deliveryBy: o.settlement === 'direct' ? 'store' : 'webag' });
+/** O detalhe (`StoreOrder`) não tem os campos de cartão da lista. */
+const orderBase = (summary) => omit(summary, ['customerFirstName', 'itemCount', 'firstItemName', 'total']);
+const orderDetail = (o) => ({ ...orderBase(orderSummary(o)), acceptedAt: null, customer: { firstName: 'Carla', phone: null }, items: [{ name: 'Camiseta Básica', attributes: { Tam: 'M' }, image: { urls: {} }, quantity: 2, unitPrice: money(4495), lineTotal: money(8990) }], delivery: null, pickup: null, values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(1349), netBeforeProviderFee: money(7641) }, couponCode: null, timeline: [{ status: o.status, at: o.createdAt, actor: 'system', reason: null }], cancellation: null, logistics: o.deliveryId ? { status: deliveries.get(o.deliveryId)?.status, courierFirstName: deliveries.get(o.deliveryId)?.courier?.name ?? null, volumes: 1 } : undefined, ...(o.settlement === 'direct' ? { values: { subtotal: money(8990), delivery: money(500), storeDiscount: money(0), total: money(9490), commission: money(899), netBeforeProviderFee: money(8591), commissionSimulated: true, storeResult: money(8591) } } : {}) });
 const mineStore = (ctx) => [...stores.values()].find((s) => s.ownerId === ctx.user?.id);
 const deliveryView = (d) => {
   const wait = Math.max(0, Math.floor((Date.now() - Date.parse(d.readyAt)) / 60_000));
@@ -1172,7 +1217,7 @@ const lojistaStore = (res, ctx) => {
 
 route('POST', '/__test/seed-order', { public: true }, (req, res, ctx) => {
   const id = randomUUID();
-  const o = { id, storeId: ctx.body.storeId, number: `WB-${++orderSeq}`.slice(0, 8), status: 'received', mode: 'delivery', createdAt: now(), deliveryId: null };
+  const o = { id, storeId: ctx.body.storeId, number: `WB-${++orderSeq}`.slice(0, 8), status: 'received', mode: ctx.body.mode ?? 'delivery', settlement: ctx.body.direct ? 'direct' : 'in_app', createdAt: now(), deliveryId: null };
   orders.set(id, o);
   json(res, 201, { id, number: o.number });
 });
@@ -1213,12 +1258,23 @@ route('POST', '/v1/stores/:id/orders/:oid/accept', {}, (req, res, ctx) => {
   if (o.status === 'received') o.status = 'accepted';
   json(res, 200, orderDetail(o));
 });
+route('POST', '/v1/stores/:id/orders/:oid/refuse', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  const o = s && orders.get(ctx.params[1]);
+  if (!o) return s && problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  if (o.status === 'received') o.status = 'refused';
+  json(res, 200, orderDetail(o));
+});
 route('POST', '/v1/stores/:id/orders/:oid/status', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
   const o = s && orders.get(ctx.params[1]);
   if (!o) return s && problem(res, 404, 'NOT_FOUND', 'Não encontrado');
   const to = ctx.body.status;
-  if (to === 'in_preparation') o.status = 'in_preparation';
+  if (o.settlement === 'direct' && (to === 'out_for_delivery' || to === 'ready_for_pickup')) o.status = to;
+  else if (o.settlement === 'direct' && to === 'delivered') {
+    if (ctx.body.pickupCode !== DIRECT_CODE) return problem(res, 422, 'PICKUP_CODE_INVALID', 'Código incorreto');
+    o.status = 'delivered';
+  } else if (to === 'in_preparation') o.status = 'in_preparation';
   else if (to === 'ready_for_collection') {
     o.status = 'ready_for_collection';
     const d = { id: randomUUID(), kind: 'delivery', orderId: o.id, orderNumber: o.number, storeId: s.id, storeName: s.name, status: 'ready_for_collection', readyAt: now(), courier: null, volumes: ctx.body.volumes ?? 1, note: ctx.body.note ?? null };
@@ -1253,7 +1309,7 @@ route('GET', '/v1/stores/:id/reviews', {}, (req, res, ctx) => {
   if (!s) return;
   const replied = ctx.query.get('replied');
   const list = [...reviews.values()].filter((r) => r.storeId === s.id && (replied === null || (replied === 'true') === Boolean(r.storeReply)));
-  json(res, 200, { data: list, nextCursor: null });
+  json(res, 200, { data: list.map((review) => omit(review, ['storeId'])), nextCursor: null });
 });
 route('PUT', '/v1/stores/:id/reviews/:rid/reply', {}, (req, res, ctx) => {
   const s = lojistaStore(res, ctx);
@@ -1478,6 +1534,7 @@ route('POST', '/v1/card-intents/:token/pay', { public: true }, (req, res, ctx) =
   json(res, 200, { orderId: '11111111-1111-4111-8111-111111111111', status: 'awaiting_payment', payment: {}, threeDsUrl: null });
 });
 
+route('GET', '/__test/contract-violations', { public: true }, (req, res) => json(res, 200, { data: violations }));
 route('GET', '/__test/state', { public: true }, (req, res) => json(res, 200, { superSecret: SUPER_SECRET, audit: audit.length }));
 
 // ---------------------------------------------------------------- servidor
@@ -1641,7 +1698,7 @@ const opsOrderDetail = (o, profile) => {
     customer: o.customer, delivery: o.mode === 'delivery' ? { neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', logistics: null } : null,
     items: [{ name: 'Arroz 5 kg', attributes: {}, quantity: 2, unitPrice: money(2500), lineTotal: money(5000) }],
     values: { subtotal: money(5000), delivery: money(600), serviceFee: money(390), storeDiscount: money(0), platformDiscount: money(0), total: money(o.totalCents), commission: showSplit ? money(750) : null, applicationFee: showSplit ? money(1140) : null, merchantNetBeforeProviderFee: showSplit ? money(4250) : null },
-    payment: o.paidAt ? { method: o.paymentMethod, status: 'approved', installments: 1, declineReason: null, attempts: [{ id: 'p1', status: 'approved', method: o.paymentMethod, amount: money(o.totalCents), createdAt: o.paidAt }] } : null,
+    payment: o.paidAt ? { method: o.paymentMethod, status: 'approved', installments: 1, declineReason: null, attempts: [{ id: '00000000-0000-4000-8000-0000000000f1', status: 'approved', method: o.paymentMethod, amount: money(o.totalCents), createdAt: o.paidAt }] } : null,
     refunds: { paid: money(paid), refunded: money(o.refundedCents), remaining: money(remaining), items: o.refundItems ?? [] },
     timeline: o.timeline, exchanges: [], review: null,
     allowedActions: [...(canAct && !OPS_TERMINAL.includes(o.status) ? ['cancel'] : []), ...(canAct && paid > 0 && !o.disputedAt && remaining > 0 ? ['refund'] : [])],
@@ -1726,7 +1783,7 @@ route('GET', '/v1/stores/:id/settings', {}, (req, res, ctx) => {
     holidays: [], pause: { active: false, until: null, indefinitely: false },
     delivery: { acceptsDelivery: true, radiusKm: 5, feeMode: 'fixed', feeFixedCents: 500, tiers: [], minOrderCents: 3000, freeAboveCents: 0, etaMinMinutes: 30, etaMaxMinutes: 45, prepMinutes: 25, prepMinutesIsDefault: false },
     pickup: { enabled: false, useStoreAddress: true, address: null, instructions: null, prepMinMinutes: 15, prepMaxMinutes: 30 },
-    exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 0, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } },
+    exchangePolicy: { voluntaryDays: 7, collectionFeeCents: 500, version: 1, legalFloor: { withdrawalDays: 7, defectDays: 90 } },
     lowStockThreshold: 5,
     notifications: { newOrderEmail: storeNotifications.get(s.id) ?? true },
   });
@@ -1736,7 +1793,258 @@ route('PUT', '/v1/stores/:id/notifications', {}, (req, res, ctx) => {
   if (!s) return;
   if (typeof ctx.body.newOrderEmail !== 'boolean') return problem(res, 400, 'VALIDATION_FAILED', 'Dados inválidos');
   storeNotifications.set(s.id, ctx.body.newOrderEmail);
-  json(res, 200, { newOrderEmail: ctx.body.newOrderEmail });
+  empty(res);
+});
+
+// ---------------------------------------------------------------- v1.2 (ADR-021, contrato 0.6/0.7): modo sem pagamento, localização, versão, bloqueio, convidados, comissão, banners
+Object.assign(PERMS, {
+  'reports:finance': ['super_admin', 'finance'],
+  'banners:read': ['super_admin', 'operations', 'finance', 'support'],
+  'banners:write': ['super_admin', 'operations'],
+  'store-notices:read': ['super_admin', 'operations'],
+  'store-notices:write': ['super_admin'],
+  'reports:operations': ['super_admin', 'operations', 'finance'],
+  'moderation:write': ['super_admin', 'operations'],
+  'products:read': ['super_admin', 'operations', 'finance', 'support'],
+});
+route('GET', '/v1/config/flags', { public: true }, (req, res) => json(res, 200, { flags: Object.fromEntries(flags.map((f) => [f.key, f.enabled])) }));
+route('GET', '/v1/admin/payment-mode', { perm: 'flags:read' }, (req, res) => json(res, 200, { inApp: false, flagEnabled: true, confirmationRequired: false, provider: 'none', providerConfigured: false, storesWithoutPaymentAccount: 1, openDirectOrders: 0 }));
+route('PUT', '/v1/admin/stores/:id/location', { perm: 'stores:write' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const { lat, lng, reason } = ctx.body;
+  if (Math.abs(lat - -23.28) > 0.6 || Math.abs(lng - -46.74) > 0.6) return problem(res, 422, 'POINT_OUT_OF_REGION', 'Ponto fora da região atendida');
+  Object.assign(s.address, { lat, lng });
+  s.locationSource = 'admin';
+  record(req, ctx, { action: 'store.location_set', targetType: 'store', targetId: s.id, reason });
+  json(res, 200, { storeId: s.id, lat, lng });
+});
+const releases = new Map();
+route('GET', '/v1/admin/app-version', { perm: 'maintenance:read' }, (req, res) => json(res, 200, { data: ['android', 'ios'].map((platform) => releases.get(platform) ?? { platform, minVersion: null, latestVersion: null, downloadUrl: null, updatedAt: null }) }));
+route('PUT', '/v1/admin/app-version/:platform', { perm: 'maintenance:write', reauth: true }, (req, res, ctx) => {
+  const platform = ctx.params[0];
+  const release = { platform, minVersion: ctx.body.minVersion, latestVersion: ctx.body.latestVersion, downloadUrl: ctx.body.downloadUrl, updatedAt: now() };
+  releases.set(platform, release);
+  json(res, 200, release);
+});
+const guests = new Map();
+route('GET', '/v1/admin/test-guests', { perm: 'users:block' }, (req, res) => json(res, 200, { data: [...guests.values()].reverse(), nextCursor: null }));
+route('POST', '/v1/admin/test-guests', { perm: 'users:block' }, (req, res, ctx) => {
+  const { name = null, email = null, phone = null } = ctx.body;
+  if ([...guests.values()].some((g) => (email && g.email === email) || (phone && g.phone === phone))) return problem(res, 409, 'GUEST_ALREADY_INVITED', 'Já convidado');
+  const guest = { id: randomUUID(), name, email, phone, claimedByUserId: null, claimedAt: null, createdAt: now() };
+  guests.set(guest.id, guest);
+  json(res, 201, guest);
+});
+// utilitário de teste: o convidado confirmou o e-mail
+route('POST', '/__test/claim-guest', { public: true }, (req, res, ctx) => {
+  const guest = [...guests.values()].find((g) => g.email === ctx.body.email);
+  if (!guest) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  Object.assign(guest, { claimedByUserId: randomUUID(), claimedAt: now() });
+  json(res, 200, guest);
+});
+route('DELETE', '/v1/admin/test-guests/:id', { perm: 'users:block' }, (req, res, ctx) => (guests.delete(ctx.params[0]) ? empty(res) : problem(res, 404, 'NOT_FOUND', 'Não encontrado')));
+const unblocked = new Set();
+const standingOf = (userId) => {
+  const waived = unblocked.has(userId);
+  const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  return {
+    blocked: !waived,
+    blockedStores: waived ? [] : [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato' }],
+    limit: 2,
+    openOrders: 0,
+    occurrences: [1, 2].map((n) => ({ orderId: `00000000-0000-4000-8000-00000000000${n}`, number: `WB-TEST${n}`, storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', reason: 'nobody_home', at, waivedAt: waived ? now() : null, reviewRequestedAt: null, reviewNote: null })),
+  };
+};
+route('GET', '/v1/admin/users/:id/direct-orders', { perm: 'users:read' }, (req, res, ctx) => json(res, 200, standingOf(ctx.params[0])));
+route('POST', '/v1/admin/users/:id/direct-orders/unblock', { perm: 'users:block' }, (req, res, ctx) => {
+  unblocked.add(ctx.params[0]);
+  record(req, ctx, { action: 'user.direct_orders_unblock', actorName: ctx.user.name, targetType: 'user', targetId: ctx.params[0], reason: ctx.body.reason, after: { waivedOrders: standingOf(ctx.params[0]).occurrences.map((o) => o.orderId) } });
+  json(res, 200, standingOf(ctx.params[0]));
+});
+// DEC-165: desbloqueios de todos os autores, com o cliente mascarado (não é o recorte da auditoria)
+route('GET', '/v1/admin/direct-orders/unblocked', { perm: 'users:read' }, (req, res) => {
+  const data = audit
+    .filter((a) => a.action === 'user.direct_orders_unblock')
+    .map((a) => {
+      const customer = opsUsers.get(a.targetId);
+      return { id: a.id, userId: a.targetId, name: customer?.name ?? 'Cliente', emailMasked: customer?.emailMasked ?? null, unblockedAt: a.at, unblockedByName: a.actorName ?? null, reason: a.reason, waivedOrders: a.after?.waivedOrders?.length ?? 0 };
+    });
+  json(res, 200, { data, nextCursor: null });
+});
+route('GET', '/v1/admin/finance/commissions', { perm: 'reports:finance' }, (req, res, ctx) => {
+  const totals = (count, commission) => ({ orders: count, sales: money(commission * 10), commission: money(commission) });
+  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, data: [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', simulated: totals(3, 2697), real: totals(0, 0) }], totals: { simulated: totals(3, 2697), real: totals(0, 0) } });
+});
+// DEC-161: `settlement` escolhe o bloco de vendas; `simulated` é sempre o teste e `commission`/`net` sempre o real.
+const settlementOf = (ctx, s) => ctx.query.get('settlement') ?? (s.direct ? 'direct' : 'in_app');
+const deliveredDirect = (s) => [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct' && o.status === 'delivered');
+route('GET', '/v1/stores/:id/finance/summary', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  if (!s) return;
+  const delivered = deliveredDirect(s).length;
+  const settlement = settlementOf(ctx, s);
+  const count = settlement === 'direct' ? delivered : 0;
+  const zero = money(0);
+  json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, settlement, sales: { period: {}, orders: count, gross: money(count * 9490), averageTicket: money(count ? 9490 : 0) }, commission: { charged: zero, returned: zero, net: zero }, providerFees: zero, refunds: zero, net: zero, receivable: {}, simulated: { orders: delivered, gross: money(delivered * 8990), deliveryFee: money(delivered * 500), commission: money(delivered * 899), result: money(delivered * 8591) } });
+});
+route('GET', '/v1/stores/:id/finance/statement', {}, (req, res, ctx) => {
+  const s = lojistaStore(res, ctx);
+  if (!s) return;
+  const only = ctx.query.get('settlement');
+  const rows = only === 'in_app' ? [] : [...orders.values()].filter((o) => o.storeId === s.id && o.settlement === 'direct');
+  // Contrato 0.10.2 (RN-T04): o pedido de teste não entregue (aberto, recusado ou cancelado) sai zerado.
+  const value = (o, cents) => money(o.status === 'delivered' ? cents : 0);
+  json(res, 200, { data: rows.map((o) => ({ orderId: o.id, number: o.number, paidAt: o.createdAt, orderStatus: o.status, gross: value(o, 8990), commission: value(o, 899), providerFee: money(0), refunds: money(0), net: value(o, 8591), payoutStatus: 'direct', settlement: 'direct', commissionSimulated: true, deliveryFee: value(o, 500) })), nextCursor: null });
+});
+// CSV do extrato (WB-077): como a API, UTF-8 com BOM, `;` e nome no `content-disposition`.
+route('GET', '/v1/stores/:id/finance/statement.csv', {}, (req, res, ctx) => {
+  if (!lojistaStore(res, ctx)) return;
+  res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="extrato.csv"' }).end('\uFEFFpedido;pago_em;status_pedido;vendas\r\n');
+});
+const banners = new Map();
+// Contrato 0.8.0: banner sem data de fim volta como 9999-12-31 com `openEnded`.
+const OPEN_END = '9999-12-31T23:59:59.000Z';
+const presentBanner = (b) => ({ id: b.id, title: b.title, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${b.imageAssetId}.png` } }, destination: { type: b.destinationType, id: b.destinationId ?? null, code: b.destinationCode ?? null }, position: b.position, cityId: b.cityId ?? null, startsAt: b.startsAt, endsAt: b.endsAt ?? OPEN_END, openEnded: !b.endsAt, imageAssetId: b.imageAssetId, active: b.active, live: b.active && Date.parse(b.startsAt) <= Date.now() && Date.parse(b.endsAt ?? OPEN_END) > Date.now(), impressions: 0, clicks: 0, ctrPct: null });
+const publicBanner = (b) => {
+  const { id, title, image, destination, position } = presentBanner(b);
+  return { id, title, image, destination, position };
+};
+const overLimit = (candidate) => candidate.active && [...banners.values()].filter((b) => b.id !== candidate.id && b.active && Date.parse(b.endsAt ?? OPEN_END) > Date.now()).length >= 6;
+route('GET', '/v1/admin/banners', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...banners.values()].sort((a, b) => a.position - b.position).map(presentBanner), nextCursor: null }));
+route('POST', '/v1/admin/banners', { perm: 'banners:write' }, (req, res, ctx) => {
+  const b = { id: randomUUID(), position: 0, active: true, ...ctx.body };
+  if (overLimit(b)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
+  banners.set(b.id, b);
+  json(res, 201, publicBanner(b));
+});
+route('PATCH', '/v1/admin/banners/:id', { perm: 'banners:write' }, (req, res, ctx) => {
+  const current = banners.get(ctx.params[0]);
+  if (!current) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const next = { ...current, ...ctx.body };
+  if (overLimit(next)) return problem(res, 422, 'BANNER_LIMIT_REACHED', 'Limite de banners no ar');
+  banners.set(next.id, next);
+  json(res, 200, publicBanner(next));
+});
+route('POST', '/v1/admin/banners/:id/duplicate', { perm: 'banners:write' }, (req, res, ctx) => {
+  const current = banners.get(ctx.params[0]);
+  if (!current) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const copy = { ...current, id: randomUUID(), title: `${current.title} (cópia)`, active: false };
+  banners.set(copy.id, copy);
+  json(res, 201, publicBanner(copy));
+});
+
+// ---------------------------------------------------------------- v1.2, leva B (contrato 0.7/0.8): páginas de promoção, novidades das lojas, bloqueados e números do teste
+route('GET', '/v1/admin/products', { perm: 'products:read' }, (req, res) => json(res, 200, { data: [], nextCursor: null }));
+const promoPages = new Map();
+const presentPromo = (p) => ({ ...p, text: p.text ?? '', cityId: p.cityId ?? null, endsAt: p.endsAt ?? null, image: { urls: { 640: `http://localhost:${PORT}/__storage/img-${p.imageAssetId}.png` } }, live: p.active, items: p.items.map((i) => ({ ...i, name: (i.type === 'store' ? stores.get(i.id)?.name : products.get(i.id)?.name) ?? 'Item', available: true })) });
+route('GET', '/v1/admin/promo-pages', { perm: 'banners:read' }, (req, res) => json(res, 200, { data: [...promoPages.values()].reverse().map(presentPromo), nextCursor: null }));
+route('POST', '/v1/admin/promo-pages', { perm: 'banners:write' }, (req, res, ctx) => {
+  const created = { id: randomUUID(), active: true, ...ctx.body };
+  promoPages.set(created.id, created);
+  json(res, 201, presentPromo(created));
+});
+
+const noticeLimits = new Map();
+const noticeDefaults = { perDay: 1, perWeek: 2, perMonth: 8 };
+const notices = [];
+const limitsFor = (storeId) => noticeLimits.get(storeId) ?? { enabled: false, ...noticeDefaults, changes: [], accepted: false };
+const counted = (storeId) => notices.filter((n) => n.storeId === storeId && (n.status === 'sent' || n.status === 'scheduled')).length;
+const noticeState = (storeId) => {
+  const l = limitsFor(storeId);
+  if (!l.enabled) return 'disabled';
+  if (!l.perDay || !l.perWeek || !l.perMonth) return 'zero_limit';
+  return counted(storeId) >= Math.min(l.perDay, l.perWeek, l.perMonth) ? 'limit_reached' : 'available';
+};
+const FOLLOWERS = [{ firstName: 'Mariana', neighborhood: 'Jardim Alegria' }, { firstName: 'Diego', neighborhood: null }];
+const noticeItem = (s) => {
+  const l = limitsFor(s.id);
+  const used = counted(s.id);
+  return { storeId: s.id, storeName: s.name, storeStatus: 'approved', enabled: l.enabled, perDay: l.perDay, perWeek: l.perWeek, perMonth: l.perMonth, usage: { day: used, week: used, month: used }, state: noticeState(s.id), followers: FOLLOWERS.length, updatedAt: now() };
+};
+const noticeDetail = (s) => ({ ...noticeItem(s), clientCaps: { perDay: 3, perWeek: 10 }, changes: limitsFor(s.id).changes, sends: notices.filter((n) => n.storeId === s.id).map((n) => ({ id: n.id, createdAt: n.createdAt, authorName: 'Marcos', text: n.text, status: n.status, recipients: n.recipients, removedAt: n.removedAt, removedBy: n.removedBy })) });
+route('GET', '/v1/admin/store-notices/defaults', { perm: 'store-notices:read' }, (req, res) => json(res, 200, { ...noticeDefaults, enabled: false, clientCaps: { perDay: 3, perWeek: 10 }, changes: [] }));
+route('GET', '/v1/admin/store-notices/stores', { perm: 'store-notices:read' }, (req, res) => {
+  const rows = [...stores.values()].filter((s) => s.status === 'approved').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  json(res, 200, { data: rows.map(noticeItem), nextCursor: null, totalStores: rows.length, enabledStores: rows.filter((s) => limitsFor(s.id).enabled).length });
+});
+route('GET', '/v1/admin/store-notices/stores/:id', { perm: 'store-notices:read' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  return s ? json(res, 200, noticeDetail(s)) : problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+});
+route('PATCH', '/v1/admin/store-notices/stores/:id', { perm: 'store-notices:write' }, (req, res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  const before = limitsFor(s.id);
+  const keys = Object.keys(ctx.body);
+  const change = { at: now(), actorName: ctx.user.name, action: 'store_notice_limits.update', before: Object.fromEntries(keys.map((k) => [k, before[k]])), after: ctx.body, reason: null };
+  noticeLimits.set(s.id, { ...before, ...ctx.body, changes: [change, ...before.changes] });
+  record(req, ctx, { action: 'store_notice_limits.update', targetType: 'store', targetId: s.id });
+  json(res, 200, noticeDetail(s));
+});
+
+const ownStore = (res, ctx) => {
+  const s = stores.get(ctx.params[0]);
+  if (!s || s.ownerId !== ctx.user.id) {
+    problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+    return null;
+  }
+  return s;
+};
+const spDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const presentNotice = (n) => ({ id: n.id, text: n.text, image: null, status: n.status, createdAt: n.createdAt, scheduledFor: null, publishedAt: n.createdAt, expiresAt: null, recipients: n.recipients, removedAt: n.removedAt, removedBy: n.removedBy, removalReason: null, authorName: 'Marcos' });
+route('GET', '/v1/stores/:id/notice-quota', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (!s) return;
+  const l = limitsFor(s.id);
+  const window = (limit) => ({ used: counted(s.id), limit, releasesAt: new Date(Date.now() + 86_400_000).toISOString() });
+  json(res, 200, { state: noticeState(s.id), followers: FOLLOWERS.length, offerTermsAccepted: l.accepted, sendWindow: { from: '09:00', to: '20:00', open: true, nextSendAt: now() }, referenceDay: spDay(), day: window(l.perDay), week: window(l.perWeek), month: window(l.perMonth) });
+});
+route('GET', '/v1/stores/:id/followers', {}, (req, res, ctx) => {
+  if (ownStore(res, ctx)) json(res, 200, { total: FOLLOWERS.length, data: FOLLOWERS, nextCursor: null });
+});
+route('GET', '/v1/stores/:id/notices', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (s) json(res, 200, { data: notices.filter((n) => n.storeId === s.id).map(presentNotice), nextCursor: null });
+});
+route('POST', '/v1/stores/:id/notices', {}, (req, res, ctx) => {
+  const s = ownStore(res, ctx);
+  if (!s) return;
+  if (!req.headers['idempotency-key']) return problem(res, 400, 'VALIDATION_FAILED', 'Chave obrigatória');
+  const l = limitsFor(s.id);
+  if (!l.accepted && !ctx.body.acceptOfferTerms) return problem(res, 422, 'OFFER_TERMS_REQUIRED', 'Aceite o compromisso de oferta');
+  const push = ctx.body.channel === 'push';
+  if (push && noticeState(s.id) !== 'available') return problem(res, 409, noticeState(s.id) === 'limit_reached' ? 'NOTICE_LIMIT_REACHED' : 'NOTICE_PUSH_DISABLED', 'Não enviado');
+  noticeLimits.set(s.id, { ...l, accepted: true });
+  const notice = { id: randomUUID(), storeId: s.id, text: ctx.body.text, status: push ? 'sent' : 'page_only', recipients: push ? FOLLOWERS.length : 0, createdAt: now(), removedAt: null, removedBy: null };
+  notices.unshift(notice);
+  json(res, 201, presentNotice(notice));
+});
+route('POST', '/v1/admin/content-reports/store_notice/:id/remove', { perm: 'moderation:write' }, (req, res, ctx) => {
+  const notice = notices.find((n) => n.id === ctx.params[0]);
+  if (!notice) return problem(res, 404, 'NOT_FOUND', 'Não encontrado');
+  Object.assign(notice, { removedAt: now(), removedBy: 'admin' });
+  json(res, 200, { status: 'removed', reports: 0 });
+});
+
+route('GET', '/v1/admin/direct-orders/blocked', { perm: 'users:read' }, (req, res) => {
+  const userId = 'c0000000-0000-4000-8000-000000000003';
+  const data = unblocked.has(userId) ? [] : [{ userId, name: 'Diego M.', emailMasked: 'd***@exemplo.com', blockedStores: [{ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato', occurrences: 2 }], lastOccurrenceAt: new Date(Date.now() - 86_400_000).toISOString(), reviewRequested: false }];
+  json(res, 200, { limit: 2, nextCursor: null, data });
+});
+const testRow = (extra) => ({ orders: 5, accepted: 4, delivered: 3, refused: 1, cancelledByCustomer: 0, cancelledByStore: 0, cancelledBySystem: 0, cancelledByAdmin: 0, noShows: 0, simulatedCommission: money(2697), followers: 2, noticesSent: 1, repeatCustomers: 1, ...extra });
+route('GET', '/v1/admin/reports/test-summary', { perm: 'reports:operations' }, (req, res, ctx) => json(res, 200, { period: { from: ctx.query.get('from'), to: ctx.query.get('to') }, data: [testRow({ storeId: '00000000-0000-4000-8000-000000000001', storeName: 'Moda Morato' })], totals: testRow() }));
+route('GET', '/v1/admin/reports/test-summary.csv', { perm: 'reports:operations' }, (req, res) => res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="teste-webag.csv"' }).end('loja;pedidos\r\nModa Morato;5\r\n'));
+
+route('POST', '/__test/reset-v12', { public: true }, (req, res) => {
+  promoPages.clear();
+  noticeLimits.clear();
+  notices.length = 0;
+  banners.clear();
+  guests.clear();
+  releases.clear();
+  unblocked.clear();
+  json(res, 200, { ok: true });
 });
 
 createServer(async (req, res) => {
@@ -1771,6 +2079,7 @@ createServer(async (req, res) => {
     if (match.opts.reauth && Date.now() - session.reauthAt > REAUTH_MS) return problem(res, 403, 'REAUTH_REQUIRED', 'Sem permissão', 'Confirme sua identidade para continuar.');
     session.lastUsed = Date.now();
   }
+  res.route = `${match.method} ${match.pattern}`;
   try {
     await match.handler(req, res, ctx);
   } catch (error) {

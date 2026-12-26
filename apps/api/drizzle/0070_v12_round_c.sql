@@ -1,0 +1,3 @@
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
+ALTER TABLE "orders" ADD COLUMN "direct_refunded_cents" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_direct_refunded_chk" CHECK ("orders"."direct_refunded_cents" >= 0 and "orders"."direct_refunded_cents" <= "orders"."total_cents" and ("orders"."settlement" = 'direct' or "orders"."direct_refunded_cents" = 0));

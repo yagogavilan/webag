@@ -4,6 +4,7 @@ import { ProductArt, objectFor } from '../../art/ProductArt';
 import { Clock, Star } from '../../components/icons';
 import { RemoteImage } from '../../components/RemoteImage';
 import { Text } from '../../components/Text';
+import { FavoriteHeart } from '../favorites/FavoriteHeart';
 import { t } from '../../i18n';
 import { Pressy } from '../../motion';
 import { theme } from '../../theme';
@@ -61,12 +62,14 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
   const backLabel = unavailable?.back ? unavailable.chip : null;
   const eta = range ? `Chega entre ${range.start} e ${range.end}` : null;
   const status = store.open ? t('catalog.open') : closedLabel(store.opensAt);
+  const discount = store.maxDiscountPct ? t('catalog.upToOff', { pct: store.maxDiscountPct }) : null;
   const label = [
     store.name,
     categoryName,
     ratingA11y(store.rating),
     unavailable ? unavailable.chip : eta,
     meta,
+    discount,
     status,
     store.delivery.freeShipping && !pickup ? t('catalog.freeShipping') : null,
     store.acceptsExchange ? t('catalog.acceptsExchange') : null,
@@ -76,6 +79,7 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
   const color = coverColor(store.id);
   const art = objectFor(`${categoryName ?? ''} ${store.name}`);
   return (
+    <View>
     <Pressy accessibilityLabel={label} accessibilityRole="button" onPress={onPress} onPressIn={onPressIn} style={styles.card} testID={testID}>
       <View style={[styles.cover, { backgroundColor: color }]}>
         <View pointerEvents="none" style={styles.art}>
@@ -124,6 +128,11 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
         <Text color="secondary" variant="caption">
           {meta}
         </Text>
+        {discount ? (
+          <Text color="brand" variant="captionStrong">
+            {discount}
+          </Text>
+        ) : null}
         {!store.open ? (
           <Text color="warning" variant="captionStrong">
             {closedLabel(store.opensAt)}
@@ -131,6 +140,8 @@ export function StoreRow({ store, categoryName, approximate = false, pickup = fa
         ) : null}
       </View>
     </Pressy>
+    <FavoriteHeart storeId={store.id} storeName={store.name} testID={testID ? `${testID}.favorite` : undefined} />
+    </View>
   );
 }
 

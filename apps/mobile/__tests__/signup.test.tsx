@@ -99,6 +99,16 @@ describe('Criar conta (E1)', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/login');
   });
 
+  it('teste fechado: quem não foi convidado vê o motivo e o que digitou continua', async () => {
+    mockSignUp.mockRejectedValue(new ApiError({ kind: 'problem', status: 403, code: 'NOT_INVITED' }));
+    await renderScreen(<SignupScreen />);
+    await fillValid();
+    await fireEvent.press(screen.getByTestId('auth.signup-submit'));
+    expect(await screen.findByText('O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.')).toBeOnTheScreen();
+    expect(screen.queryByText(/ou o celular/)).toBeNull();
+    expect(screen.getByTestId('auth.signup-email-input').props.value).toBe('maria@gmail.com');
+  });
+
   it('falha de rede: preserva os campos, limpa as senhas e pede a senha de novo', async () => {
     mockSignUp.mockRejectedValue(new ApiError({ kind: 'network' }));
     await renderScreen(<SignupScreen />);

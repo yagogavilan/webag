@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 import { changeConsent, fetchConsents, type ConsentPurpose } from '../../src/api/privacy-api';
@@ -6,7 +7,8 @@ import { Banner } from '../../src/components/Banner';
 import { BottomSheet } from '../../src/components/BottomSheet';
 import { Button } from '../../src/components/Button';
 import { Header } from '../../src/components/Header';
-import { Lock } from '../../src/components/icons';
+import { Lock, Storefront } from '../../src/components/icons';
+import { ListItem } from '../../src/components/ListItem';
 import { Screen } from '../../src/components/Screen';
 import { Skeleton } from '../../src/components/Skeleton';
 import { ErrorState } from '../../src/components/StateViews';
@@ -27,6 +29,7 @@ const key = ['me', 'consents'] as const;
  */
 export default function NotificationPrefsScreen() {
   const toast = useToast();
+  const router = useRouter();
   const online = useOnline();
   const client = useQueryClient();
   const consents = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchConsents(signal), staleTime: 0 });
@@ -129,6 +132,14 @@ export default function NotificationPrefsScreen() {
         <Text color="secondary">{t('privacy.prefsOffersText')}</Text>
         <SwitchRow label={t('privacy.prefsOffersPush')} on={state.marketing_push} onChange={(v) => void togglePush(v)} pending={saving === 'marketing_push'} testID="account.prefs-offers-push" />
         <SwitchRow label={t('privacy.prefsOffersEmail')} on={state.marketing_email} onChange={(v) => void set('marketing_email', v)} pending={saving === 'marketing_email'} testID="account.prefs-offers-email" />
+      </View>
+
+      <View style={styles.group}>
+        <Text accessibilityRole="header" variant="title1">
+          {t('notices.prefsSection')}
+        </Text>
+        <Text color="secondary">{t('notices.prefsSectionText')}</Text>
+        <ListItem icon={Storefront} onPress={() => router.push('/follows' as never)} testID="account.prefs-follows" title={t('notices.followsTitle')} />
       </View>
 
       <View style={styles.group}>

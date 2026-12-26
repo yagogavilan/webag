@@ -225,7 +225,7 @@ function Approved({ store }: { store: MerchantStore }) {
   const checks = [
     { label: 'Loja aprovada', ok: true },
     { label: store.hasActiveProduct ? 'Produto cadastrado' : 'Cadastre 1 produto', ok: store.hasActiveProduct },
-    { label: connected ? 'Mercado Pago conectado' : 'Conecte o Mercado Pago', ok: connected },
+    ...(store.direct ? [] : [{ label: connected ? 'Mercado Pago conectado' : 'Conecte o Mercado Pago', ok: connected }]),
   ];
   return (
     <div className={ui.stack} data-testid={T('status-card')}>
@@ -288,7 +288,7 @@ function Live({ store }: { store: MerchantStore }) {
   const showValues = canSeeSalesValues(store);
   const todos: { id: string; icon: ReactNode; label: string; href: string; urgent?: boolean }[] = [];
   if (!store.hasHours) todos.push({ id: 'hours', icon: <SolarIcon name="clock" size={24} />, label: 'Sem horário definido', href: '/lojista/loja/horarios' });
-  if (store.payout.status !== 'connected' && isOwner(store)) todos.push({ id: 'payout', icon: <SolarIcon name="wallet" size={24} />, label: 'Falta conectar o Mercado Pago', href: '/lojista/onboarding/4' });
+  if (!store.direct && store.payout.status !== 'connected' && isOwner(store)) todos.push({ id: 'payout', icon: <SolarIcon name="wallet" size={24} />, label: 'Falta conectar o Mercado Pago', href: '/lojista/onboarding/4' });
   const exchanges = useExchangeTodo(store.id);
   if (exchanges) todos.push(exchanges);
   // Mesma fonte e mesmo texto de Minha loja (V8.5). Só o dono lê a configuração; sem ela o painel não afirma "aberta".
@@ -344,7 +344,7 @@ function Live({ store }: { store: MerchantStore }) {
         )}
       </section>
       {showValues ? <SalesKpis storeId={store.id} /> : null}
-      {showValues ? <TopProducts storeId={store.id} /> : null}
+      {showValues ? <TopProducts storeId={store.id} direct={Boolean(store.direct)} /> : null}
       {canReplyReviews(store) ? <ReviewsSummaryCard storeId={store.id} variant="home" /> : null}
     </div>
   );
@@ -401,7 +401,7 @@ function SalesKpis({ storeId }: { storeId: string }) {
  * "Mais vendidos da semana" (W.6): unidades e "você recebe" por produto (parte do líquido do pedido, antes da tarifa do provedor).
  * Só com `vendas_valores`. Sem vendas no período o bloco some; falha não derruba o painel.
  */
-function TopProducts({ storeId }: { storeId: string }) {
+function TopProducts({ storeId, direct }: { storeId: string; direct: boolean }) {
   const week = periodOf('7d');
   const query = useQuery({ queryKey: financeKeys.topProducts(storeId, week), queryFn: () => financeApi.topProducts(storeId, week, 5), refetchInterval: 5 * 60_000, retry: 1 });
   const rows = query.data?.data ?? [];
@@ -423,7 +423,7 @@ function TopProducts({ storeId }: { storeId: string }) {
                 <span className={cx('wb-text-caption', ui.muted)}>{row.units} {row.units === 1 ? 'unidade' : 'unidades'}</span>
               </span>
               <span className={s.rankGet}>
-                <span className={cx('wb-text-caption', ui.muted)}>Você recebe</span>
+                <span className={cx('wb-text-caption', ui.muted)}>{direct ? 'Resultado simulado' : 'Você recebe'}</span>
                 <span className="wb-text-body-strong">{formatCents(row.youReceive.amount)}</span>
               </span>
             </li>

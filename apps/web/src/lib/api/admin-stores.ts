@@ -43,6 +43,9 @@ export interface AdminStoreAddress {
   neighborhood: string | null;
   city: string | null;
   state: string | null;
+  /** Nulo = sem ponto no mapa: a loja não pode ser aprovada (DEC-157). */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface AdminStoreCore {
@@ -63,6 +66,10 @@ export interface AdminStoreCore {
   submittedAt: string | null;
   decisionReason: string | null;
   createdAt: string;
+  /** v1.2 (WB-421): de onde veio o ponto. */
+  locationSource?: 'geocoder' | 'merchant' | 'admin' | null;
+  /** v1.2: falso no modo direto (sem conta de recebimento). */
+  paymentAccountRequired?: boolean;
 }
 
 export interface AdminStoreDocument {

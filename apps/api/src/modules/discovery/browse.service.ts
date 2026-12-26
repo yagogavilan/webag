@@ -20,6 +20,8 @@ import { StoreSettingsService } from '../stores/index.js';
 import { hoursToday, isOpen, nextOpening, type OpeningInput } from '../stores/index.js';
 import { reviews } from './db/schema.js';
 import type { GeoPoint } from './geo.js';
+import { FeatureFlagsService } from '../admin/index.js';
+import { paymentReady } from '../stores/index.js';
 
 const LAST_UNITS_MAX = 3;
 const REVIEWS_PAGE = 10;
@@ -53,6 +55,7 @@ export class BrowseService {
     private readonly settings: StoreSettingsService,
     private readonly fees: DeliveryFeesService,
     private readonly config: ConfigService<Env, true>,
+    private readonly flags: FeatureFlagsService,
     storefront: StorefrontCacheService,
   ) {
     storefront.register((event) => this.invalidate(event));
@@ -112,7 +115,7 @@ export class BrowseService {
         and(
           eq(stores.id, storeId),
           eq(stores.status, 'approved'),
-          sql`exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active')`,
+          paymentReady(sql`${stores.id}`, await this.flags.paymentInApp()),
           sql`exists (select 1 from products p where p.store_id = ${stores.id} and p.status = 'active' and p.moderation_status in ('ok', 'review'))`,
         ),
       );
@@ -220,6 +223,8 @@ export class BrowseService {
         prepMaxMinutes: settings.pickupPrepMaxMinutes,
       },
       exchangePolicy: { voluntaryDays: settings.voluntaryExchangeDays, collectionFeeCents: settings.collectionFeeCents, version: settings.exchangePolicyVersion },
+      // DEC-165: sem login, o app precisa saber que não cobra nada (esconde a taxa de coleta). Só o booleano, nunca provedor nem flag.
+      paymentInApp: await this.flags.paymentInApp(),
       // Identificação do fornecedor (WB-016 C6): documento mascarado; a validação jurídica do texto está pendente.
       supplier: {
         name: store.legalName ?? store.name,

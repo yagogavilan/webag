@@ -1,8 +1,17 @@
 import type { CreateExchangeRequest, Exchange, ExchangeOptions, ExchangeStatus, ExchangeType } from '@webag/shared';
 import { t, type MessageKey } from '../../i18n';
-import { formatDateTime } from '../orders/model';
+import { formatDateTime, isDirectOrder } from '../orders/model';
 
 export type ReasonId = 'size' | 'color' | 'defect' | 'regret';
+/** Como o pedido da troca foi pago. `unknown` = ainda não se sabe; nesse caso nenhum texto de dinheiro aparece (TL R6). */
+export type MoneyMode = 'in_app' | 'direct' | 'unknown';
+
+/** O `settlement` da própria troca manda (DEC-165); o pedido só cobre resposta sem o campo (API anterior à 0.10.0). */
+export function moneyMode(settlement: Exchange['settlement'], order: Parameters<typeof isDirectOrder>[0] | undefined): MoneyMode {
+  if (settlement) return settlement === 'direct' ? 'direct' : 'in_app';
+  if (!order) return 'unknown';
+  return isDirectOrder(order) ? 'direct' : 'in_app';
+}
 export type ExchangeItemOptions = NonNullable<ExchangeOptions['items'][number]>;
 
 export const REASON_ORDER: readonly ReasonId[] = ['size', 'color', 'defect', 'regret'];
@@ -122,28 +131,32 @@ export interface ExchangeStep {
 export const isExchangeFailed = (s: ExchangeStatus): boolean => s === 'rejected' || s === 'cancelled' || s === 'expired';
 export const isExchangeOpen = (s: ExchangeStatus): boolean => !isExchangeFailed(s) && s !== 'completed';
 
-export function exchangeSteps(status: ExchangeStatus): ExchangeStep[] {
+export function exchangeSteps(status: ExchangeStatus, mode: MoneyMode): ExchangeStep[] {
   const reached = REACHED[status];
   const failed = isExchangeFailed(status);
   return EXCHANGE_STEPS.map((key, i) => ({
-    label: t(key),
+    // Sem pagamento no app (ou sem saber), o passo não promete reembolso
+    label: t(key === 'exchange.stepResolution' && mode !== 'in_app' ? 'exchange.stepResolutionNeutral' : key),
     state: status === 'completed' || i < reached ? 'done' : i === reached && !failed ? 'current' : 'upcoming',
   }));
 }
 
 /** Próximo passo em uma frase (X2b). Os valores vêm do servidor (`totalDue`, `refund`): o app não soma. */
-export function nextStepText(x: Pick<Exchange, 'status' | 'method' | 'answerDeadlineAt' | 'feeDueAt' | 'itemDueAt' | 'totalDue' | 'refund'>, money: (cents: number) => string): string {
+export function nextStepText(x: Pick<Exchange, 'status' | 'method' | 'answerDeadlineAt' | 'feeDueAt' | 'itemDueAt' | 'totalDue' | 'refund'>, money: (cents: number) => string, mode: MoneyMode): string {
   switch (x.status) {
     case 'requested':
       return t('exchange.nextRequested', { when: formatDateTime(x.answerDeadlineAt) });
     case 'awaiting_fee':
+      if (mode !== 'in_app') return t('exchange.nextApprovedNeutral');
       return t('exchange.nextAwaitingFee', { total: money(x.totalDue.amount), when: x.feeDueAt ? formatDateTime(x.feeDueAt) : '' });
     case 'approved':
       return x.method === 'drop_at_store' ? t('exchange.nextApprovedStore', { when: x.itemDueAt ? formatDay(x.itemDueAt) : '' }) : t('exchange.nextApprovedPickup');
     case 'item_received':
       return t('exchange.nextReceived');
     case 'completed':
-      return x.refund.amount > 0 ? t('exchange.nextRefund', { value: money(x.refund.amount) }) : t('exchange.nextCompleted');
+      // Pedido sem pagamento no app: não há reembolso pelo Webag, a loja acerta direto
+      if (mode === 'direct') return t('direct.exchangeCompleted');
+      return mode === 'in_app' && x.refund.amount > 0 ? t('exchange.nextRefund', { value: money(x.refund.amount) }) : t('exchange.nextCompleted');
     case 'rejected':
       return t('exchange.nextRejected');
     case 'cancelled':

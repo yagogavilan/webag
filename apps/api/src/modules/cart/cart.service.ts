@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Principal } from '../../platform/auth/decorators.js';
+import type { Principal, RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db, type DbOrTx } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
 import { AddressesService } from '../addresses/index.js';
-import { ParametersService } from '../admin/index.js';
+import { FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { productImages, products, productVariants } from '../catalog/db/schema.js';
 import { effectivePrice } from '../catalog/domain/price.js';
 import { storeMembers } from '../identity/db/schema.js';
@@ -13,10 +13,13 @@ import { MediaService } from '../media/index.js';
 import { mediaAssets } from '../media/db/schema.js';
 import { stores, storeSettings } from '../stores/db/schema.js';
 import { ExposureLimitService, hoursToday, isOpen, nextOpening, StoreSettingsService, type OpeningInput } from '../stores/index.js';
-import { cartItems, carts, couponRedemptions, coupons } from './db/schema.js';
+import { cartItems, carts } from './db/schema.js';
+import { couponRedemptions, coupons } from '../campaigns/db/schema.js'; // DT-108: o cupom LEGADO (sem campanha) ainda é lido aqui; o de campanha passa pela porta `campaigns/index.ts`
+import { CouponEvaluationService, FraudService, type EvaluationResult } from '../campaigns/index.js';
 import { rejectCoupon, type CouponRejection } from './domain/coupon.js';
 import { serviceFeeCents, summarize } from './domain/pricing.js';
 import { computeEta, DeliveryFeesService, presentEta, type DeliveryFeeSnapshot, type EtaEstimate, type EtaView } from '../logistics/index.js';
+import { paymentReady } from '../stores/index.js';
 
 /** Endereço do pedido para comparar entre contas (SEC-060/SEC-170): só CEP e número contam; o complemento é ignorado (trocá-lo não é outro endereço). */
 export interface PurchaseAddressHint {
@@ -40,6 +43,8 @@ export abstract class PurchaseHistoryPort {
   abstract hasPaidOrder(userId: string, hints?: PurchaseHints): Promise<boolean>;
   /** HMAC do CPF (só dígitos) para guardar no pedido; o CPF em si não é guardado. */
   abstract documentHash(document: string): string;
+  /** v1.1 R2 (público "reativação"): dias desde o último pedido ENTREGUE da conta; `null` se nunca recebeu. */
+  abstract daysSinceLastDelivery(userId: string): Promise<number | null>;
 }
 
 export type CartMode = 'delivery' | 'pickup';
@@ -58,7 +63,7 @@ export type Notice =
   | { code: 'MERGE_KEPT_ACCOUNT_CART'; message: string }
   | { code: 'MERGE_ITEM_SKIPPED'; message: string; variantId: string };
 
-export type Blocker = 'EMPTY' | 'ITEM_UNAVAILABLE' | 'STORE_UNAVAILABLE' | 'STORE_CLOSED' | 'BELOW_MINIMUM' | 'OUT_OF_RANGE' | 'LOGISTICS_CLOSED' | 'NEEDS_ADDRESS' | 'PICKUP_UNAVAILABLE' | 'ABOVE_MAX_ORDER' | 'NEW_STORE_LIMIT';
+export type Blocker = 'EMPTY' | 'ITEM_UNAVAILABLE' | 'STORE_UNAVAILABLE' | 'STORE_CLOSED' | 'BELOW_MINIMUM' | 'OUT_OF_RANGE' | 'LOGISTICS_CLOSED' | 'NEEDS_ADDRESS' | 'PICKUP_UNAVAILABLE' | 'ABOVE_MAX_ORDER' | 'NEW_STORE_LIMIT' | 'DELIVERY_UNAVAILABLE' | 'ABOVE_TEST_LIMIT';
 
 /** Produto comprável agora (RN-03): ativo, não pausado/removido pela moderação, variação ativa. */
 const isBuyable = (product: typeof products.$inferSelect, variant: typeof productVariants.$inferSelect): boolean =>
@@ -81,6 +86,9 @@ export class CartService {
     private readonly commissions: CommissionService,
     private readonly exposure: ExposureLimitService,
     private readonly fees: DeliveryFeesService,
+    private readonly campaignEval: CouponEvaluationService,
+    private readonly fraud: FraudService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   // ------------------------------------------------------------------ leitura
@@ -101,7 +109,14 @@ export class CartService {
     return true;
   }
 
-  private emptyView(cartId: string | null, revision: number, notices: Notice[]) {
+  /** ADR-021: formas de concluir o pedido agora. O app obedece a esta lista, nunca a uma constante. */
+  private async paymentOptions(inApp: boolean): Promise<('pix' | 'card' | 'on_delivery')[]> {
+    if (!inApp) return ['on_delivery'];
+    const [pix, card] = await Promise.all([this.flags.isEnabled('pix'), this.flags.isEnabled('cartao')]);
+    return [...(pix ? (['pix'] as const) : []), ...(card ? (['card'] as const) : [])];
+  }
+
+  private async emptyView(cartId: string | null, revision: number, notices: Notice[], inApp: boolean) {
     const zero = summarize({ subtotalCents: 0, deliveryFeeCents: 0, serviceFeeCents: 0, coupon: null, commissionPct: 0, minTotalCents: 0 });
     return {
       id: cartId,
@@ -113,6 +128,7 @@ export class CartService {
       summary: this.presentSummary(zero, { deliveryEstimated: false, missingForMinimumCents: null }),
       checkout: { canCheckout: false, blockers: ['EMPTY' as Blocker], opensAt: null },
       notices,
+      paymentOptions: await this.paymentOptions(inApp),
     };
   }
 
@@ -158,8 +174,9 @@ export class CartService {
     const userId = principal.userId;
     // Endereço de outra conta é 404 em qualquer estado da sacola (não revela existência, SEC-020).
     if (ctx.addressId) await this.addresses.get(userId, ctx.addressId);
+    const inApp = await this.flags.paymentInApp();
     const [cart] = await this.db.select().from(carts).where(eq(carts.userId, userId));
-    if (!cart?.storeId) return { view: this.emptyView(cart?.id ?? null, cart?.revision ?? 0, notices), quote: null };
+    if (!cart?.storeId) return { view: await this.emptyView(cart?.id ?? null, cart?.revision ?? 0, notices, inApp), quote: null };
 
     const rows = await this.db
       .select({ item: cartItems, variant: productVariants, product: products })
@@ -168,18 +185,18 @@ export class CartService {
       .innerJoin(products, eq(products.id, cartItems.productId))
       .where(eq(cartItems.cartId, cart.id))
       .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
-    if (rows.length === 0) return { view: this.emptyView(cart.id, cart.revision, notices), quote: null };
+    if (rows.length === 0) return { view: await this.emptyView(cart.id, cart.revision, notices, inApp), quote: null };
 
     const [storeRow] = await this.db
       .select({
         store: stores,
         settings: storeSettings,
-        visible: sql<boolean>`(${stores.status} = 'approved' and exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active'))`,
+        visible: sql<boolean>`(${stores.status} = 'approved' and ${paymentReady(sql`${stores.id}`, inApp)})`,
       })
       .from(stores)
       .innerJoin(storeSettings, eq(storeSettings.storeId, stores.id))
       .where(eq(stores.id, cart.storeId));
-    if (!storeRow) return { view: this.emptyView(cart.id, cart.revision, notices), quote: null };
+    if (!storeRow) return { view: await this.emptyView(cart.id, cart.revision, notices, inApp), quote: null };
     const { store, settings } = storeRow;
     const now = new Date();
     const maxQty = await this.params.getNumber('item_qtd_max');
@@ -234,7 +251,7 @@ export class CartService {
       const address = await this.addressFor(userId, ctx.addressId);
       deliveryAddress = address;
       // L.1 (DEC-036): a taxa vem da tabela do admin pelo DESTINO; mínimo, frete grátis e raio são globais.
-      const freeAbove = await this.params.getNumber('frete_gratis_acima_cents');
+      const freeAbove = inApp ? await this.params.getNumber('frete_gratis_acima_cents') : 0;
       delivery.feeFromCents = await this.fees.startingFeeFor(store.addressCityId ?? null);
       if (!address) {
         blockers.push('NEEDS_ADDRESS');
@@ -249,7 +266,7 @@ export class CartService {
         delivery.logisticsOpensAt = quote.reason === 'LOGISTICS_CLOSED' ? (quote.logisticsOpensAt?.toISOString() ?? null) : null;
         delivery.distanceM = quote.distanceM;
         // BUG-016: logística fechada/pausada é outro bloqueio (o app oferece só retirada e mostra "Entrega volta às HH:MM").
-        if (!quote.available) blockers.push(quote.reason === 'LOGISTICS_CLOSED' ? 'LOGISTICS_CLOSED' : 'OUT_OF_RANGE'); // sem tabela para o destino também some a entrega: o admin vê o alerta na prévia
+        if (!quote.available) blockers.push(quote.reason === 'LOGISTICS_CLOSED' || quote.reason === 'DELIVERY_UNAVAILABLE' ? quote.reason : 'OUT_OF_RANGE'); // sem tabela para o destino também some a entrega: o admin vê o alerta na prévia
         deliveryFee = quote.feeCents ?? 0;
         deliverySnapshot = quote.snapshot;
         if (quote.available) etaEstimate = quote.eta;
@@ -259,13 +276,14 @@ export class CartService {
 
     // ---- cupom (reavaliado a cada leitura: tirar item pode derrubar o pedido mínimo do cupom)
     const couponId = couponOverride === undefined ? cart.couponId : couponOverride;
-    let couponView: { code: string; kind: string; scope: string; applied: boolean; rejection: CouponRejection | null } | null = null;
+    let couponView: { code: string; kind: string; scope: string; applied: boolean; rejection: CouponRejection | null; shortfall?: EvaluationResult['shortfall'] } | null = null;
     let appliedCoupon: typeof coupons.$inferSelect | null = null;
     if (couponId) {
       const [coupon] = await this.db.select().from(coupons).where(eq(coupons.id, couponId));
       // WB-254 C1: cupom de entrega grátis só vale em pedido de entrega (na retirada ele seria gasto sem desconto).
       const pickupFreeShipping = coupon?.kind === 'free_shipping' && ctx.mode === 'pickup';
-      const rejection = pickupFreeShipping ? 'COUPON_NOT_ALLOWED' as const : coupon ? await this.rejectionFor(principal, coupon, store.id, subtotal, now, deliveryAddress ? { cep: deliveryAddress.cep, number: deliveryAddress.number, complement: deliveryAddress.complement } : null) : 'COUPON_NOT_FOUND';
+      // RN-T06: no modo direto não há cupom nenhum (a Webag não tem como reembolsar a loja por fora).
+      const rejection = pickupFreeShipping || (!inApp && coupon) ? 'COUPON_NOT_ALLOWED' as const : coupon ? await this.rejectionFor(principal, coupon, store.id, subtotal, now, deliveryAddress ? { cep: deliveryAddress.cep, number: deliveryAddress.number, complement: deliveryAddress.complement } : null) : 'COUPON_NOT_FOUND';
       if (coupon) {
         couponView = { code: coupon.code, kind: coupon.kind, scope: coupon.scope, applied: rejection === null, rejection };
         if (rejection === null) appliedCoupon = coupon;
@@ -276,17 +294,53 @@ export class CartService {
     const priced = items.filter((i) => i.quantity > 0);
     const rates = await this.commissions.resolveForItems(store.id, priced.map((i) => categoryOf.get(i.productId) ?? null), now);
     const commissionCapCents = computeOrderFinance({ items: priced.map((i, index) => ({ subtotalCents: i.lineTotal.amount, pctBp: rates[index]!.pctBp })), storeCouponCents: 0, platformDiscountCents: 0, deliveryFeeCents: 0, serviceFeeCents: 0 }).commissionCents;
-    const serviceFee = serviceFeeCents(String(await this.params.get('taxa_servico_tipo')), await this.params.getNumber('taxa_servico_valor'), subtotal);
-    const result = summarize({
+    // RN-T04: sem taxa de serviço no modo direto (ninguém cobra).
+    const serviceFee = inApp ? serviceFeeCents(String(await this.params.get('taxa_servico_tipo')), await this.params.getNumber('taxa_servico_valor'), subtotal) : 0;
+    const minTotalCents = await this.params.getNumber('cupom_total_minimo_cents');
+    // v1.1 R2 (ADR-019 D5): cupom de CAMPANHA tem o desconto COMPOSTO no servidor (loja + Webag, tetos, autofinanciado tudo ou nada) pela função pura de `campaigns`. Subtotal, entrega e
+    // taxa de serviço saem IGUAIS com e sem cupom (RN-C1, DEC-088); o cliente nunca envia desconto, fonte nem campanha.
+    let campaignPlan: EvaluationResult['plan'] = null;
+    if (appliedCoupon?.campaignId && couponView) {
+      const feeType = String(await this.params.get('taxa_servico_tipo'));
+      const feeValue = await this.params.getNumber('taxa_servico_valor');
+      const lines = priced.map((i, index) => ({ subtotalCents: i.lineTotal.amount, pctBp: rates[index]!.pctBp }));
+      const evaluation = await this.campaignEval.evaluate({
+        campaignId: appliedCoupon.campaignId,
+        visibility: appliedCoupon.visibility,
+        userId,
+        email: principal.email,
+        store: { id: store.id, cityId: store.addressCityId ?? null, categoryId: store.mainCategoryId ?? null },
+        address: deliveryAddress ? { cep: deliveryAddress.cep, number: deliveryAddress.number } : null,
+        order: {
+          subtotalCents: subtotal,
+          deliveryFeeCents: deliveryFee,
+          serviceFeeOf: (s) => serviceFeeCents(feeType, feeValue, s),
+          commissionOf: (_s, storeCents) => computeOrderFinance({ items: lines, storeCouponCents: storeCents, platformDiscountCents: 0, deliveryFeeCents: 0, serviceFeeCents: 0 }).commissionCents,
+          courierCostCents: ctx.mode === 'delivery' ? (deliverySnapshot?.expectedCostCents ?? 0) : 0,
+          minTotalCents,
+        },
+        daysSinceLastDelivery: () => this.purchases.daysSinceLastDelivery(userId),
+      });
+      if (evaluation.rejection) {
+        couponView = { ...couponView, applied: false, rejection: evaluation.rejection, ...(evaluation.shortfall ? { shortfall: evaluation.shortfall } : {}) };
+        appliedCoupon = null;
+      } else {
+        campaignPlan = evaluation.plan;
+      }
+    }
+    const baseResult = summarize({
       subtotalCents: subtotal,
       deliveryFeeCents: deliveryFee,
       serviceFeeCents: serviceFee,
-      coupon: appliedCoupon ? { kind: appliedCoupon.kind, scope: appliedCoupon.scope, value: appliedCoupon.value, percentCapCents: appliedCoupon.percentCapCents } : null,
+      coupon: appliedCoupon && !campaignPlan ? { kind: appliedCoupon.kind, scope: appliedCoupon.scope, value: appliedCoupon.value, percentCapCents: appliedCoupon.percentCapCents } : null,
       commissionPct: await this.params.getNumber('comissao_padrao_pct'),
       // Teto do desconto da plataforma = `application_fee` antes do desconto: comissão + entrega + serviço (RN-09).
       commissionCapCents: commissionCapCents + deliveryFee + serviceFee,
-      minTotalCents: await this.params.getNumber('cupom_total_minimo_cents'),
+      minTotalCents,
     });
+    const result = campaignPlan
+      ? { ...baseResult, discountCents: campaignPlan.storeCents + campaignPlan.webagCents, couponFaceCents: campaignPlan.grossCents, totalCents: campaignPlan.totalCents, minimumTotalApplied: campaignPlan.minimumTotalApplied, platformDiscountCapped: campaignPlan.webagCutCents > 0 }
+      : baseResult;
 
     // ---- loja aberta e mínimo (bloqueiam só o pagamento, DEC-022)
     const opening = await this.openingOf(store.id, settings, now);
@@ -296,6 +350,8 @@ export class CartService {
     const missing = subtotal < minOrderCents ? minOrderCents - subtotal : null;
     if (missing !== null && subtotal > 0) blockers.push('BELOW_MINIMUM');
     if (result.totalCents > (await this.params.getNumber('pedido_max_cents'))) blockers.push('ABOVE_MAX_ORDER');
+    const testMax = inApp ? null : await this.params.getNumber('pedido_sem_pagamento_max_cents');
+    if (testMax !== null && result.totalCents > testMax) blockers.push('ABOVE_TEST_LIMIT');
     // WB-225 / SEC-062: loja nova tem teto por pedido (R$ 500 por padrão) até completar o prazo ou os pedidos entregues.
     const exposure = await this.exposure.forStore(store.id, now);
     if (exposure.active && exposure.maxOrderCents !== null && result.totalCents > exposure.maxOrderCents) blockers.push('NEW_STORE_LIMIT');
@@ -324,12 +380,14 @@ export class CartService {
       coupon: couponView,
       delivery,
       summary: this.presentSummary(result, { deliveryEstimated, missingForMinimumCents: missing }),
-      checkout: { canCheckout: blockers.length === 0, blockers, opensAt: opening.opensAt, ...(exposure.active && exposure.maxOrderCents !== null ? { newStoreMaxOrder: money(exposure.maxOrderCents) } : {}) },
+      checkout: { canCheckout: blockers.length === 0, blockers, opensAt: opening.opensAt, ...(testMax !== null ? { testMaxOrder: money(testMax) } : {}), ...(exposure.active && exposure.maxOrderCents !== null ? { newStoreMaxOrder: money(exposure.maxOrderCents) } : {}) },
       notices,
+      paymentOptions: await this.paymentOptions(inApp),
     };
     const quote = {
       cartId: cart.id,
       cartRevision: cart.revision,
+      inApp,
       mode: ctx.mode,
       store,
       settings,
@@ -338,6 +396,8 @@ export class CartService {
       deliverySnapshot,
       eta: etaEstimate,
       coupon: appliedCoupon,
+      /** v1.1 R2: a conta do desconto da campanha (loja e Webag), nula para cupom legado; o pedido congela e RESERVA o orçamento com ela. */
+      campaign: campaignPlan,
       result,
       blockers,
       priced: priced.map((i, index) => ({ variantId: i.variantId, productId: i.productId, categoryId: categoryOf.get(i.productId) ?? null, name: i.name, attributes: i.attributes, image: i.image.urls, quantity: i.quantity, unitPriceCents: i.unitPrice.amount, commissionPctBp: rates[index]!.pctBp })),
@@ -416,7 +476,7 @@ export class CartService {
         variant: productVariants,
         product: products,
         storeName: stores.name,
-        visible: sql<boolean>`(${stores.status} = 'approved' and exists (select 1 from payment_accounts pa where pa.store_id = ${stores.id} and pa.status = 'active'))`,
+        visible: sql<boolean>`(${stores.status} = 'approved' and ${paymentReady(sql`${stores.id}`, await this.flags.paymentInApp())})`,
       })
       .from(productVariants)
       .innerJoin(products, eq(products.id, productVariants.productId))
@@ -488,14 +548,19 @@ export class CartService {
   }
 
   /** Aplica (ou troca, WB-022 C3) o cupom. Recusa com 422 e o `code` do motivo; a sacola não muda. */
-  async applyCoupon(principal: Principal, rawCode: string, ctx: CartContext) {
+  async applyCoupon(principal: Principal, rawCode: string, ctx: CartContext, request?: RequestContext) {
     const code = rawCode.trim().toUpperCase();
-    const [coupon] = await this.db.select().from(coupons).where(sql`upper(${coupons.code}) = ${code}`);
+    // C-CUP-06: a tentativa é CONTADA antes da busca (código inexistente também conta); acima do teto: 429 `COUPON_RATE_LIMITED`.
+    await this.fraud.countAttempt({ userId: principal.userId, ip: request?.ip ?? null, deviceId: request?.deviceId ?? null });
+    // R7: o maior código que existe tem 20 caracteres; acima disso responde "inválido" SEM consultar o banco.
+    const [coupon] = code.length > 20 ? [] : await this.db.select().from(coupons).where(sql`upper(${coupons.code}) = ${code}`);
     const [cart] = await this.db.select().from(carts).where(eq(carts.userId, principal.userId));
     if (!cart?.storeId) throw errors.unprocessable('CART_EMPTY', 'Sacola vazia', { detail: 'Adicione itens antes de aplicar um cupom.' });
     if (!coupon) throw errors.unprocessable('COUPON_NOT_FOUND', 'Cupom inválido', { detail: 'Esse cupom não existe. Confira o código.' });
     const view = await this.build(principal, ctx, [], coupon.id);
-    if (view.coupon && !view.coupon.applied && view.coupon.rejection) throw errors.unprocessable(view.coupon.rejection, 'Cupom não aplicado', { detail: COUPON_MESSAGES[view.coupon.rejection](coupon) });
+    if (view.coupon && !view.coupon.applied && view.coupon.rejection) {
+      throw errors.unprocessable(view.coupon.rejection, 'Cupom não aplicado', { detail: COUPON_MESSAGES[view.coupon.rejection](coupon, view.coupon.shortfall ?? null), ...(view.coupon.shortfall ? { extensions: { shortfall: view.coupon.shortfall } } : {}) });
+    }
     await this.db.transaction(async (tx) => {
       const locked = await this.lock(tx, principal.userId);
       await this.touch(tx, locked.id, { couponId: coupon.id });
@@ -570,15 +635,21 @@ export class CartService {
   }
 }
 
-const COUPON_MESSAGES: Record<CouponRejection, (coupon: typeof coupons.$inferSelect) => string> = {
-  COUPON_NOT_FOUND: () => 'Esse cupom não existe. Confira o código.',
+const reais = (cents: number): string => `R$ ${(cents / 100).toFixed(2).replace('.', ',')}`;
+const COUPON_MESSAGES: Record<CouponRejection, (coupon: typeof coupons.$inferSelect, shortfall: { missingCents: number } | null) => string> = {
+  // Tabela "Mensagens ao cliente" do PRD (fonte única, DEC-137): o código inexistente, privado, segmentado ou de outro público tem o MESMO texto (C-CUP-06).
+  COUPON_NOT_FOUND: () => 'Cupom inválido.',
   COUPON_NOT_STARTED: () => 'Esse cupom ainda não começou.',
   COUPON_EXPIRED: (c) => `Esse cupom venceu em ${c.endsAt.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', timeZone: 'America/Sao_Paulo' })}.`,
   COUPON_EXHAUSTED: () => 'Esse cupom acabou.',
-  COUPON_ALREADY_USED: () => 'Esse cupom já foi usado.',
-  COUPON_MIN_ORDER: (c) => `Esse cupom vale a partir de R$ ${(c.minOrderCents / 100).toFixed(2).replace('.', ',')}.`,
+  COUPON_ALREADY_USED: () => 'Você já usou este cupom.',
+  COUPON_MIN_ORDER: (c) => `Esse cupom vale a partir de ${reais(c.minOrderCents)}.`,
   COUPON_OTHER_STORE: () => 'Esse cupom é de outra loja.',
-  COUPON_FIRST_PURCHASE_ONLY: () => 'Esse cupom vale só na primeira compra.',
+  COUPON_FIRST_PURCHASE_ONLY: () => 'Cupom válido só na primeira compra.',
   COUPON_EMAIL_UNVERIFIED: () => 'Confirme seu e-mail para usar este cupom.',
   COUPON_NOT_ALLOWED: (coupon) => (coupon.kind === 'free_shipping' ? 'Cupom de entrega grátis só vale em pedido de entrega.' : 'Você não pode usar esse cupom nessa loja.'),
+  COUPON_EXHAUSTED_TODAY: () => 'Cupom esgotado hoje.',
+  COUPON_NOT_APPLICABLE: () => 'Não foi possível aplicar este cupom a este pedido.',
+  COUPON_UNAVAILABLE: () => 'Cupom não disponível para este pedido.',
+  COUPON_SHORTFALL: (_c, shortfall) => (shortfall ? `Faltam ${reais(shortfall.missingCents)} para usar este cupom.` : 'Cupom não disponível para este pedido.'),
 };

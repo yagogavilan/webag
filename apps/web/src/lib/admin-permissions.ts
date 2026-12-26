@@ -60,6 +60,7 @@ export const ADMIN_PERMISSIONS = {
   'reports:finance': [SUPER, FIN],
   'coupons:read': [SUPER, OPS, FIN],
   'coupons:write': [SUPER, OPS],
+  'coupons:activate': [SUPER, FIN],
   'alerts:read': ALL,
   'alerts:resolve': [SUPER, OPS, FIN],
   'users:read': [SUPER, OPS, SUP],
@@ -75,6 +76,9 @@ export const ADMIN_PERMISSIONS = {
   'store-history:export': [SUPER, OPS, FIN],
   'view-as:open': ALL,
   'analytics:read': [SUPER, OPS, FIN],
+  'dashboards:read': ALL,
+  'store-notices:read': [SUPER, OPS],
+  'store-notices:write': [SUPER],
 } as const satisfies Record<string, Profiles>;
 
 export type AdminPermission = keyof typeof ADMIN_PERMISSIONS;
@@ -120,4 +124,9 @@ export const SECTION_PERMISSIONS: Record<AdminSection, { read: AdminPermission; 
   pedidos: { read: 'orders:read', write: 'orders:refund' },
   usuarios: { read: 'users:read', write: 'users:block' },
   manutencao: { read: 'maintenance:read', write: 'maintenance:write' },
+  financeiro: { read: 'reports:finance', write: null },
+  versao_app: { read: 'maintenance:read', write: 'maintenance:write' },
+  convidados: { read: 'users:block', write: 'users:block' },
+  notificacoes: { read: 'store-notices:read', write: 'store-notices:write' },
+  clientes: { read: 'users:read', write: 'users:block' },
 };

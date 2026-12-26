@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseTrustProxy } from '../http/client-ip.js';
+import { DEFAULT_DOWNLOAD_PREFIXES, downloadPrefixError } from './download-links.js';
 
 /** Valores de desenvolvimento (infra/env.example). Em produção o boot falha se algum deles for usado (SEC-080). */
 export const DEV_JWT_ACCESS_SECRET = 'dev-only-insecure-change-me-0123456789abcdef';
@@ -9,6 +10,8 @@ export const DEV_CODE_HMAC_KEY = 'dev-only-insecure-code-hmac-key-0123456789abcd
 export const DEV_RECOVERY_HMAC_KEY = 'dev-only-insecure-recovery-hmac-key-0123456789abcdef-change-me';
 /** 32 bytes em base64 (só desenvolvimento): cifra dos tokens OAuth do provedor (SEC-046). */
 export const DEV_PAYMENT_TOKEN_ENC_KEY = Buffer.alloc(32, 9).toString('base64');
+/** v1.1 R2 (ADR-019 D6): chave do HMAC do antifraude de cupom. Só desenvolvimento; em produção o boot recusa. */
+export const DEV_COUPON_FRAUD_HMAC_KEY = 'dev-only-insecure-coupon-fraud-hmac-key-0123456789abcdef';
 export const DEV_MFA_ENC_KEY = 'dev-only-insecure-mfa-key-0123456789abcdef-change-me';
 
 const csv = z
@@ -50,6 +53,24 @@ export const envSchema = z
     /** Token de acesso do Expo ("enhanced push security"); opcional. */
     EXPO_ACCESS_TOKEN: z.string().optional(),
     CORS_ORIGINS: csv,
+    /**
+     * SEC-236 / SEC-242: PREFIXOS de URL aceitos no link da tela "Atualize o app" (separados por vírgula). O nome ficou de quando era lista de
+     * hosts. Padrão: a página e o teste interno da Play do pacote da Webag; o link do TestFlight e o da App Store entram quando existirem.
+     */
+    APP_DOWNLOAD_HOSTS: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z
+        .string()
+        .default(DEFAULT_DOWNLOAD_PREFIXES)
+        .transform((value, ctx) => {
+          const prefixes = value.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+          for (const prefix of prefixes) {
+            const error = downloadPrefixError(prefix);
+            if (error) ctx.addIssue({ code: 'custom', message: `prefixo "${prefix}": ${error}` });
+          }
+          return prefixes;
+        }),
+    ),
     /**
      * Proxies confiáveis na frente da API: número de saltos (nginx = 1; 0 = IP do socket) OU lista de IP/CIDR
      * ("127.0.0.1,10.0.0.0/8"), preferível porque só quem está na lista pode declarar o IP (SEC-114). Em produção NÃO tem
@@ -107,6 +128,12 @@ export const envSchema = z
     CODE_HMAC_KEY: z.string().min(32).default(DEV_CODE_HMAC_KEY),
     /** HMAC dos códigos de recuperação do TOTP (SEC-092). */
     RECOVERY_HMAC_KEY: z.string().min(32).default(DEV_RECOVERY_HMAC_KEY),
+    /**
+     * v1.1 R2 (ADR-019 D6, WB-344, Q10): HMAC-SHA256 dos identificadores do antifraude de cupom (conta, aparelho, endereço, documento). Dedicada (diferente de todas as outras e de
+     * staging), 32 ou mais bytes. `_PREVIOUS` é opcional e só existe durante a rotação: a escrita usa a atual, a leitura confere as duas (12 meses).
+     */
+    COUPON_FRAUD_HMAC_KEY: z.string().min(32).default(DEV_COUPON_FRAUD_HMAC_KEY),
+    COUPON_FRAUD_HMAC_KEY_PREVIOUS: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
     /** Chave própria da cifra do segredo TOTP (AES-256-GCM, SEC-090). Separada da AUTH_HMAC_KEY e guardada fora do banco e dos backups dele. */
     MFA_ENC_KEY: z.string().min(32).default(DEV_MFA_ENC_KEY),
     REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
@@ -131,8 +158,8 @@ export const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
     SMTP_FROM: z.string().default('Webag <nao-responda@webag.local>'),
 
-    // --- Pagamentos (ADR-002) ---
-    PAYMENT_PROVIDER: z.enum(['fake', 'mercadopago']).default('fake'),
+    // --- Pagamentos (ADR-002; ADR-021: `none` = sem provedor, só o modo direto à loja, sem nenhuma credencial) ---
+    PAYMENT_PROVIDER: z.enum(['fake', 'mercadopago', 'none']).default('fake'),
     FAKE_PAYMENT_WEBHOOK_SECRET: z.string().min(16).default(DEV_FAKE_WEBHOOK_SECRET),
     MP_ACCESS_TOKEN: z.string().optional(),
     MP_WEBHOOK_SECRET: z.string().optional(),
@@ -150,6 +177,13 @@ export const envSchema = z
     // --- Armazenamento S3 (ADR-005): RustFS no dev, R2/S3 em produção. `memory` só para testes. ---
     STORAGE_DRIVER: z.enum(['s3', 'memory']).default('s3'),
     S3_ENDPOINT: z.string().default('http://localhost:9000'),
+    /**
+     * BUG-051 (DEC-168): endereço pelo qual a API grava, lê e apaga (rede interna do compose, ex.: http://storage:9000). O público
+     * (`S3_ENDPOINT`) recusa PUT e DELETE e só serve aos links assinados. VAZIO = usa `S3_ENDPOINT` (R2/S3).
+     */
+    S3_INTERNAL_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+    /** Perfis do compose de produção, repassados pelo compose só para o boot conferir o armazenamento (`storage-local`). */
+    COMPOSE_PROFILES: z.string().optional(),
     S3_REGION: z.string().default('us-east-1'),
     S3_ACCESS_KEY: z.string().default('webag-dev'),
     S3_SECRET_KEY: z.string().default('webag-dev-secret-only'),
@@ -197,6 +231,8 @@ export const envSchema = z
       fail('AUTH_HMAC_KEY', 'valor de desenvolvimento não é aceito em produção');
     if (env.CODE_HMAC_KEY === DEV_CODE_HMAC_KEY) fail('CODE_HMAC_KEY', 'valor de desenvolvimento não é aceito em produção');
     if (env.RECOVERY_HMAC_KEY === DEV_RECOVERY_HMAC_KEY) fail('RECOVERY_HMAC_KEY', 'valor de desenvolvimento não é aceito em produção');
+    if (env.COUPON_FRAUD_HMAC_KEY === DEV_COUPON_FRAUD_HMAC_KEY) fail('COUPON_FRAUD_HMAC_KEY', 'valor de desenvolvimento não é aceito em produção');
+    if (env.COUPON_FRAUD_HMAC_KEY_PREVIOUS !== undefined && env.COUPON_FRAUD_HMAC_KEY_PREVIOUS === env.COUPON_FRAUD_HMAC_KEY) fail('COUPON_FRAUD_HMAC_KEY_PREVIOUS', 'precisa ser diferente da chave atual (rotação)');
     if (env.MFA_ENC_KEY === DEV_MFA_ENC_KEY)
       fail('MFA_ENC_KEY', 'valor de desenvolvimento não é aceito em produção');
     // Um vazamento não pode servir para outra finalidade (SEC-090, review I10): todas as chaves são distintas.
@@ -206,6 +242,7 @@ export const envSchema = z
       ['CODE_HMAC_KEY', env.CODE_HMAC_KEY],
       ['RECOVERY_HMAC_KEY', env.RECOVERY_HMAC_KEY],
       ['MFA_ENC_KEY', env.MFA_ENC_KEY],
+      ['COUPON_FRAUD_HMAC_KEY', env.COUPON_FRAUD_HMAC_KEY],
     ];
     for (const [i, [name, value]] of keys.entries()) {
       const other = keys.slice(0, i).find(([, v]) => v === value);
@@ -245,6 +282,11 @@ export const envSchema = z
     if (env.PAYMENT_TOKEN_ENC_KEY === DEV_PAYMENT_TOKEN_ENC_KEY || Buffer.from(env.PAYMENT_TOKEN_ENC_KEY, 'base64').length !== 32)
       fail('PAYMENT_TOKEN_ENC_KEY', 'obrigatória em produção, diferente da de desenvolvimento: 32 bytes em base64');
     if (env.STORAGE_DRIVER === 'memory') fail('STORAGE_DRIVER', 'o armazenamento em memória não sobe em produção');
+    // Revisão v1.2 §9.7-2 (BUG-051): com o armazenamento do próprio servidor, o endereço público recusa PUT e DELETE (DEC-168). Sem o
+    // endereço interno, a falha só apareceria no primeiro envio de foto ou na exclusão de arquivo de uma conta.
+    const localStorage = (env.COMPOSE_PROFILES ?? '').split(',').some((profile) => profile.trim() === 'storage-local');
+    if (env.STORAGE_DRIVER === 's3' && localStorage && !env.S3_INTERNAL_ENDPOINT)
+      fail('S3_INTERNAL_ENDPOINT', 'obrigatório com COMPOSE_PROFILES=storage-local (use http://storage:9000); com R2/S3, apague COMPOSE_PROFILES no .env');
     if (env.S3_ACCESS_KEY === 'webag-dev' || env.S3_SECRET_KEY === 'webag-dev-secret-only')
       fail('S3_SECRET_KEY', 'credencial de desenvolvimento não é aceita em produção');
     if (env.GEOCODER_URL) {

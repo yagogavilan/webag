@@ -74,6 +74,8 @@ export interface LegalDocument {
 }
 
 export interface AuditRow {
+  /** Nome do ator no cadastro (contrato: `AuditEntry.actorName`). */
+  actorName?: string | null;
   id: number;
   at: string;
   actorId: string | null;
@@ -124,8 +126,8 @@ export type PendingCounts = GetAdminPendingCounts200;
 export const adminApi = {
   pending: () => apiRequest<PendingCounts>(A, 'admin/overview/pending'),
   cities: () => apiRequest<Page<City>>(A, 'admin/regions/cities'),
-  createCity: (body: { name: string; state: string; active: boolean }) => apiRequest<City>(A, 'admin/regions/cities', { method: 'POST', body }),
-  updateCity: (id: string, body: { name?: string; active?: boolean }) => apiRequest<City>(A, `admin/regions/cities/${id}`, { method: 'PATCH', body }),
+  createCity: (body: { name: string; state: string; active: boolean }) => apiRequest<Omit<City, 'neighborhoods'>>(A, 'admin/regions/cities', { method: 'POST', body }),
+  updateCity: (id: string, body: { name?: string; active?: boolean }) => apiRequest<Omit<City, 'neighborhoods'>>(A, `admin/regions/cities/${id}`, { method: 'PATCH', body }),
   createNeighborhood: (cityId: string, body: { name: string; active: boolean }) => apiRequest<Neighborhood>(A, `admin/regions/cities/${cityId}/neighborhoods`, { method: 'POST', body }),
   updateNeighborhood: (id: string, body: { name?: string; active?: boolean }) => apiRequest<Neighborhood>(A, `admin/regions/neighborhoods/${id}`, { method: 'PATCH', body }),
 
@@ -140,7 +142,8 @@ export const adminApi = {
   resetParameter: (key: string, reason: string) => apiRequest<Parameter>(A, `admin/parameters/${key}/reset`, { method: 'POST', body: { reason } }),
 
   flags: () => apiRequest<Page<FeatureFlag>>(A, 'admin/feature-flags'),
-  setFlag: (key: string, enabled: boolean) => apiRequest<FeatureFlag>(A, `admin/feature-flags/${key}`, { method: 'PUT', body: { enabled } }),
+  /** `reason` e `confirm` só valem para `pagamento_no_app` (ADR-021); as demais flags seguem com `{ enabled }`. */
+  setFlag: (key: string, enabled: boolean, extra: { reason?: string; confirm?: boolean } = {}) => apiRequest<FeatureFlag>(A, `admin/feature-flags/${key}`, { method: 'PUT', body: { enabled, ...extra } }),
 
   legalVersions: (type: LegalType) => apiRequest<Page<LegalDocument>>(A, `admin/legal/${type}`),
   publishLegal: (type: LegalType, body: { title: string; content: string; effectiveAt: string; relevantChange: boolean }) => apiRequest<LegalDocument>(A, `admin/legal/${type}`, { method: 'POST', body }),

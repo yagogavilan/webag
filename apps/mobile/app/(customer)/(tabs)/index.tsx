@@ -4,30 +4,31 @@ import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Button } from '../../../src/components/Button';
 import { MagnifyingGlass, MapPin, Storefront } from '../../../src/components/icons';
 import { Money } from '../../../src/components/Money';
 import { Pressy } from '../../../src/motion';
 import { Screen } from '../../../src/components/Screen';
 import { SectionHeader } from '../../../src/components/SectionHeader';
-import { Segmented } from '../../../src/components/Segmented';
+import { Skeleton } from '../../../src/components/Skeleton';
 import { EmptyState, ErrorState } from '../../../src/components/StateViews';
 import { Text } from '../../../src/components/Text';
 import { useCurrentAddress } from '../../../src/features/address/store';
 import { addressLine } from '../../../src/features/address/types';
 import { EmailVerifyBanner } from '../../../src/features/auth/EmailVerifyBanner';
 import { BannerCarousel } from '../../../src/features/catalog/BannerCarousel';
-import { CategoryRow } from '../../../src/features/catalog/CategoryRow';
+import { CategoryGrid } from '../../../src/features/catalog/CategoryGrid';
 import { HomeSkeleton } from '../../../src/features/catalog/HomeSkeleton';
 import { fromProductCard, ProductTile, type ProductTileData } from '../../../src/features/catalog/ProductTile';
-import { modeStore, useBannersQuery, useCategoriesQuery, useCategoryNames, useDeliveryPoint, useHomeQuery, usePrefetchCatalog } from '../../../src/features/catalog/queries';
+import { modeStore, useBannersQuery, useCategoriesQuery, useCategoryNames, useDeliveryPoint, useHasRatedStores, useHomeQuery, usePrefetchCatalog } from '../../../src/features/catalog/queries';
 import { StoreCoverCard } from '../../../src/features/catalog/StoreCoverCard';
 import { StoreRow } from '../../../src/features/catalog/StoreRow';
 import { HomeHero } from '../../../src/features/catalog/HomeHero';
 import { OfferBento } from '../../../src/features/catalog/OfferBento';
 import { productFallback } from '../../../src/features/catalog/image';
 import { MiniBag } from '../../../src/features/cart/MiniBag';
+import { HomeShortcuts, type Shortcut } from '../../../src/features/home/HomeShortcuts';
 import { t } from '../../../src/i18n';
 import { RemoteImage } from '../../../src/components/RemoteImage';
 import { haptic } from '../../../src/lib/haptics';
@@ -35,8 +36,10 @@ import { useOnline } from '../../../src/lib/useOnline';
 import { theme } from '../../../src/theme';
 
 type Row =
+  | { type: 'banners-loading' }
   | { type: 'banners'; banners: Banner[] }
   | { type: 'categories'; categories: Category[] }
+  | { type: 'shortcuts' }
   | { type: 'title'; id: string; title: string; action?: 'stores' }
   | { type: 'store'; store: StoreCard }
   | { type: 'offers'; products: ProductTileData[] }
@@ -55,8 +58,8 @@ const rowKey = (row: Row): string => (row.type === 'title' || row.type === 'erro
 const openFirst = (stores: readonly StoreCard[]): StoreCard[] => [...stores.filter((s) => s.open), ...stores.filter((s) => !s.open)];
 
 /**
- * D5. Início (WB-005, 011, 012, 036): banners, categorias, lojas perto, ofertas, mais vendidos e lojas novas. Sem login.
- * Seção sem itens não aparece; seção que falhou mostra "Não carregou. Tentar de novo" e as outras seguem.
+ * D5. Início (WB-005, 011, 012, 036, 407, 408, 410): banners, categorias, atalhos, lojas perto, ofertas, mais vendidos e lojas
+ * novas. Sem login. Seção sem itens não aparece; seção que falhou tem "Tentar de novo" e as outras seguem.
  */
 export default function CustomerHome() {
   const router = useRouter();
@@ -75,6 +78,20 @@ export default function CustomerHome() {
   const [refreshing, setRefreshing] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   const pickup = mode === 'pickup';
+  const hasRated = useHasRatedStores(point);
+  const [collapsed, setCollapsed] = useState(false);
+  const [focused, setFocused] = useState(true);
+
+  // A troca automática dos banners para quando a Início não está na tela
+  useEffect(() => {
+    const nav = navigation as unknown as { addListener: (e: string, cb: () => void) => () => void };
+    const offFocus = nav.addListener('focus', () => setFocused(true));
+    const offBlur = nav.addListener('blur', () => setFocused(false));
+    return () => {
+      offFocus();
+      offBlur();
+    };
+  }, [navigation]);
 
   // Barra de status clara sobre a faixa roxa enquanto o Início está em foco
   useFocusEffect(
@@ -104,17 +121,17 @@ export default function CustomerHome() {
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
-    if (!pickup) {
-      if (banners.isError && !banners.data) out.push({ type: 'error', id: 'banners' });
-      else if (banners.data && banners.data.data.length > 0) out.push({ type: 'banners', banners: banners.data.data });
-      const available = data ? new Set(data.availableCategoryIds) : null;
-      if (categories.isError && !categories.data) out.push({ type: 'error', id: 'categories' });
-      else if (categories.data) {
-        const roots = categories.data.data.filter((c) => c.active !== false && (!available || available.has(c.id) || c.children.some((k) => available.has(k.id))));
-        // "Ver todas" cobre o que não cabe; sem lojas na região a linha não aparece
-        if (roots.length > 0) out.push({ type: 'categories', categories: roots });
-      }
+    if (banners.isError && !banners.data) out.push({ type: 'error', id: 'banners' });
+    else if (!banners.data) out.push({ type: 'banners-loading' });
+    else if (banners.data.data.length > 0) out.push({ type: 'banners', banners: banners.data.data });
+    const available = data ? new Set(data.availableCategoryIds) : null;
+    if (categories.isError && !categories.data) out.push({ type: 'error', id: 'categories' });
+    else if (categories.data) {
+      const roots = categories.data.data.filter((c) => c.active !== false && (!available || available.has(c.id) || c.children.some((k) => available.has(k.id))));
+      // Categoria sem loja visível não aparece; sem nenhuma, a grade some sem espaço vazio (WB-407 C4)
+      if (roots.length > 0) out.push({ type: 'categories', categories: roots });
     }
+    if (data && !data.empty) out.push({ type: 'shortcuts' });
     if (home.isError && !data) {
       out.push({ type: 'error', id: 'home' });
       return out;
@@ -144,11 +161,23 @@ export default function CustomerHome() {
     return out;
   }, [banners.data, banners.isError, categories.data, categories.isError, data, home.isError, pickup]);
 
+  // Também no fim do gesto: com o limite de eventos, a última posição pode não chegar por `onScroll` e o carrossel ficaria parado no topo
+  const syncCollapsed = (e: NativeSyntheticEvent<NativeScrollEvent>) => setCollapsed(e.nativeEvent.contentOffset.y > COLLAPSE_AT);
+
+  const openShortcut = (shortcut: Shortcut) => {
+    if (shortcut === 'favorites') router.push('/favorites' as never);
+    else if (shortcut === 'filters') router.push({ pathname: '/results', params: { sheet: 'filters', title: t('results.allProducts') } });
+    else if (shortcut === 'discounts') router.push({ pathname: '/results', params: { promo: '1', sort: 'discount', title: t('results.discountsTitle') } });
+    else if (shortcut === 'price') router.push({ pathname: '/results', params: { sort: 'price_asc', title: t('results.allProducts') } });
+    else router.push({ pathname: '/results', params: { tab: 'stores', sort: 'rating', title: t('results.allStores') } });
+  };
+
   const openBanner = (banner: Banner) => {
     const { type, id, code } = banner.destination;
     // Link só abre tela: nunca executa ação (SEC-126). Cupom abre a sacola com o código para o cliente aplicar.
     if (type === 'store' && id) router.push(`/store/${id}`);
     else if (type === 'product' && id) router.push(`/product/${id}`);
+    else if (type === 'promo' && id) router.push(`/promo/${id}` as never);
     else if (type === 'category' && id) router.push({ pathname: '/results', params: { categoryId: id, title: names.get(id) ?? banner.title } });
     else if (type === 'coupon') router.push({ pathname: '/cart', params: code ? { coupon: code } : {} });
   };
@@ -163,6 +192,7 @@ export default function CustomerHome() {
     <HomeHero
       addressLabel={address ? addressLine(address) : null}
       modeLabel={modeA11y}
+      pickup={pickup}
       onAddress={() => router.push('/addresses')}
       onSearch={() => router.push('/search')}
       topInset={insets.top}
@@ -171,15 +201,6 @@ export default function CustomerHome() {
 
   const top = (
     <View style={styles.top}>
-      <Segmented
-        label={t('home.modeLabel')}
-        onChange={(next) => void modeStore.set(next)}
-        options={[
-          { value: 'delivery', label: t('home.modeDelivery'), testID: 'home.mode-delivery' },
-          { value: 'pickup', label: t('home.modePickup'), testID: 'home.mode-pickup' },
-        ]}
-        value={mode}
-      />
       <EmailVerifyBanner />
     </View>
   );
@@ -192,18 +213,26 @@ export default function CustomerHome() {
 
   const renderRow = ({ item }: { item: Row }) => {
     switch (item.type) {
+      case 'banners-loading':
+        return (
+          <View style={styles.bannerSkeleton} testID="home.banners-skeleton">
+            <Skeleton height={Math.floor((Math.min(screenWidth, 720) - theme.space[5] * 2) / 2)} radius={theme.radius.lg} />
+          </View>
+        );
       case 'banners':
         return (
           <View style={styles.block}>
-            <BannerCarousel banners={item.banners} onOpen={openBanner} />
+            <BannerCarousel banners={item.banners} onOpen={openBanner} visible={focused && !collapsed} />
           </View>
         );
       case 'categories':
         return (
           <View style={styles.categories}>
-            <CategoryRow categories={item.categories} onOpen={(c) => router.push({ pathname: '/results', params: { categoryId: c.id, title: c.name } })} />
+            <CategoryGrid categories={item.categories} onOpen={(c) => router.push({ pathname: '/results', params: { categoryId: c.id, title: c.name } })} />
           </View>
         );
+      case 'shortcuts':
+        return <HomeShortcuts onPress={openShortcut} showRating={hasRated} />;
       case 'title':
         return (
           <View style={[styles.padX, styles.titleRow]}>
@@ -311,9 +340,9 @@ export default function CustomerHome() {
         return (
           <View style={[styles.padX, styles.sectionError]} testID={`home.section-error-${item.id}`}>
             <Text color="secondary" style={styles.sectionErrorText}>
-              {t('home.sectionError')}
+              {item.id === 'banners' ? t('home.bannersError') : t('home.sectionError')}
             </Text>
-            <Button label={t('home.sectionRetry')} onPress={retry} variant="text" />
+            <Button label={t('home.sectionRetry')} onPress={item.id === 'banners' ? () => void banners.refetch() : item.id === 'categories' ? () => void categories.refetch() : retry} variant="text" />
           </View>
         );
       case 'empty':
@@ -343,8 +372,6 @@ export default function CustomerHome() {
 
   const allFailed = home.isError && !home.data && categories.isError && !categories.data && banners.isError && !banners.data;
   const loading = point !== null && home.isLoading && !data;
-  const [collapsed, setCollapsed] = useState(false);
-
   const listHeader = (
     <View>
       {hero}
@@ -385,10 +412,13 @@ export default function CustomerHome() {
       <FlashList
         ListHeaderComponent={listHeader}
         data={rows}
+        extraData={`${focused}-${collapsed}-${hasRated}`}
         getItemType={(row) => row.type}
         keyExtractor={rowKey}
         onRefresh={() => void refresh()}
-        onScroll={(e) => setCollapsed(e.nativeEvent.contentOffset.y > COLLAPSE_AT)}
+        onMomentumScrollEnd={syncCollapsed}
+        onScroll={syncCollapsed}
+        onScrollEndDrag={syncCollapsed}
         ref={list}
         refreshing={refreshing}
         renderItem={renderRow}
@@ -432,8 +462,9 @@ const styles = StyleSheet.create({
   top: { gap: theme.space[3], paddingHorizontal: theme.layout.screenPaddingX, paddingTop: theme.space[3] },
   listContent: { paddingBottom: 184 },
   padX: { paddingHorizontal: theme.layout.screenPaddingX },
-  block: { paddingHorizontal: theme.layout.screenPaddingX, paddingBottom: theme.space[3] },
-  categories: { paddingBottom: theme.space[2] },
+  block: { paddingTop: theme.space[3] },
+  bannerSkeleton: { paddingHorizontal: theme.space[5], paddingTop: theme.space[3], paddingBottom: theme.space[1] },
+  categories: { paddingTop: theme.space[2], paddingBottom: theme.space[3] },
   titleRow: { paddingTop: theme.space[4], paddingBottom: theme.space[2] },
   band: { backgroundColor: theme.color.surface.ink, paddingVertical: theme.space[8], marginTop: theme.space[8], gap: theme.space[2] },
   bandTitle: { color: theme.color.neutral[0], paddingHorizontal: theme.layout.screenPaddingX },

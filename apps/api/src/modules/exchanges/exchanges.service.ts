@@ -167,7 +167,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
           eligible: verdict.eligible,
           reason: verdict.eligible ? null : { code: REASON_CODE[verdict.reason], message: REASON_TEXT[verdict.reason] },
           deadline: deadline && (type !== 'size_color' || order.exchangeVoluntaryDays > 0) ? deadline.toISOString() : null,
-          pickupFee: money(collectionFeeCents({ type, method: 'pickup_at_home', tableExchangeFeeCents: tableFee, approved: true })),
+          pickupFee: money(order.settlement === 'direct' ? 0 : collectionFeeCents({ type, method: 'pickup_at_home', tableExchangeFeeCents: tableFee, approved: true })),
         };
       });
       const variants = await this.db.select().from(productVariants).where(and(eq(productVariants.productId, item.productId), eq(productVariants.active, true)));
@@ -183,7 +183,8 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
             // B.1: o cliente vê "paga R$ X" ou "recebe R$ Y" ANTES de pedir (mesma conta da aprovação: preço vigente da peça nova menos o da original).
             const [original] = variants.filter((o) => o.id === item.variantId);
             const [oldNow, newNow] = await Promise.all([this.variantPrice(this.db, item.productId, original?.priceCents ?? null, now), this.variantPrice(this.db, item.productId, v.priceCents ?? null, now)]);
-            const difference = v.id === item.variantId ? 0 : priceDifferenceCents(newNow, oldNow) * item.quantity;
+            // ADR-021: pedido sem pagamento no app não cobra nem devolve diferença por aqui.
+            const difference = v.id === item.variantId || order.settlement === 'direct' ? 0 : priceDifferenceCents(newNow, oldNow) * item.quantity;
             return {
               variantId: v.id,
               attributes: v.attributes,
@@ -197,7 +198,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
         ),
       });
     }
-    return { orderId: order.id, deliveredAt: order.deliveredAt?.toISOString() ?? null, pickupAvailable: order.mode === 'delivery', items: result };
+    return { orderId: order.id, settlement: order.settlement, deliveredAt: order.deliveredAt?.toISOString() ?? null, pickupAvailable: order.mode === 'delivery' && order.settlement === 'in_app', items: result };
   }
 
   // =================================================================== criar
@@ -237,6 +238,8 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
           const now = new Date();
           const verdict = evaluateEligibility({ type: input.type, deliveredAt: order.deliveredAt, now, storeVoluntaryDays: order.exchangeVoluntaryDays, productNoVoluntaryExchange: product?.noVoluntaryExchange ?? false, productDurable: true, ...inputs });
           if (!verdict.eligible) throw errors.unprocessable(REASON_CODE[verdict.reason], 'Troca não disponível', { detail: REASON_TEXT[verdict.reason] });
+          // WB-403 C3: sem pagamento no app não há motoboy nem taxa: a devolução é na loja (ou combinada com o suporte).
+          if (input.method === 'pickup_at_home' && order.settlement === 'direct') throw errors.unprocessable('PICKUP_NOT_AVAILABLE', 'Coleta em casa indisponível', { detail: 'Leve o item até a loja ou combine com o suporte.' });
           if (input.method === 'pickup_at_home' && order.mode !== 'delivery') throw errors.unprocessable('PICKUP_NOT_AVAILABLE', 'Coleta em casa indisponível', { detail: 'Pedido de retirada: leve o item até a loja.' });
 
           // Resolução: arrependimento é sempre reembolso; defeito e tamanho/cor podem repor a peça (se houver estoque) ou reembolsar.
@@ -314,7 +317,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
   private async approveInTx(tx: Tx, ex: ExchangeRow, order: OrderRow, item: ItemRow, by: Decider): Promise<{ ex: ExchangeRow; event: ExchangeEvent }> {
     if (!canExchangeTransition(ex.status, 'approved', by.actor)) throw errors.conflict('INVALID_EXCHANGE_TRANSITION', 'Transição não permitida', `A troca está em "${ex.status}".`);
     const now = new Date();
-    const fee = collectionFeeCents({ type: ex.type, method: ex.method, tableExchangeFeeCents: await this.tableFee(order), approved: true });
+    const fee = order.settlement === 'direct' ? 0 : collectionFeeCents({ type: ex.type, method: ex.method, tableExchangeFeeCents: await this.tableFee(order), approved: true });
     let { resolution, newVariantId } = ex;
     let difference = 0;
     let differenceCommission = 0;
@@ -327,7 +330,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
         const [original] = await tx.select().from(productVariants).where(eq(productVariants.id, item.variantId));
         const [replacement] = await tx.select().from(productVariants).where(eq(productVariants.id, newVariantId));
         const [oldNow, newNow] = await Promise.all([this.variantPrice(tx, item.productId, original?.priceCents ?? null, now), this.variantPrice(tx, item.productId, replacement?.priceCents ?? null, now)]);
-        difference = priceDifferenceCents(newNow, oldNow) * ex.quantity;
+        difference = order.settlement === 'direct' ? 0 : priceDifferenceCents(newNow, oldNow) * ex.quantity;
         differenceCommission = difference > 0 ? applyBp(difference, item.commissionPctBp) : 0;
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'STOCK_CONFLICT') throw error;
@@ -757,11 +760,25 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
     if (ex.resolution === 'refund') {
       refunded = await this.refundAmount(tx, ex, order, item);
       refund = await this.scheduleOrderRefund(tx, order, refunded, `exchange_${ex.type}`, `exchange-refund:${ex.id}`, by.actor, by.userId);
+      // RN-T04 / DEC-161 B2: no pedido direto a devolução concluída desfaz a comissão SIMULADA do item e tira do resultado da loja o que ela
+      // devolveu (no pedido pago quem faz as duas coisas é o ledger).
+      if (order.settlement === 'direct') {
+        await tx
+          .update(orders)
+          .set({
+            commissionReturnedCents: sql`least(${orders.commissionCents}, ${orders.commissionReturnedCents} + ${applyBp(item.lineTotalCents, item.commissionPctBp)})`,
+            directRefundedCents: sql`least(${orders.totalCents}, ${orders.directRefundedCents} + ${refunded})`,
+            updatedAt: now,
+          })
+          .where(eq(orders.id, order.id));
+      }
     } else if (ex.differenceCents < 0) {
       refunded = -ex.differenceCents;
       refund = await this.scheduleOrderRefund(tx, order, refunded, 'exchange_price_difference', `exchange-diff:${ex.id}`, by.actor, by.userId);
     }
-    const base = { receivedAt: ex.receivedAt ?? now, returnToStock, updatedAt: now, ...(refund ? { refundCents: refund.amountCents, refundedAt: now } : {}) };
+    // Sem pagamento no app não há estorno (`refundedAt` vazio), mas o valor que a loja devolve fica registrado na troca.
+    const refundData = refund ? { refundCents: refund.amountCents, refundedAt: now } : order.settlement === 'direct' && refunded > 0 ? { refundCents: refunded } : {};
+    const base = { receivedAt: ex.receivedAt ?? now, returnToStock, updatedAt: now, ...refundData };
     const finishNow = ex.resolution === 'refund' || ex.method === 'drop_at_store';
     if (finishNow) {
       if (ex.resolution === 'replace') await this.commitReservation(tx, ex);
@@ -1042,7 +1059,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
 
   private async basePresentation(ex: ExchangeRow) {
     const [item] = await this.db.select().from(orderItems).where(eq(orderItems.id, ex.orderItemId));
-    const [order] = await this.db.select({ number: orders.number }).from(orders).where(eq(orders.id, ex.orderId));
+    const [order] = await this.db.select({ number: orders.number, settlement: orders.settlement }).from(orders).where(eq(orders.id, ex.orderId));
     const [variant] = ex.newVariantId ? await this.db.select({ id: productVariants.id, attributes: productVariants.attributes }).from(productVariants).where(eq(productVariants.id, ex.newVariantId)) : [];
     const base = {
       id: ex.id,
@@ -1050,6 +1067,8 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
       orderId: ex.orderId,
       storeId: ex.storeId,
       orderNumber: order?.number ?? '',
+      // DEC-165: `direct` = troca de pedido de teste (nada é cobrado nem devolvido pelo app). `order_id` é FK: o pedido sempre existe.
+      settlement: order!.settlement,
       status: ex.status,
       type: ex.type,
       reasonCode: ex.reasonCode,
@@ -1106,7 +1125,7 @@ export class ExchangesService implements OnModuleInit, OnApplicationBootstrap, O
    */
   private async presentViewAs(ex: ExchangeRow, base: Awaited<ReturnType<ExchangesService['basePresentation']>>, detail: boolean) {
     const out = {
-      id: base.id, number: base.number, orderId: base.orderId, storeId: base.storeId, orderNumber: base.orderNumber, status: base.status, type: base.type,
+      id: base.id, number: base.number, orderId: base.orderId, storeId: base.storeId, orderNumber: base.orderNumber, settlement: base.settlement, status: base.status, type: base.type,
       reasonCode: base.reasonCode, method: base.method, resolution: base.resolution, quantity: base.quantity, item: base.item, newVariant: base.newVariant,
       fee: base.fee, difference: base.difference, totalDue: base.totalDue, feeDueAt: base.feeDueAt, feePaid: base.feePaid, answerDeadlineAt: base.answerDeadlineAt,
       windowEndsAt: base.windowEndsAt, itemDueAt: base.itemDueAt, autoApproved: base.autoApproved, decidedBy: base.decidedBy, contestableUntil: base.contestableUntil,

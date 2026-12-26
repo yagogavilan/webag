@@ -51,7 +51,7 @@ export async function presentStore(
   // WB-352 (§14.3): apresentador `view_as` por LISTA PERMITIDA (campo novo na loja não aparece aqui sem parecer do Security). Sem CPF/CNPJ, razão social,
   // comissão, tarifa, conta de recebimento, `settings` embutido nem endereço além de bairro, cidade e UF.
   if (viewer === 'view_as') return presentStoreViewAs(services, store);
-  const [extra, logo, cover, open, commission, providerFee, live] = await Promise.all([
+  const [extra, logo, cover, open, commission, providerFee, live, paymentAccountRequired] = await Promise.all([
     services.stores.extraCategoryIds(store.id),
     store.logoAssetId ? services.db.select().from(mediaAssets).where(eq(mediaAssets.id, store.logoAssetId)) : Promise.resolve([]),
     store.coverAssetId ? services.db.select().from(mediaAssets).where(eq(mediaAssets.id, store.coverAssetId)) : Promise.resolve([]),
@@ -61,11 +61,16 @@ export async function presentStore(
     // WB-242 C1: a tarifa estimada do provedor entra no "Você recebe"; é financeiro, então segue a regra da comissão (funcionário não vê).
     viewer === 'staff' ? Promise.resolve(null) : services.stores.providerFeeView(),
     services.stores.isLive(store),
+    services.stores.paymentAccountRequired(),
   ]);
   return {
     id: store.id,
     version: store.version,
     status: store.status,
+    /** ADR-021: falso no modo sem pagamento no app (o painel não pede conta de recebimento). */
+    paymentAccountRequired,
+    /** WB-421: de onde veio o ponto da loja; nulo = sem ponto (aprovação bloqueada). */
+    locationSource: store.locationSource,
     /** Z.1 / DEC-072f: "no ar" = aprovada + produto ativo + conta de recebimento conectada. O painel do dia do lojista usa este campo (não deduz). */
     live,
     documentType: store.documentType,
@@ -188,7 +193,7 @@ export class StoresController {
   async onboarding(@Param('storeId') storeId: string) {
     const store = await this.stores.getStore(uuidParam(storeId));
     const missing = await this.stores.missingForSubmit(store);
-    return { status: store.status, complete: missing.length === 0, missing, paymentAccount: await this.stores.paymentAccountStatus(store.id), history: (await this.stores.statusHistory(store.id)).map((h) => ({ from: h.fromStatus, to: h.toStatus, at: h.createdAt.toISOString() })) };
+    return { status: store.status, complete: missing.length === 0, missing, paymentAccount: await this.stores.paymentAccountStatus(store.id), paymentAccountRequired: await this.stores.paymentAccountRequired(), history: (await this.stores.statusHistory(store.id)).map((h) => ({ from: h.fromStatus, to: h.toStatus, at: h.createdAt.toISOString() })) };
   }
 
   @StorePermission('settings')

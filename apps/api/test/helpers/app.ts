@@ -74,6 +74,10 @@ export async function createTestApp(options: { controllers?: Type<unknown>[] } =
   await redis.connect().catch(() => undefined);
   const db = drizzle(pool, { schema, casing: 'snake_case' });
   await seedDeliveryFees(db);
+  // v1.2 (RN-T12): o limite de banners no ar é por banco, que é dividido entre os arquivos; banner deixado por outro arquivo não conta.
+  await db.update(schema.banners).set({ active: false });
+  // SEC-234: o teste fechado nasce ligado; os demais arquivos cadastram clientes livremente. `v12-security.e2e-spec.ts` liga e desliga.
+  await db.insert(schema.featureFlags).values({ key: 'teste_fechado', enabled: false, description: 'testes' }).onConflictDoUpdate({ target: schema.featureFlags.key, set: { enabled: false } });
   // SEC-169: os testes usam pontos isolados no mapa que não batem com o CEP do endereço; a conferência liga só no teste dela.
   await app.get(ParametersService).update('endereco_pino_max_m', 0, 'testes usam pontos isolados', { ip: null, userAgent: null, requestId: null, deviceId: null, principal: null }).catch(() => undefined);
   // DEC-072: o padrão de produção da comissão é 15%, mas os testes de dinheiro usam contas redondas de 10%; o padrão real é testado em `dec072-rules`.

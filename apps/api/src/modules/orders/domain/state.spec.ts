@@ -63,3 +63,21 @@ describe('máquina de estados do pedido (RN-07)', () => {
     expect(refundDueOnCancel('delivered')).toBe(false);
   });
 });
+
+describe('entrega pela própria loja (ADR-021, DEC-148)', () => {
+  it('a loja marca "saiu" e "entregue" e não cria coleta da Webag', () => {
+    expect(canTransition('accepted', 'out_for_delivery', 'store', 'delivery', 'store')).toBe(true);
+    expect(canTransition('in_preparation', 'out_for_delivery', 'store', 'delivery', 'store')).toBe(true);
+    expect(canTransition('out_for_delivery', 'delivered', 'store', 'delivery', 'store')).toBe(true);
+    expect(canTransition('out_for_delivery', 'delivered', 'system', 'delivery', 'store')).toBe(true);
+    expect(canTransition('accepted', 'ready_for_collection', 'store', 'delivery', 'store')).toBe(false);
+    expect(canTransition('out_for_delivery', 'cancelled', 'store', 'delivery', 'store')).toBe(true);
+    expect(canTransition('out_for_delivery', 'cancelled', 'customer', 'delivery', 'store')).toBe(false);
+  });
+
+  it('retirada não sai para entrega; na entrega Webag nada muda', () => {
+    expect(canTransition('accepted', 'out_for_delivery', 'store', 'pickup', 'store')).toBe(false);
+    expect(canTransition('out_for_delivery', 'cancelled', 'store', 'delivery')).toBe(false);
+    expect(nextStatuses('accepted', 'store', 'delivery', 'store').sort()).toEqual(['cancelled', 'in_preparation', 'out_for_delivery']);
+  });
+});

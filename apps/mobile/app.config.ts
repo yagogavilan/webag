@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ExpoConfig } from 'expo/config';
 
@@ -12,6 +12,17 @@ function readBrand(): string {
   return file.color.brand['500'] as string;
 }
 const BRAND = readBrand();
+
+/**
+ * Credencial do push no Android (FCM, projeto Firebase do fundador). NUNCA vai para o git: no EAS é uma variável do tipo arquivo
+ * `GOOGLE_SERVICES_JSON`; na máquina, um `apps/mobile/google-services.json` ignorado pelo git. Sem nenhum dos dois o app é
+ * construído normalmente, só sem push no Android. No iPhone o push usa o APNs da conta Apple, configurado pelo EAS.
+ */
+export function googleServicesFile(env: Record<string, string | undefined> = process.env, exists: (path: string) => boolean = existsSync): string | undefined {
+  if (env.GOOGLE_SERVICES_JSON) return env.GOOGLE_SERVICES_JSON;
+  return exists(join(__dirname, 'google-services.json')) ? './google-services.json' : undefined;
+}
+const GOOGLE_SERVICES = googleServicesFile();
 
 /**
  * Build de loja (EAS preview/production) com `EXPO_PUBLIC_WEB_URL` ou `EXPO_PUBLIC_API_URL` ausente, de exemplo ("SEU-DOMINIO") ou
@@ -56,6 +67,7 @@ const config: ExpoConfig = {
   android: {
     // Edge-to-edge é obrigatório no SDK atual: telas usam safe areas.
     package: 'br.com.webag.app',
+    ...(GOOGLE_SERVICES ? { googleServicesFile: GOOGLE_SERVICES } : {}),
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       monochromeImage: './assets/adaptive-monochrome.png',

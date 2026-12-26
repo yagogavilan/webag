@@ -76,7 +76,10 @@ export async function callApi(path: string, init: UpstreamInit = {}): Promise<Up
       redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
-    return { status: response.status, headers: response.headers, text: await response.text() };
+    // `response.text()` descarta o BOM, e o CSV precisa dele para o Excel ler os acentos.
+    const csv = (response.headers.get('content-type') ?? '').startsWith('text/csv');
+    const text = csv ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.arrayBuffer()) : await response.text();
+    return { status: response.status, headers: response.headers, text };
   } catch {
     const problem = { type: 'about:blank', title: 'API indisponível', status: 503, code: 'UPSTREAM_UNAVAILABLE' };
     return { status: 503, headers: new Headers({ 'content-type': 'application/problem+json' }), text: JSON.stringify(problem) };

@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
-import { ReasonDialog } from '@/components/panel/reason-dialog';
+import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
 import { useSession } from '@/components/panel/session-context';
 import { Badge, Banner, Button, Dialog, SelectField, Tabs, TextField, cx, ui, useToast } from '@/components/ui';
 import { canOpenStoreDocuments } from '@/lib/admin-access';
@@ -17,6 +17,7 @@ import { tid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
 import { ACCESS_REASON_FOR, CHECKLIST, DOCUMENT_NAME, EMPTY_CHECKS, REJECT_REASONS, allOk, buildCorrectionItems, checkedCount, maskDocument, maskEmail, maskPhone, problems, problemsWithoutNote, type CheckId, type Checks } from './catalog';
 import { DocumentViewer } from './doc-viewer';
+import { StoreLocationCard, hasStorePoint } from './store-location';
 import s from './stores.module.css';
 
 const T = (id: string) => tid('caso', id);
@@ -189,7 +190,8 @@ export function ApprovalCase({ detail }: { detail: AdminStoreDetail }) {
   // Só segura a conferência em bloco quem pode abrir documentos; sem a permissão, o revisor marca item a item como antes.
   const pendingDocs = canDocuments ? current.filter((doc) => !openedDocs.has(doc.id)).length : 0;
   const complete = allOk(checks);
-  const canApprove = complete && pendingDocs === 0;
+  const hasPoint = hasStorePoint(detail.store);
+  const canApprove = complete && pendingDocs === 0 && hasPoint;
   const conferred = CHECKLIST.filter((item) => checks[item.id].value === 'ok').length;
 
   // Atalhos (a, j, k, ?): cada um tem botão equivalente. Ignorados enquanto se digita.
@@ -250,6 +252,10 @@ export function ApprovalCase({ detail }: { detail: AdminStoreDetail }) {
         setDialog(null);
         return;
       }
+      if (caught instanceof ApiError && caught.code === 'STORE_LOCATION_MISSING') {
+        void client.invalidateQueries({ queryKey: storeKeys.detail(storeId) });
+        throw new UserMessageError('A loja está sem localização. Salve a latitude e a longitude antes de aprovar.');
+      }
       throw caught;
     }
     await afterDecision(message);
@@ -262,6 +268,7 @@ export function ApprovalCase({ detail }: { detail: AdminStoreDetail }) {
     <div className={ui.stack}>
       <h3 className="wb-text-title2" style={{ margin: 0 }}>Dados da loja</h3>
       <StoreData detail={detail} />
+      <StoreLocationCard detail={detail} />
     </div>
   );
   const decision = (
@@ -279,7 +286,7 @@ export function ApprovalCase({ detail }: { detail: AdminStoreDetail }) {
           </Button>
           {!canApprove ? (
             <p id="approve-help" className={cx('wb-text-caption', ui.muted)} style={{ margin: 0 }} data-testid={T('approve-help')}>
-              {!complete ? 'Confira os 6 itens para aprovar.' : pendingDocs === 1 ? 'Abra o documento que falta para aprovar.' : `Abra os ${pendingDocs} documentos que faltam para aprovar.`}
+              {!hasPoint ? 'Confirme a localização da loja para aprovar (nos dados da loja).' : !complete ? 'Confira os 6 itens para aprovar.' : pendingDocs === 1 ? 'Abra o documento que falta para aprovar.' : `Abra os ${pendingDocs} documentos que faltam para aprovar.`}
             </p>
           ) : null}
           <Button variant="secondary" onClick={() => setDialog('correction')} disabled={!hasProblems || !online} data-testid={T('request-correction')}>
@@ -340,7 +347,7 @@ export function ApprovalCase({ detail }: { detail: AdminStoreDetail }) {
             </>
           }
         >
-          <p className="wb-text-body" style={{ margin: 0 }}>O lojista é avisado por e-mail. A loja só aparece para clientes com 1 produto ativo e conta de recebimento conectada.</p>
+          <p className="wb-text-body" style={{ margin: 0 }}>O lojista é avisado por e-mail. A loja só aparece para clientes com {detail.store.paymentAccountRequired === false ? '1 produto ativo.' : '1 produto ativo e conta de recebimento conectada.'}</p>
         </Dialog>
       ) : null}
       {dialog === 'correction' ? (
@@ -444,7 +451,7 @@ function ConfirmButton({ label, onConfirm, onClose, precheck, testId }: { label:
       await onConfirm();
       onClose();
     } catch (caught) {
-      setError(saveErrorMessage(caught, 'Não foi possível salvar. Sua decisão não foi perdida.'));
+      setError(caught instanceof UserMessageError ? caught.message : saveErrorMessage(caught, 'Não foi possível salvar. Sua decisão não foi perdida.'));
       setBusy(false);
     }
   }

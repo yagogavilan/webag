@@ -7,6 +7,7 @@ import { onSessionCleared, useSession } from '../../api/session';
 import { useToast } from '../../components/Toast';
 import { t } from '../../i18n';
 import { haptic } from '../../lib/haptics';
+import { isFollowingCached } from '../notices/hooks';
 
 export type FavoriteKind = 'store' | 'product';
 
@@ -56,6 +57,7 @@ export function useFavoriteIds(): FavoriteIds {
 export function clearFavoritesCache(client: QueryClient): void {
   client.removeQueries({ queryKey: ['favorites'] });
   client.removeQueries({ queryKey: ['search-history'] });
+  client.removeQueries({ queryKey: ['follows'] });
 }
 
 export function registerFavoritesCleanup(client: QueryClient): () => void {
@@ -77,10 +79,10 @@ interface ToggleArgs {
 export function useSetFavorite() {
   const client = useQueryClient();
   const toast = useToast();
-  return useMutation({
-    networkMode: 'online',
+  const mutation = useMutation({
+    networkMode: 'online' as const,
     mutationFn: async (args: ToggleArgs) => (args.kind === 'store' ? setFavoriteStore(args.id, args.on) : setFavoriteProduct(args.id, args.on)),
-    onMutate: async (args) => {
+    onMutate: async (args: ToggleArgs) => {
       await client.cancelQueries({ queryKey: FAVORITE_IDS_KEY });
       const previous = client.getQueryData<FavoriteIds>(FAVORITE_IDS_KEY);
       const next = { store: new Set(previous?.store), product: new Set(previous?.product) };
@@ -89,18 +91,24 @@ export function useSetFavorite() {
       client.setQueryData<FavoriteIds>(FAVORITE_IDS_KEY, next);
       return { previous };
     },
-    onError: (error, args, context) => {
+    onError: (error: Error, args: ToggleArgs, context: { previous: FavoriteIds | undefined } | undefined) => {
       if (context?.previous) client.setQueryData(FAVORITE_IDS_KEY, context.previous);
       void haptic('error');
       toast.show(error instanceof ApiError && error.code === 'FAVORITES_LIMIT_REACHED' ? t('favorites.limit') : args.on ? t('favorites.saveError') : t('favorites.removeError'));
     },
     // a verdade volta do servidor: o conjunto otimista pode estar incompleto se a 1ª carga ainda não tinha terminado
     onSettled: () => void client.invalidateQueries({ queryKey: FAVORITE_IDS_KEY }),
-    onSuccess: (_data, args) => {
+    onSuccess: (_data: unknown, args: ToggleArgs) => {
       void client.invalidateQueries({ queryKey: ['favorites', 'list'] });
-      if (!args.silent) toast.show(args.on ? (args.kind === 'store' ? t('store.favoriteAdded') : t('favorites.saved')) : t('favorites.removed'));
+      if (args.silent) return;
+      if (args.on) toast.show(args.kind === 'store' ? t('store.favoriteAdded') : t('favorites.saved'));
+      // "Desfazer" só para loja (spec v1.2 §4.1): o coração do card some de vista depois de rolar
+      // favoritar e seguir são separados: quem segue é avisado de que os avisos continuam (spec §4.1)
+      else if (args.kind === 'store') toast.show(isFollowingCached(client, args.id) ? t('notices.keptOn') : t('favorites.removed'), { label: t('favorites.undo'), onPress: () => mutation.mutate({ ...args, on: true, silent: true }) });
+      else toast.show(t('favorites.removed'));
     },
   });
+  return mutation;
 }
 
 /**

@@ -90,6 +90,12 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
   const values = order.values as Partial<AdminOrderDetail['values']>;
   const showSplit = canView('comissoes') && values.commission != null && values.applicationFee != null && values.merchantNetBeforeProviderFee != null;
   const split = { commission: values.commission?.amount ?? 0, applicationFee: values.applicationFee?.amount ?? 0, net: values.merchantNetBeforeProviderFee?.amount ?? 0 };
+  // ADR-021: pedido sem pagamento no app. Não há cobrança, estorno nem taxa; a comissão é simulada e nunca cobrada.
+  const direct = order.settlement === 'direct' ? (order.direct ?? null) : null;
+  const isDirect = order.settlement === 'direct';
+  const simulated = direct?.commissionSimulated ? direct.commissionSimulated.amount - (direct.commissionReturned?.amount ?? 0) : null;
+  // Recusado, cancelado (inclui cliente ausente) e vencido não mostram nem somam comissão (WB-417 C6).
+  const countsCommission = !['cancelled', 'refused', 'expired'].includes(order.status);
   const refresh = () => Promise.all([client.invalidateQueries({ queryKey: adminOpsKeys.orders }), client.invalidateQueries({ queryKey: ['admin', 'refund-queue'] })]);
 
   return (
@@ -100,6 +106,12 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
       {query.isFetchedAfterMount && !query.isRefetchError ? (
         <Banner tone="info" testId={T('protected-note')}>
           <strong>Dados do cliente protegidos.</strong> Mostramos só uma parte do nome, do e-mail e do celular. Esta abertura ficou registrada com o seu nome.
+        </Banner>
+      ) : null}
+      {isDirect ? (
+        <Banner tone="warning" testId={T('direct-banner')}>
+          <strong>Pedido de teste: não cobrar.</strong> Sem pagamento no app. {order.mode === 'pickup' ? 'Retirada na loja.' : 'Entrega pela loja.'}
+          {direct?.noShow ? ` ${direct.noShow.reason === 'nobody_home' ? 'Ninguém para receber' : 'Retirada não feita no prazo'} em ${formatFullDateTime(direct.noShow.at)}${direct.noShow.waivedAt ? ' (desfeito)' : ', conta contra o cliente'}.` : ''}
         </Banner>
       ) : null}
       {order.disputedAt ? <Banner tone="danger" testId={T('disputed')}>O pagamento foi contestado pelo provedor (chargeback) em {formatFullDateTime(order.disputedAt)}. Não dá para estornar por aqui.</Banner> : null}
@@ -136,7 +148,7 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
             <dt>E-mail</dt><dd data-testid={T('email')}>{order.customer.emailMasked ?? '-'}</dd>
             <dt>Celular</dt><dd data-testid={T('phone')}>{order.customer.phoneMasked ?? '-'}</dd>
             <dt>Criado em</dt><dd>{formatFullDateTime(order.createdAt)}</dd>
-            <dt>Pago em</dt><dd>{order.paidAt ? formatFullDateTime(order.paidAt) : 'Ainda não pago'}</dd>
+            <dt>{isDirect ? 'Recebido em' : 'Pago em'}</dt><dd>{order.paidAt ? formatFullDateTime(order.paidAt) : 'Ainda não pago'}</dd>
             {order.acceptedAt ? <><dt>Aceito em</dt><dd>{formatFullDateTime(order.acceptedAt)}</dd></> : null}
             {order.deliveredAt ? <><dt>Entregue em</dt><dd>{formatFullDateTime(order.deliveredAt)}</dd></> : null}
             {order.couponCode ? <><dt>Cupom</dt><dd>{order.couponCode}</dd></> : null}
@@ -149,7 +161,7 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
           {order.delivery ? (
             <dl className={cx('wb-text-body', s.kv)}>
               <dt>Destino</dt><dd>{[order.delivery.neighborhood, order.delivery.city, order.delivery.state].filter(Boolean).join(', ') || '-'}</dd>
-              <dt>Corrida</dt><dd>{order.delivery.logistics ? DELIVERY_LABEL[order.delivery.logistics.status] : 'Sem corrida (a loja entrega ou ainda não está pronta)'}</dd>
+              <dt>Corrida</dt><dd>{order.delivery.logistics ? DELIVERY_LABEL[order.delivery.logistics.status] : isDirect ? 'Sem corrida: a própria loja entrega' : 'Sem corrida (a loja entrega ou ainda não está pronta)'}</dd>
             </dl>
           ) : (
             <p className={cx('wb-text-body', s.muted)}>O cliente retira na loja.</p>
@@ -166,8 +178,15 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
             <dt>Taxa de serviço</dt><dd><Money cents={order.values.serviceFee.amount} /></dd>
             {order.values.storeDiscount.amount > 0 ? <><dt>Desconto da loja</dt><dd>-<Money cents={order.values.storeDiscount.amount} /></dd></> : null}
             {order.values.platformDiscount.amount > 0 ? <><dt>Desconto da Webag</dt><dd>-<Money cents={order.values.platformDiscount.amount} /></dd></> : null}
-            <dt><strong>Total pago pelo cliente</strong></dt><dd data-testid={T('total')}><strong><Money cents={order.values.total.amount} /></strong></dd>
-            {showSplit ? (
+            <dt><strong>{isDirect ? 'Total (não cobrar)' : 'Total pago pelo cliente'}</strong></dt><dd data-testid={T('total')}><strong><Money cents={order.values.total.amount} /></strong></dd>
+            {isDirect ? (
+              countsCommission && simulated !== null ? (
+                <>
+                  <dt>Comissão da Webag (simulada, não cobrada)</dt><dd data-testid={T('commission-simulated')}><Money cents={simulated} /></dd>
+                  <dt>Resultado da loja (simulado)</dt><dd data-testid={T('result-simulated')}><Money cents={order.values.total.amount - simulated} /></dd>
+                </>
+              ) : null
+            ) : showSplit ? (
               <>
                 <dt>Comissão da Webag</dt><dd data-testid={T('commission')}><Money cents={split.commission} /></dd>
                 <dt>Taxa de aplicação</dt><dd><Money cents={split.applicationFee} /></dd>
@@ -175,11 +194,12 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
               </>
             ) : null}
           </dl>
-          {!showSplit ? <p className={cx('wb-text-caption', s.muted)} data-testid={T('split-hidden')}>Comissão e líquido da loja são do financeiro e do super admin.</p> : null}
+          {!isDirect && !showSplit ? <p className={cx('wb-text-caption', s.muted)} data-testid={T('split-hidden')}>Comissão e líquido da loja são do financeiro e do super admin.</p> : null}
         </section>
 
         <section className={s.block} aria-labelledby="od-pay" data-testid={T('payment')}>
           <h2 id="od-pay" className="wb-text-title2">Pagamento e estornos</h2>
+          {isDirect ? <p className="wb-text-body" data-testid={T('no-payment')} style={{ margin: 0 }}>Nada é cobrado no app neste pedido. Não há o que estornar.</p> : (<>
           {order.payment ? (
             <dl className={cx('wb-text-body', s.kv)}>
               <dt>Meio</dt><dd>{PAYMENT_LABEL[order.payment.method]}{order.payment.installments > 1 ? ` em ${order.payment.installments}x` : ''}</dd>
@@ -202,6 +222,7 @@ export function AdminOrderDetailPage({ id }: { id: string }) {
               ))}
             </ul>
           ) : null}
+          </>)}
         </section>
       </div>
 

@@ -67,6 +67,9 @@ export const ADMIN_PERMISSIONS = {
   /** AJ3 / WB-034: conteúdo da ajuda (perguntas e contatos); operação e super admin editam, os demais leem. */
   'help:read': [SUPER, OPS, FIN, SUP],
   'help:write': [SUPER, OPS],
+  /** v1.2 (WB-419, DEC-149): "Notificações das lojas". Super admin e operação veem; só o super admin liga, desliga e altera limites. */
+  'store-notices:read': [SUPER, OPS],
+  'store-notices:write': [SUPER],
   /** WB-197: campanhas de push de marketing (financeiro e suporte não veem). */
   'marketing:push': [SUPER, OPS],
   /** W.7 (WB-125): contagens de pendências do Início do admin; todo perfil lê, mas cada área só vem para quem tem a permissão dela (o resto vai nulo). */
@@ -105,6 +108,13 @@ export const ADMIN_PERMISSIONS = {
   'view-as:open': [SUPER, OPS, FIN, SUP],
   /** WB-363/362: acessos agregados (coleta de navegação); suporte não vê. */
   'analytics:read': [SUPER, OPS, FIN],
+  /**
+   * v1.1 R2 (ADR-019, WB-340, C-CUP-08): ATIVAR, RETOMAR e ENCERRAR campanha de cupom gasta dinheiro da Webag: só super admin e financeiro (com 2º fator recente quando há custo da Webag).
+   * Criar, editar rascunho, pausar, convidar lojas e liberar "Suspeitos" seguem em `coupons:write` (super admin e operação); ler, em `coupons:read`.
+   */
+  'coupons:activate': [SUPER, FIN],
+  /** v1.1 R2 (WB-356, WB-357): porta dos painéis (catálogo, consulta e painéis prontos). Os 4 perfis entram; a SENSIBILIDADE de cada métrica (geral, operacional, financeira) é conferida por métrica no serviço, antes do cache (C-DSH-02). */
+  'dashboards:read': [SUPER, OPS, FIN, SUP],
 } as const satisfies Record<string, readonly AdminProfile[]>;
 
 export type AdminPermission = keyof typeof ADMIN_PERMISSIONS;

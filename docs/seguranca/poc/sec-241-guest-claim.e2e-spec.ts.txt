@@ -1,0 +1,71 @@
+// PoC do SEC-241 (Security, 2026-12-25). Copie para apps/api/test/zz-sec-241.e2e-spec.ts. HOJE as asserções passam (falha presente); depois da correção, troque os 201 por 403 NOT_INVITED e o 403 da vítima por 201.
+import { randomUUID } from 'node:crypto';
+import { bearer, createTestApp, STRONG_PASSWORD, uniqueTag, type TestContext } from './helpers/app.js';
+import { isolatedPoint, makeStore, northOf, variantOf } from './helpers/discovery.js';
+import { acceptedCustomer, createAdmin, ensureCity, ensureLegalDocs, type TestAdmin } from './helpers/fixtures.js';
+import { addToCart, cartView } from './helpers/orders.js';
+
+// Reivindicacao da lista de convidados por identificador nao verificado.
+describe('PoC SEC: convite reivindicado sem prova de posse', () => {
+  let ctx: TestContext;
+  let superAdmin: TestAdmin;
+  let ops: TestAdmin;
+  const variants: Awaited<ReturnType<typeof variantOf>>[] = [];
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await ensureLegalDocs(ctx);
+    await ensureCity(ctx, 'Francisco Morato');
+    [superAdmin, ops] = [await createAdmin(ctx, 'super_admin'), await createAdmin(ctx, 'operations')];
+    await ctx.http.put('/v1/admin/feature-flags/pagamento_no_app').set(bearer(superAdmin.accessToken)).send({ enabled: false, reason: 'teste automatizado' }).expect(200);
+    for (let i = 0; i < 2; i++) {
+      const store = await makeStore(ctx, { name: `Loja PoC ${uniqueTag(6)}`, at: await northOf(ctx, isolatedPoint(), 800), payment: false, pickupEnabled: true, products: [{ name: 'Pote', priceCents: 2_000, stock: 50 }] });
+      variants.push(await variantOf(ctx, store.productIds[0]!));
+    }
+    await ctx.http.put('/v1/admin/feature-flags/teste_fechado').set(bearer(superAdmin.accessToken)).send({ enabled: true, reason: 'teste automatizado' }).expect(200);
+  });
+  afterAll(async () => {
+    await ctx.http.put('/v1/admin/feature-flags/teste_fechado').set(bearer(superAdmin.accessToken)).send({ enabled: false, reason: 'teste automatizado' }).expect(200);
+    await ctx.http.put('/v1/admin/feature-flags/pagamento_no_app').set(bearer(superAdmin.accessToken)).send({ enabled: true, reason: 'teste automatizado', confirm: true }).expect(200);
+    await ctx.close();
+  });
+  const uniquePhone = () => `119${String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')}`;
+  const register = async (email: string, phone: string) => ctx.http.post('/v1/auth/register').send({ name: 'Atacante', email, phone, password: STRONG_PASSWORD, adultDeclaration: true, acceptedDocuments: await acceptedCustomer(ctx) });
+
+  async function pickupOrder(token: string, email: string, userId: string, n: number) {
+    const variant = variants[n]!;
+    const user = { accessToken: token, email, userId, password: STRONG_PASSWORD, refreshToken: '', ip: '' };
+    await addToCart(ctx, user, variant, 1).expect(200);
+    const { revision, totalCents } = await cartView(ctx, user, undefined);
+    return ctx.http.post('/v1/orders').set({ ...bearer(token), 'Idempotency-Key': randomUUID() }).send({ mode: 'pickup', cartRevision: revision, expectedTotalCents: totalCents, paymentMethod: 'on_delivery' });
+  }
+
+  it('e-mail: atacante usa apelido do convidado, corrige o e-mail para o dele, confirma e faz pedido; o convidado fica de fora', async () => {
+    const tag = uniqueTag(8);
+    await ctx.http.post('/v1/admin/test-guests').set(bearer(ops.accessToken)).send({ email: `vitima.${tag}@gmail.com` }).expect(201);
+    const reg = await register(`vitima${tag}+x@gmail.com`, uniquePhone());
+    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
+    const token = reg.body.tokens.accessToken as string;
+    const mine = `atacante-${tag}@teste.webag.local`;
+    // Na vida real o atacante espera os 60 s do reenvio; no teste, apaga a chave do intervalo.
+    for (const k of await ctx.redis.keys(`*code:int:*${reg.body.user.id}*`)) await ctx.redis.del(k);
+    await ctx.http.post('/v1/auth/email/correct').set(bearer(token)).send({ newEmail: mine, password: STRONG_PASSWORD }).expect(204);
+    await ctx.http.post('/v1/auth/email/verify').set(bearer(token)).send({ code: ctx.mail.lastCode(mine) }).expect(204);
+    const res = await pickupOrder(token, mine, reg.body.user.id, 0);
+    expect(res.status, 'POC email order').toBe(201);
+    const victim = await register(`vitima.${tag}@gmail.com`, uniquePhone());
+    expect([victim.status, victim.body.code]).toEqual([403, 'NOT_INVITED']);
+  });
+
+  it('celular: atacante com e-mail proprio e o celular do convidado entra e faz pedido', async () => {
+    const tag = uniqueTag(8);
+    const phone = uniquePhone();
+    await ctx.http.post('/v1/admin/test-guests').set(bearer(ops.accessToken)).send({ phone }).expect(201);
+    const mine = `atacante2-${tag}@teste.webag.local`;
+    const reg = await register(mine, phone);
+    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
+    const token = reg.body.tokens.accessToken as string;
+    await ctx.http.post('/v1/auth/email/verify').set(bearer(token)).send({ code: ctx.mail.lastCode(mine) }).expect(204);
+    const res = await pickupOrder(token, mine, reg.body.user.id, 1);
+    expect(res.status, 'POC phone order').toBe(201);
+  });
+});

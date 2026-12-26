@@ -6,7 +6,9 @@ import { products } from '../../catalog/db/schema.js';
 import { mediaAssets } from '../../media/db/schema.js';
 import { stores } from '../../stores/db/schema.js';
 
-export const BANNER_DESTINATIONS = ['store', 'category', 'product', 'coupon', 'none'] as const;
+export const BANNER_DESTINATIONS = ['store', 'category', 'product', 'coupon', 'none', 'promo', 'campaign'] as const;
+/** v1.2: listas automáticas que o destino `campaign` abre (o app traduz para a busca com o filtro). */
+export const BANNER_CAMPAIGNS = ['top_discounts', 'free_delivery', 'best_rated'] as const;
 export type BannerDestination = (typeof BANNER_DESTINATIONS)[number];
 
 /**
@@ -113,4 +115,38 @@ export const searchHistory = pgTable(
     searchedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.termKey] }), index('search_history_user_idx').on(t.userId, t.searchedAt)],
+);
+
+/** WB-412: página de promoção montada pelo admin (imagem, texto, período, cidade). Não muda preço (RN-T11). */
+export const promoPages = pgTable(
+  'promo_pages',
+  {
+    id: uuid().primaryKey().default(sql`gen_random_uuid()`),
+    title: varchar({ length: 40 }).notNull(),
+    text: varchar({ length: 200 }).notNull().default(''),
+    imageAssetId: uuid()
+      .notNull()
+      .references(() => mediaAssets.id),
+    cityId: uuid().references(() => cities.id, { onDelete: 'cascade' }),
+    startsAt: timestamp({ withTimezone: true }).notNull(),
+    endsAt: timestamp({ withTimezone: true }),
+    active: boolean().notNull().default(true),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('promo_pages_created_idx').on(t.createdAt, t.id), check('promo_pages_period', sql`${t.endsAt} is null or ${t.endsAt} > ${t.startsAt}`)],
+);
+
+export const promoPageItems = pgTable(
+  'promo_page_items',
+  {
+    pageId: uuid()
+      .notNull()
+      .references(() => promoPages.id, { onDelete: 'cascade' }),
+    position: smallint().notNull(),
+    storeId: uuid().references(() => stores.id, { onDelete: 'cascade' }),
+    productId: uuid().references(() => products.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.position] }), check('promo_page_items_one_target', sql`(${t.storeId} is null) <> (${t.productId} is null)`)],
 );

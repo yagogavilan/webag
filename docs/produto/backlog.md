@@ -438,7 +438,7 @@ Sem Gherkin até entrarem no roadmap. Cada épico só entra com o **gatilho** de
 ### 6.5 Depois (sem evidência ou fora do brief; não são fase 2 comprometida)
 | Item | Por que não agora | Sinal para reavaliar |
 |---|---|---|
-| Pagamento na entrega (dinheiro/maquininha) | Fora do brief (§4); some a comissão e abre desvio | > 20% de lojas citam como barreira (V6) |
+| Pagamento na entrega (dinheiro/maquininha) | Fora do brief (§4); some a comissão e abre desvio. **2026-12-25: entra só como modo de teste na v1.2 (§11, WB-400), por pedido do fundador; maquininha segue fora** | > 20% de lojas citam como barreira (V6) |
 | Cartão salvo | Escopo de segurança maior; PIX domina | Recompra por cartão relevante |
 | Agendamento de entrega | Amplia estados e horários | Pedido fora do horário é frequente |
 | Segundo provedor (Pagar.me/Asaas) | Sem vantagem comprovada | Taxa de aprovação MP baixa ou KYC bloqueando lojas |
@@ -532,7 +532,7 @@ Ordem se o prazo apertar: B1, B2, B3, B4, B5 (o último a entrar). Correções p
 
 ## 10. v1.1 (proposta do PO, 2026-11-22; pedido do fundador)
 
-Fontes: PRDs `docs/produto/prd/v1-1-cupons.md`, `v1-1-admin-e-paineis.md`, `v1-1-analises-lojista.md`, `v1-1-cadastro-rapido.md`, `v1-1-despacho-e-app-motoboy.md`, `v1-1-rastreio-e-notificacoes.md`. Pesquisa e decisões do fundador: `docs/produto/v1-1-pesquisa.md` (§11). Propostas de decisão: `decisoes.md` DEC-088 a DEC-101. **Os critérios de aceite em Gherkin estão em cada PRD, na história de mesmo ID** (o backlog indexa; não duplica). **Status vigente: ver §10.7 (atualizado em 2026-11-22, W0.1).** A coluna "Status" das tabelas da §10.4 guarda o valor de origem ("Proposta") e **não** é mais atualizada; a §10.7 é a fonte. Em 2026-11-22 as specs de tela e o threat model existem (`design/telas/v1-1-*.md`, `seguranca/threat-model-v1-1.md`); faltam a estimativa dos devs e o contrato OpenAPI (a definir pelo backend-dev na onda x.1).
+Fontes: PRDs `docs/produto/prd/v1-1-cupons.md`, `v1-1-admin-e-paineis.md`, `v1-1-analises-lojista.md`, `v1-1-cadastro-rapido.md`, `v1-1-despacho-e-app-motoboy.md`, `v1-1-rastreio-e-notificacoes.md`. Pesquisa e decisões do fundador: `docs/produto/v1-1-pesquisa.md` (§11). Propostas de decisão: `decisoes.md` DEC-088 a DEC-101. **Os critérios de aceite em Gherkin estão em cada PRD, na história de mesmo ID** (o backlog indexa; não duplica). **Status vigente: ver §10.7 (W0.1) e §10.8 (DoR da R2, 2026-11-22).** A coluna "Status" das tabelas da §10.4 guarda o valor de origem ("Proposta") e **não** é mais atualizada; a §10.7 é a fonte. Em 2026-11-22 as specs de tela e o threat model existem (`design/telas/v1-1-*.md`, `seguranca/threat-model-v1-1.md`); faltam a estimativa dos devs e o contrato OpenAPI (a definir pelo backend-dev na onda x.1).
 
 ### 10.1 IDs e o que muda no que já existia
 - **Faixa usada: WB-340 a WB-399.** WB-300 a WB-334 seguem **reservados à fase 2** (§6.1 a §6.4); o pedido citava "WB-3xx" e esses números já estavam ocupados. Faixas: cupons 340-349; admin e painéis 350-359; análises 360-369; cadastro 370-379; despacho e app do motoboy 380-389; rastreio e notificações 390-399.
@@ -567,7 +567,7 @@ Esforço total `[HIPÓTESE]`: ~39 pessoa-semana + horas do fundador (aparelho re
 |---|---|---|---|---|
 | **R0 (em paralelo, sem código)** | Pareceres J22 a J27; cotação de 3 a 5 motoboys; 5 entrevistas (disposição a pagar pelas Análises, EAN, como usam cupom nos apps); decisões F1 a F17 (`pesquisa` §11); spikes L5, L6, L9 | Evita construir o que o jurídico ou o mercado barram; **J22 vale também para o v1.0 (G5)** | Fundador, advogado | Tabela de decisões respondida |
 | **R1 Oferta e controle** | Cadastro rápido: 370, 371, 372, 379, depois 374, 375, 376, 377. Admin: 350, 351, 352, 353, 355 (e 354). Coleta anônima de acessos **em staging**: 360, 361, 363, 369 (liga em produção só após J24) | Ativa lojas (a oferta é o gargalo); o admin cadastra pelo lojista; os dados começam a acumular | R0 (J24 para ligar a coleta); DoR dos itens | Teste de usabilidade com mediana <= 60 s; lojas com 1º produto em 24 h >= 80% |
-| **R2 Crescimento** | Cupons: 340, 341, 342, 343, 344, 345, 347, 349 (depois 346, 348). Admin: 356, 357 (painéis prontos), 362 (acessos), 373 (EAN base própria). 367 (porta falsa) | Alavanca de aquisição com custo limitado; o fundador enxerga o negócio | F1 a F4 e J22, J23; R1 (coleta e permissões) | Nenhuma campanha estoura orçamento; 0 desconto sem adesão; relatório confere com o ledger |
+| **R2 Crescimento** | Cupons: 340, 341, 342, 343, 344, 345, 347, 349 (depois 346, 348). Admin: 356, 357 (painéis prontos), 362a (acessos; o funil 362b sai da R2 e volta com a R1.4, DEC-138), 373 (EAN base própria). 367 (porta falsa) | Alavanca de aquisição com custo limitado; o fundador enxerga o negócio | F1 a F4 e J22, J23; R1 (coleta e permissões) | Nenhuma campanha estoura orçamento; 0 desconto sem adesão; relatório confere com o ledger |
 | **R3 Entrega assistida** | 381, 382 (rota e link), 380 (mapa), 390 e 391 (OK da loja e estados, com a operação marcando pelo motoboy via WhatsApp), 396 (parte loja e admin), 397 (Web Push do lojista), 358 e 359 (construtor) | Mais entregas por hora, loja sabe o que fazer, **a custo zero** (heurística, link, Protomaps) | Spike L5 (mapa próprio); F11, F12 | Operação monta lote em <= 90 s; OK da loja com mediana <= 2 min |
 | **R4 App do motoboy e rastreio** | 383, 384, 385, 386, 387, 389 e 388; 392, 393, 394, 395, 399, 398, 396 (parte cliente) | Rastreio ao vivo, `deliveredAt` exato, menos trabalho manual | **J8 e J26 (bloqueiam)**, F10, F16; R3; aparelho real | >= 90% das corridas fechadas pelo app; bateria <= 12% por hora |
 | **R5 Análises pagas e IA** | 364, 365, 366, 368; 378 (interface e fake) | Receita nova e valor ao lojista | RN-A8 (8 semanas de dado, 5 lojas com 100 visitas), F5, F6; porta falsa com interesse | >= 3 lojas aceitam pagar após o teste |
@@ -612,7 +612,8 @@ Formato: `WB-### | história | persona | método e nota | MoSCoW | release | dep
 |---|---|---|---|---|---|---|---|---|
 | WB-360 | Aviso, controle e opt-out de medição no app | Cliente | piso (LGPD) | Must | R1 | WB-211; J24 | Proposta | `pesquisa` §3 |
 | WB-361 | Coleta de eventos de navegação sem identificar o cliente | Webag | piso | Must | R1 | WB-360; J24; F7 | Proposta | DEC-073 |
-| WB-362 | Admin: análise de acessos (lojas, produtos, perfil x produto, funil) | Fundador | RICE-acessos 0,4 | Should | R2 | WB-361, WB-363, WB-356 | Proposta | Fundador |
+| WB-362a | Admin: análise de acessos (10 lojas e 10 produtos, origem, cidade; PRD C1, C4 a C7) | Fundador | RICE-acessos 0,4 | Should | R2 (com seed; real só com `coleta_eventos`) | WB-361, WB-363, WB-356 | Proposta | Fundador |
+| WB-362b | Admin: "só perfil" e funil (PRD C2, C3) | Fundador | RICE-acessos 0,4 | Should | **R1.4** (sai da R2, DEC-138) | WB-361 C11 (`checkout_started`), WB-363 C10 (`profile_only_sessions`) | Proposta | Fundador; review R2.1 S2 |
 | WB-363 | Agregação, mínimo de 5 e retenção de 90 dias | Webag | piso | Must | R1 | WB-361 | Proposta | LGPD |
 | WB-364 | Lojista: painel Análises (visitas, funil, origem) | Lojista | RICE-módulo 1,0 | Should | R5 | WB-363, WB-366 | Proposta | Fundador |
 | WB-365 | Lojista: produto visto x vendido e horário de pico | Lojista | RICE-módulo | Should | R5 | WB-364 | Proposta | Fundador |
@@ -687,20 +688,135 @@ A North Star candidata (pedidos entregues na faixa por semana, por cidade; `metr
 | **Front do cadastro rápido: PRONTO (DoR fechada pelo PO, 2026-11-22, DEC-128)** | R1.2: WB-370, 371, 372, 374, 375, 379. R1.3: WB-376 (parser 376a já existe) e 377. Fora da R1: WB-373 (R2), WB-378 (R5) | Estimado (16,0 UT front, DEC-126); contrato no OpenAPI (a rota só é usada depois que o backend tira o `x-planned`, e `quickPublish` só depois dos SEC-213/214/215/218). **Não bloqueiam o início:** o designer corrige teto 100 e estado sem rede (lista em `prd/v1-1-cadastro-rapido.md`, "Respostas ao parser") antes da revisão da tela; os critérios novos já valem. Aceite da meta de 60 s depende do teste em aparelho real (fundador, T1) |
 | **Pronta, R1, produção só com condição** | WB-353 (produção só com motivo "solicitado pelo lojista" até o **J27**) | J27 (jurídico) |
 | **Pronta, R1 em staging; liga em produção só com o J24** | WB-360, 361, 363, 369 | **J24** (jurídico e Security); política de privacidade, Data Safety e App Privacy antes de ligar (C-GEN-03) |
-| **Pronta para sprint (PO), R2** | WB-340, 341, 342, 344, 345, 346, 349, 356, 357, 362, 367, 373 | Flag `campanhas_cupom` desligada. Custo Webag só com orçamento mensal > R$ 0 (**F2, fundador**); custo previsto do motoboy como parâmetro (seed provisório até o **F4**, fundador cotar); leitor de código no Safari (mobile-dev, spike) |
+| **Pronta para sprint (PO), R2** (**fechamento em §10.8, 2026-11-22; revisão pós-pareceres em §10.8.1, 2026-11-23**) | WB-340, 341, 342, 344, 345, 346, 349, 356, 357, 362a, 367, 373 (WB-362b fora da R2: volta com a R1.4) | Flag `campanhas_cupom` desligada. Custo Webag só com orçamento mensal > R$ 0 (**F2, fundador**); custo previsto do motoboy como parâmetro (seed provisório até o **F4**, fundador cotar); leitor de código no Safari (mobile-dev, spike) |
 | **Pronta, R2, liga só com parecer** | WB-343 (**J27**: cláusula de adesão); WB-347 (frete grátis só com o **J22**); WB-348 (**J23**: "de/por" de 30 dias) | Jurídico |
-| **Pronta para sprint (PO), R3** | WB-358, 381, 382, 390, 391, 396, 397 | **SEC-196** corrigido antes do G4 da R3 (Security e backend); teste de Web Push em aparelho real (WB-397) |
-| **Pronta (PO), falta ADR** | WB-380 (mapa) | ADR do mapa e spike L5 (tech-lead) |
+| **Pronta para sprint (PO), R3** (**fechamento em §10.9, 2026-11-23**) | WB-358, 381, 382, 390, **391a e 391b** (391c é R4), 396 (parte R3), 397 | **SEC-196** corrigido antes do G4 da R3 (Security, backend e fundador no painel do Expo); **DT-102** antes do 358; teste de Web Push em aparelho real (WB-397, só para ligar); flag `loja_confirma_saida` nasce desligada |
+| **Pronta (PO), falta ADR** | WB-380 (mapa; na R3 sem pino de motoboy) | ADR do mapa e spike L5 (tech-lead) |
 | **Pronta (PO), R5; lançamento condicionado** | WB-364, 365, 366, 378 | RN-A8 (8 semanas de dado e 5 lojas com 100 visitas), **F5** (preço) e HIP-A1 para lançar; WB-378 real só com **F8** e **J25**; construir e testar com seed é livre |
-| **Pronta (PO), R4; bloqueada** | WB-383, 384, 385, 386 (dividir em 386a e 386b, abaixo), 387, 388, 389, 392, 393, 394, 395, 398, 399 | **SEC-193 e SEC-198** (corrigir antes do G4; Security/backend); ADR do app separado e do ADR de mapa (tech-lead); **J8 e J26** para ligar (jurídico); aparelho Android real e plano de dados (fundador); teste em campo com 3 motoboys (fundador) |
+| **Pronta (PO), R4; bloqueada** | WB-383, 384, 385, 386 (dividir em 386a e 386b, abaixo), 387, 388 (sem o C2, que passou à 391b na R3), 389, **391c**, 392, 393, 394, 395, 398, 399 | **SEC-193 e SEC-198** (corrigir antes do G4; Security/backend); ADR do app separado e do ADR de mapa (tech-lead); **J8 e J26** para ligar (jurídico); aparelho Android real e plano de dados (fundador); teste em campo com 3 motoboys (fundador) |
 | **Cortada (DEC-104)** | WB-359 (só o export de widget; a **proteção das consultas passou para a WB-356 C9 a C11**, não é cortada), WB-368 | Gatilhos de volta nos PRDs |
 
 **Cadastro rápido, critérios revistos em 2026-11-22 (DEC-128):** teto de 100 rascunhos (WB-371 C2); sem fila offline na R1 (WB-370 C8, WB-371 C8, WB-376 C15, WB-377 C1); `quickPublish` de uma chamada, com idempotência, foto em processamento e resposta perdida (WB-370 C3, C6, C14 a C17; WB-374 C7); medição e histórico sem `session_id` (WB-379 C1, DEC-122); leitor do texto colado (WB-376 C10 a C15). Detalhe nos critérios do PRD, não repetido aqui.
 
-**Divisões e alertas de tamanho (INVEST "Pequena"):** WB-386 vira **386a** (coleta: C1 a C4, C8, C9, C11 a C13) e **386b** (entrega: C5 a C7, C10, C14, C15). WB-391 (14 critérios) e WB-353 (11) são grandes: o PM confirma no poker e, se estourar, divide por ator (391: estados e timeouts x hora do aparelho e prova). WB-344 (13) e WB-356 (11) idem.
+**Divisões e alertas de tamanho (INVEST "Pequena"):** WB-386 vira **386a** (coleta: C1 a C4, C8, C9, C11 a C13) e **386b** (entrega: C5 a C7, C10, C14, C15). WB-391 (agora 23 critérios) **foi dividida em 391a, 391b (R3) e 391c (R4)** em 2026-11-23 (§10.9); WB-353 (11) é grande: o PM confirma no poker. WB-344 (13) e WB-356 (11) idem.
 
 **Dependências fora do time que travam produção (não a construção):** jurídico **J8, J22, J23, J24, J25, J26, J27**; fundador **F2** (orçamento de cupons), **F5** (preço do módulo), **F8** (IA real), **F10/F16** (APK e parecer do motoboy), aparelho do motoboy, abrir o protótipo no celular (CEO/fundador), entrevistas de HIP-A1 e teste de HIP-Q1.
 
 **Critérios transversais (DoD de toda história da v1.1; vêm do Security, sem história própria):** C-GEN-01 flags novas nascem **desligadas** (`campanhas_cupom`, `painel_construtor`, `coleta_eventos`, `modulo_analises`, `app_motoboy`, `rastreio_ao_vivo`, `saida_automatica`, `web_push_lojista`, `ia_visao_real`, `ean_base_externa`; banco novo de produção: todas desligadas; ligar exige super admin com 2º fator e motivo citando a DEC ou o parecer); C-GEN-02 `openapi.yaml` com todas as rotas novas e teste de contrato de papel errado cobrindo motoboy, "ver como" e módulo pago; C-GEN-03 inventário LGPD e Data Safety atualizados **antes** de ligar cada flag que muda o app.
 
 **Mudanças de escopo e de regra desta rodada:** WB-344 C4 reescrito sem celular (DEC-103 D-01); WB-060 C1 com descrição opcional e `descricao_obrigatoria` (DEC-106); WB-359 cortada só no export, com a proteção movida para a WB-356 (**atenção: o corte literal da DEC-104 removeria o controle do risco nº 3 do threat model, pontuação 9**); WB-361 C4 e WB-369 C1 conforme SEC-194 (bruto pseudonimizado, "até 90 dias"); WB-346 com teto de 30% (D-03); WB-353 com D-04; WB-383 com D-05; WB-354 com D-06 e C6 (filtro "Acesso"); **WB-352 C2 e C8 reescritos (SEC-207, DEC-120) e C10 a C15 acrescentados: sem dado de cliente na visão, caminho de suporte pela ficha do pedido (WB-108 C2) com abertura auditada; C15 (aviso ao lojista) é Should e pode ser cortado sem tocar o piso**; novos RN-A9 (períodos) e RN-A10 (cobertura), RN-C10, RN-C11, RN-D6a, RN-D11, RN-D12, RN-R10. Decisões em `decisoes.md` DEC-106 a DEC-113 (propostas).
+
+### 10.8 DoR da R2: fechamento (PO, 2026-11-22, após R1.1 a R1.3 na main)
+
+**Pendências do `plano-v1-1.md` §4 que eram do PO: todas fechadas.** WB-344 C4 sem celular (C4 e C14 novo); WB-060 C1 (`prd/lojista.md`, `descricao_obrigatoria`); frase SEC-194 em WB-360 C1 e C3, WB-361, WB-363, WB-369 C1 e RN-A3; WB-372 C4 com a exceção da moderação (DEC-131) e C8 (BUG-042); perguntas do designer (`v1-1-respostas-ao-time.md` seções D e G). **Falta para toda história R2** (DoR do `definicao-de-pronto`): (a) estimativa dos devs (poker; o PM coleta), (b) contrato OpenAPI da R2 (backend-dev, em curso; "a definir nesta história" é aceito), (c) 4 correções de spec do designer (`respostas` §G; o PRD prevalece até lá). Nenhuma pendência é do PO.
+
+| WB | Status DoR (PO) | Liga em produção só com | Observação |
+|---|---|---|---|
+| 340 | **Pronta** (C12 novo: pior caso) | F2 > R$ 0 para custo Webag | Piso do motor; 12 critérios |
+| 341 | **Pronta** (C2 e C3 com parâmetros) | F4 (seed provisório até lá) | 11 critérios; alerta de tamanho: dividir só se o poker estourar |
+| 342 | **Pronta** | F2 | Teste de concorrência é o aceite (C2, C7) |
+| 343 | **Pronta**; produção **J27** | J27 | Sem adesão tácita |
+| 344 | **Pronta** (C4 e C14: tetos no lugar do OTP) | Nada | 14 critérios: candidata a dividir (identificadores x painel "Suspeitos") |
+| 345 | **Pronta** | F2 | Relatório confere com o ledger |
+| 346 | **Pronta** (Should; corte nº 4 da DEC-100) | J27 se parte da loja | Teto de 30% (D-03) |
+| 347 | **Pronta** (C6 e C10 novos); frete grátis só com **J22** | J22 | Piso; tabela "Mensagens ao cliente" no PRD |
+| 348 | **Pronta** (Should; corte nº 4); produção **J23** | J23 | Selo desligado sem parecer |
+| 349 | **Pronta** | Nada | Pausa com reconferência sob trava |
+| 356 | **Pronta** (C3 com 3 classes de sensibilidade) | Nada | Inclui a proteção de consulta que era da WB-359 |
+| 357 | **Pronta** (C7 a C9 novos: conteúdo dos 5 painéis) | Nada | Should; depende da 356 |
+| 362 | **Dividida (2026-11-23, DEC-138):** 362a pronta na R2; 362b fora da R2 | `coleta_eventos` (J24) | Ver §10.8.1 |
+| 367 | **Pronta** (C5 a C7: texto, dono, critério de matar HIP-A1) | Nada (não coleta dado pessoal) | 5 entrevistas do fundador alimentam a mesma hipótese |
+| 373 | **Pronta**; leitor no Safari é spike do mobile-dev | `ean_base_externa` só com F9 | Should; base própria nasce vazia (L4); primeiro da fila de corte da R2 (plano §8) |
+
+**Para o fundador (resumo):** F2 e F4 (recomendação em `respostas` §F), e J22, J23 e J27 só para ligar. **Para o CEO:** (1) aceitar a divisão da flag `campanhas_cupom` em 3 parâmetros (`campanha_frete_gratis`, `campanha_parte_da_loja`, `selo_de_por`); (2) validar a classificação de sensibilidade das métricas (PRD admin); (3) aceitar a tabela "Mensagens ao cliente" como fonte única; (4) pedir ao designer as 4 correções de spec.
+
+### 10.8.1 DoR da R2 após os pareceres do tech-lead e do security (PO, 2026-11-23)
+Fonte: `docs/arquitetura/reviews/r2-1-contrato-2026-11-23.md` e `docs/seguranca/threat-model-v1-1.md` §20. As correções de produto estão no PRD `v1-1-cupons.md` (cabeçalho lista o que mudou). **Estimativa dos devs:** o tech-lead deu 18,5 a 22 UT, recomendando planejar 22 a 27 UT (M ~ 25) `[HIPÓTESE]`; WB-340 e WB-347 não tinham linha própria na conta. **Contrato OpenAPI da R2: entregue (0.5.0), aprovado com ressalvas.** Falta, portanto, só o poker do PM e as 4 correções do designer.
+
+| WB | DoR (PO) após 2026-11-23 | O que mudou | Pendência de quem |
+|---|---|---|---|
+| 340 | **Pronta** (14 critérios) | C8: 2º fator = 403 `REAUTH_REQUIRED`; C13 e C14 novos: campanha agendada editada volta a rascunho e a virada reconfere (SEC-224, Alta) | backend-dev: SEC-224 no contrato e no ADR D3 antes do motor |
+| 341 | **Pronta** | C11: custo previsto vem de `DeliveryFeeTier.expectedCostCents` (S8) | nada |
+| 342 | **Pronta** | C6 e C8: cupom próprio usa o teto mensal como limite; "esgotado no momento" quando o orçamento está só reservado (SEC-228) | designer: texto novo na tela do cliente |
+| 343 | **Pronta**; produção J27 | C9 e C10: id da loja da rota (SEC-227); aceite do funcionário limitado, dono avisado (SEC-232, RN-C13) | nada |
+| 344 | **Pronta** (19 critérios) | C3 sem complemento (SEC-225); C15 a C19 novos (aparelho das sessões e pedido pré-R2, e-mail normalizado, CPF informado, Q17, pedido não pago) | **Dividir no poker (PM):** 344a identificadores e travas (C1 a C5, C10, C11, C14 a C19); 344b painel "Suspeitos" e alertas (C6 a C9, C12, C13) |
+| 346 | **Pronta** (Should) | C1: `maxUses` opcional, teto mensal obrigatório; C9 e C10: alerta de cupom como fuga e validade máxima de 30 dias (SEC-233) | jurídico J23 sobre "desconto falso" |
+| 349 | **Pronta** | C5: 409 e o cliente confirma o total novo; nunca "pedido sem cupom" automático | designer: tela de confirmação do novo total |
+| 362a | **Pronta** (Should) | Só C1, C4 a C7 na R2 (seed) | `coleta_eventos` (J24) |
+| 362b | **Fora da R2; volta com a R1.4** | C2 e C3 | R1.4 inclui WB-361 C11 e WB-363 C10 (o tech-lead pediu: barato agora, caro depois) |
+
+**Ajuste de DoR da R2 (decisão do PO):** a WB-362 vira 362a (R2) e 362b (R1.4), e o esforço do funil (~0,5 UT segundo o tech-lead) sai da conta da R2. Se a R1.4 não for construída antes da R2, a WB-362a também só roda com seed: aceitável, mas diga ao fundador que o painel "Acessos" fica sem dado real até a R1.4 e o J24.
+
+**Condições de G4 da R2.2 que viram aceite do PO (Q1 a Q19 do security):** Q1 (SEC-224), Q2 (SEC-225), Q3 (SEC-226), Q5 (SEC-228), Q17 (estorno total) estão agora nos critérios acima; QA confere no G4.
+
+### 10.9 DoR da R3: fechamento (PO, 2026-11-23)
+Escopo: WB-358, 380, 381, 382, 390, 391, 396, 397 (WB-359 segue **cortada**, DEC-104). Regras nos PRDs `v1-1-despacho-e-app-motoboy.md` (RN-D13 a RN-D15) e `v1-1-rastreio-e-notificacoes.md` (escopo R3 x R4, matriz de canais, RN-R11, RN-R12); decisões e lista do fundador em `v1-1-respostas-ao-time.md` seção I. Tudo é **proposta do PO; o CEO valida e o fundador decide o que é dele** (custo e preço nunca são do PO).
+
+**O que a R3 entrega x o que o fundador pediu.** A R3 **não tem app nem GPS** (eles são da R4, atrás de J8 e J26). O fluxo do fundador fecha assim:
+| Passo do pedido do fundador | R3 | R4 |
+|---|---|---|
+| Cliente pede, loja aceita, loja marca pronto | existente (v1.0) | idem |
+| Operação despacha 1 lote para 1 motoboy (2 motoboys = 2 lotes) | sim, WB-381, com envio por WhatsApp manual | push |
+| Motoboy aceita ou recusa | a operação registra a resposta dele (WB-391b) | o motoboy, no app |
+| **Loja confirma "saiu"** | **sim** (WB-390; botão desde "a caminho"; desfazer 2 min) | automática opcional (F12) |
+| **Cliente recebe aviso de saída** | **sim**, push "saiu para entrega", sem promessa de mapa | idem, com mapa |
+| **Cliente acompanha a rota no mapa** | **não** (só "Saiu às 15:42" e "Chegada prevista até 16:10") | sim (WB-392) |
+| **Motoboy confirma "entregue"** | **não**: a operação marca, com o código do cliente | sim, no app, com código |
+| **Rastreio para ao entregar** | não há rastreio a parar | sim (WB-399, 410 em 10 s) |
+Recomendação ao CEO: dizer isso ao fundador antes de ele esperar mapa na R3. O mapa e o "motoboy confirma" dependem de aparelho Android real, de J8 e J26 e da SEC-193/198.
+
+**Checagem de DoR por história** (formato e INVEST; Gherkin com erro, vazio, limite, permissão e concorrência; regra explícita; spec de tela; contrato; threat model; dependência externa; estimativa):
+| WB | Status DoR (PO) | O que mudou no PRD | Falta (dono) |
+|---|---|---|---|
+| **381** Gerar rota | **Pronta** (Must; 14 critérios) | C12 a C14: botões "aceitou/recusou", 2º lote, perfil sem botão | Contrato (backend, R3.1); spec: designer troca "Enviar rota" por WhatsApp na R3 |
+| **382** Rota por link | **Pronta** (Must; 8 critérios) | C7 (texto "Sugestão de ordem", sem horário nem valor, J8) e C8 (limite do `wa.me`, texto de cancelamento) | L6 (mobile-dev: limite de paradas e iPhone) não bloqueia: C8 tem "Copiar mensagem" |
+| **380** Mapa da fila | **Pronta com condição** (Should; 7 critérios) | C1 dividido: R3 sem pino de motoboy; C6 e C7 novos | **ADR do mapa e spike L5** (tech-lead); sem eles não entra na onda |
+| **390** Loja confirma "saiu" | **Pronta** (Must; 16 critérios, C8 é R4) | C4 sem GPS na R3; C7, C10 e C11 ajustados; C13 a C16 novos (concorrência, sem rede, estado errado, permissão) | Contrato; flag `loja_confirma_saida` (CEO inclui na C-GEN-01); spec: "Ainda estou separando" = 3 min |
+| **391** Estados e prazos | **Dividida:** **391a** (estados, matriz, chegada e saída) e **391b** (oferta, recusa, reatribuir) **prontas, R3**; **391c** (hora do aparelho, automática) R4 | C4 reescrito; C15 a C23 novos; 3 parâmetros novos | **Matriz de transições** (Security, R3.2); poker (PM). 391 era 14 critérios, agora 23: a divisão cumpre o INVEST |
+| **396** Notificações | **Pronta** (Must; R3 = C1, C2, C5 a C16; C3 e C4 são R4) | Matriz N1 a N20 com texto e canal; C2 sem promessa de mapa; C8 corrigido (nome do motoboy só à loja); C13 a C16 novos | **SEC-196** corrigido antes do G4 da R3 (Security, backend e **fundador**: painel do Expo) |
+| **397** Web Push do lojista | **Pronta** (Should; 12 critérios) | C9 a C12: consentimento (SEC-194), limpeza, limites, permissão | Teste em **aparelho real** (fundador) só para **ligar**; C-NOT-05 no CI; inventário LGPD (C-GEN-03) |
+| **358** Construtor | **Pronta** (Should; 13 critérios) | C11 a C13 novos (vazio, consulta lenta, permissão); fatia mínima marcada | **DT-102** (papel de banco) e WB-356 (R2); flag `painel_construtor` |
+| 359 Exportar widget | **Cortada** (DEC-104), sem mudança | n/a | gatilho: fundador pedir CSV para o contador |
+**Falta para toda história R3:** (a) poker dos devs (PM coleta; o plano tem 24,7 UT PERT para a R3 com o 359 e sem estes critérios novos: **a conta sobe** e o PM reestima), (b) contrato OpenAPI, "a definir pelo backend-dev na onda R3.1" (aceito pela DoR), (c) 3 correções do designer (seção I.3 de `respostas`). Nenhuma pendência de produto restante.
+
+**Ponto de corte da R3 (se estourar; o PM sinaliza, o CEO decide).**
+| Ordem | Sai | O que continua | Custo da saída | Gatilho de volta |
+|---|---|---|---|---|
+| 0 | WB-359 (já cortada, DEC-104) | painéis prontos | nenhum novo | fundador pedir CSV |
+| 1 | WB-358 C4, C5 e C10 (agrupar em "Outros", "Enviar cópia") | construtor mínimo | pequeno | fundador sentir falta |
+| 2 | **WB-358 inteira** (RICE 0,3, o menor) | os 5 painéis prontos da R2 | o fundador pediu "modelar visuais" e a DEC-104 a manteve: **decisão dele**, com este custo à vista | fundador pedir |
+| 3 | **WB-380** (mapa) | lista, rota por heurística e links (C2, C3); é a regra "o mapa não é obrigatório" | na R3 o mapa não mostra motoboy; perde só a conferência visual do lote; **depende do ADR e do L5, ainda abertos** (risco de prazo) | operação passar de 90 s por lote ou errar a ordem em > 1 de 10 lotes `[HIPÓTESE]` |
+| 4 | **WB-397** (Web Push) | painel com som e vibração, e-mail de pedido novo (até 60 s) e fallback da operação | lojista com o painel fechado só vê "motoboy chegou" quando a operação liga; piora o "OK da loja" | motoboy esperar > 5 min na loja 2 vezes ou 2 pedidos novos perdidos |
+| nunca | 381, 382, 390, 391a, 391b, 396 e SEC-196 | | quebram o pedido do fundador (loja confirma, cliente avisado) | |
+Observação: a DEC-100 põe o 380 **por último** na ordem de corte do projeto (depois da R4); aqui a pergunta é outra (dentro da R3) e o 380 sai antes do 397 porque o 397 sustenta o aviso que o fundador pediu e a DEC-104 o manteve de propósito. O CEO pode inverter.
+
+## 11. v1.2 Teste real do app do cliente (PO, 2026-12-25; pedido do fundador)
+
+PRD com critérios de aceite, regras RN-T01 a T19, riscos, DoR e dependências: `prd/v1-2-teste-real-app-cliente.md`. Status: **escopo fechado (DEC-147, DEC-148), pronto para estimativa**. As levas A e B fazem parte da entrega (leva = ordem de construção). RICE não calculado: escopo definido pelo fundador, sem dado de uso. R2.3, R3, R4 e R5 pausadas.
+
+Todas Must. Nada é cortado sem estourar a linha de base **e** ter aprovação do fundador (PRD §10.2; 1 sai primeiro).
+
+| ID | História | Persona | Leva | Dependências | Corte |
+|---|---|---|---|---|---|
+| WB-400 | Concluir pedido sem pagar no app | Cliente | A | WB-023 | nunca |
+| WB-401 | Operar sem Mercado Pago | Admin, lojista | A | WB-400 | nunca |
+| WB-402 | Loja atende e entrega | Lojista | A | WB-400 | nunca |
+| WB-403 | Cancelar, desistir e trocar sem dinheiro | Cliente | A | WB-400, 028, 170 | nunca |
+| WB-404 | Limites contra abuso | Lojista | A | WB-400 | nunca |
+| WB-417 | Comissão simulada | Fundador, lojista | A | WB-400 | nunca |
+| WB-421 | Cadastrar loja sem serviço externo de localização | Lojista, admin | A | nenhuma | nunca |
+| WB-406 | Ambiente do teste | Todos | A | WB-420 | nunca |
+| WB-407 | Categorias todas na tela | Cliente | A | WB-011 | fora da lista |
+| WB-408 | Atalhos e filtros | Cliente | A | WB-014 | 4 (reduz) |
+| WB-409 | Loja favorita à mão | Cliente | A | WB-019 | fora da lista |
+| WB-410 | Carrossel de banners | Cliente | A | WB-115 | fora da lista |
+| WB-411 | Publicar banner sem ajuda | Admin | A | WB-115 | 2 (reduz) |
+| WB-412 | Página de promoção | Admin, cliente | B | WB-411 | 3 (regra), 7 (inteira) |
+| WB-413 | Ativar novidades de uma loja | Cliente | B | WB-190, 211 | fora da lista |
+| WB-418 | Ver quem ativou os avisos | Lojista | B | WB-413 | fora da lista |
+| WB-419 | Limites de avisos por loja | Admin | B | WB-413 | fora da lista |
+| WB-414 | Loja publica e envia um aviso | Lojista | B | WB-413, 419 | 1 (imagem) |
+| WB-415 | Receber o aviso | Cliente | B | WB-414; Firebase [go-live] | 6 (push) |
+| WB-416 | Moderar e denunciar avisos | Admin | B | WB-038, 124 | fora da lista |
+| WB-405 | Acompanhar o teste | Fundador | B | WB-108, 417 | 5 |
+| WB-420 | Guia de go-live | Fundador | B | R1.0 com Docker | nunca |

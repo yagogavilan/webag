@@ -11,7 +11,7 @@ export const STORE_STATUS_LABEL: Record<StoreStatus, string> = {
   suspended: 'Suspensa',
 };
 
-export type LojistaSection = 'inicio' | 'pedidos' | 'trocas' | 'produtos' | 'avaliacoes' | 'financeiro' | 'loja' | 'equipe';
+export type LojistaSection = 'inicio' | 'pedidos' | 'trocas' | 'produtos' | 'avaliacoes' | 'financeiro' | 'loja' | 'equipe' | 'novidades';
 
 export interface LojistaNavItem {
   section: LojistaSection;
@@ -38,6 +38,7 @@ export const LOJISTA_NAV: readonly LojistaNavItem[] = [
   { section: 'produtos', label: 'Produtos', href: '/lojista/produtos', bottomPriority: 3, group: 'day' },
   { section: 'trocas', label: 'Trocas', href: '/lojista/trocas', bottomPriority: 4, group: 'day' },
   { section: 'avaliacoes', label: 'Avaliações', href: '/lojista/avaliacoes', bottomPriority: 5, group: 'day', permission: 'reviews' },
+  { section: 'novidades', label: 'Novidades', href: '/lojista/novidades', bottomPriority: 9, group: 'store', ownerOnly: true },
   { section: 'financeiro', label: 'Financeiro', href: '/lojista/financeiro', bottomPriority: 6, group: 'store', ownerOnly: true },
   { section: 'loja', label: 'Minha loja', href: '/lojista/loja', bottomPriority: 7, group: 'store', ownerOnly: true },
   { section: 'equipe', label: 'Equipe', href: '/lojista/equipe', bottomPriority: 8, group: 'store', ownerOnly: true },
@@ -72,9 +73,10 @@ export function ordersAvailable(store: MerchantStore | null | undefined): boolea
  * produto ativo e conta de recebimento conectada). `[HIPÓTESE]` do web, ver `docs/gestao/fila-backend-dev.md`: se a API passar a mandar
  * `live`, ele vale primeiro.
  */
-export function isStoreLive(store: Pick<MerchantStore, 'status' | 'hasActiveProduct' | 'payout'>): boolean {
+export function isStoreLive(store: Pick<MerchantStore, 'status' | 'hasActiveProduct' | 'payout' | 'direct'>): boolean {
   if (store.status === 'live') return true;
-  return store.status === 'approved' && store.hasActiveProduct && store.payout.status === 'connected';
+  // No modo sem pagamento (ADR-021) a conta de recebimento não é condição.
+  return store.status === 'approved' && store.hasActiveProduct && (store.direct === true || store.payout.status === 'connected');
 }
 
 /** Financeiro só do dono (RN-13). */

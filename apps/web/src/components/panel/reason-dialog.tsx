@@ -34,6 +34,8 @@ interface Props {
   /** Rótulo do campo (padrão "Motivo"; "Nota" ao encerrar um alerta) e o trecho da mensagem de erro ("a nota"). */
   fieldLabel?: string;
   fieldNoun?: string;
+  /** Orientação fixa abaixo do campo (ex.: "Não escreva dados pessoais."). */
+  fieldHint?: string;
   /** Valida o que o `extra` pede; devolve a mensagem de erro (o botão continua ativo e o erro aparece ao tocar, DEC-024d). */
   precheck?: () => string | null;
   /** "[Verbo] [alvo]": "Fechar cidade", "Salvar parâmetro". */
@@ -49,7 +51,7 @@ interface Props {
 }
 
 /** Padrão "Motivo" do admin (onda-1b §AD0). Falha fechada: se a auditoria não gravar, a ação não acontece e o erro aparece aqui. */
-export function ReasonDialog({ title, description, diff, withReason = true, quickReasons, minReason = REASON_MIN, maxReason = REASON_MAX, fieldLabel = 'Motivo', fieldNoun = 'o motivo', precheck, confirmLabel, destructive, extra, onConfirm, onClose, testIds, warning }: Props) {
+export function ReasonDialog({ title, description, diff, withReason = true, quickReasons, minReason = REASON_MIN, maxReason = REASON_MAX, fieldLabel = 'Motivo', fieldNoun = 'o motivo', fieldHint, precheck, confirmLabel, destructive, extra, onConfirm, onClose, testIds, warning }: Props) {
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,7 +108,7 @@ export function ReasonDialog({ title, description, diff, withReason = true, quic
               ))}
             </div>
           ) : null}
-          <TextArea label={fieldLabel} value={reason} onChange={(event) => setReason(event.target.value.slice(0, Math.min(maxReason, REASON_HARD_MAX)))} counter={{ value: reason.length, max: maxReason }} error={touched ? invalid : undefined} rows={3} data-testid={testIds?.reason ?? 'reason-input'} />
+          <TextArea label={fieldLabel} hint={fieldHint} value={reason} onChange={(event) => setReason(event.target.value.slice(0, Math.min(maxReason, REASON_HARD_MAX)))} counter={{ value: reason.length, max: maxReason }} error={touched ? invalid : undefined} rows={3} data-testid={testIds?.reason ?? 'reason-input'} />
         </>
       ) : null}
       {error ? <Banner tone="danger" testId="reason-error">{error}</Banner> : null}

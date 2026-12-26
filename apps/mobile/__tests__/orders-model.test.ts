@@ -70,10 +70,10 @@ describe('pedido de troca', () => {
   });
 
   it('linha do tempo da troca e próximo passo vêm do estado do servidor', () => {
-    expect(exchangeSteps('approved').map((s) => s.state)).toEqual(['done', 'done', 'done', 'current', 'upcoming', 'upcoming', 'upcoming']);
-    expect(exchangeSteps('completed').every((s) => s.state === 'done')).toBe(true);
+    expect(exchangeSteps('approved', 'in_app').map((s) => s.state)).toEqual(['done', 'done', 'done', 'current', 'upcoming', 'upcoming', 'upcoming']);
+    expect(exchangeSteps('completed', 'in_app').every((s) => s.state === 'done')).toBe(true);
     const money = (c: number) => `R$ ${c / 100}`;
-    const text = nextStepText({ status: 'awaiting_fee', method: 'pickup_at_home', answerDeadlineAt: '', feeDueAt: '2026-11-22T17:30:00Z', itemDueAt: null, totalDue: { amount: 1500, currency: 'BRL' }, refund: { amount: 0, currency: 'BRL' } }, money);
+    const text = nextStepText({ status: 'awaiting_fee', method: 'pickup_at_home', answerDeadlineAt: '', feeDueAt: '2026-11-22T17:30:00Z', itemDueAt: null, totalDue: { amount: 1500, currency: 'BRL' }, refund: { amount: 0, currency: 'BRL' } }, money, 'in_app');
     expect(text).toContain('R$ 15');
   });
 });

@@ -1,6 +1,6 @@
 import { safeErrorMessage } from '../../platform/logging/mask.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Principal, RequestContext } from '../../platform/auth/decorators.js';
 import { sha256Hex } from '../../platform/crypto/crypto.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
@@ -8,7 +8,7 @@ import { AppError, errors } from '../../platform/http/app-error.js';
 import { MailService } from '../../platform/mail/mail.service.js';
 import { loginAttemptsEmail, panelPasswordChangedEmail, passwordChangedEmail } from '../../platform/mail/templates.js';
 import { RateLimitService } from '../../platform/ratelimit/rate-limit.service.js';
-import { AuditService, FeatureFlagsService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, ParametersService, TestAccessService } from '../admin/index.js';
 import { UsersService, type DocumentRef } from '../users/index.js';
 import type { z } from 'zod';
 import { CodeService } from './code.service.js';
@@ -45,6 +45,9 @@ export const RESET_TICKET_TTL_SECONDS = 600;
 /** Mensagem única para token inválido/vencido/usado e para código errado (SEC-090). */
 const MFA_INVALID = () => new AppError(401, 'MFA_INVALID', 'Código incorreto ou vencido', { detail: 'Código incorreto ou vencido.' });
 
+/** Mesma resposta de `CodeService.verify` para código errado. */
+const CODE_MISMATCH = () => new AppError(400, 'CODE_INVALID', 'Código incorreto', { detail: 'Confira o código ou peça um novo.' });
+
 const INVALID_CREDENTIALS = () =>
   new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos', { detail: 'E-mail ou senha incorretos.' });
 
@@ -65,6 +68,7 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly testAccess: TestAccessService,
   ) {}
 
   // ---------------------------------------------------------------- cadastro
@@ -77,6 +81,7 @@ export class AuthService {
     this.passwords.assertPolicy(input.password, await this.params.getNumber('senha_min'));
     const documentIds = await this.users.resolveAcceptance(input.acceptedDocuments, ['customer_terms', 'privacy']);
     const passwordHash = await this.passwords.hash(input.password);
+    const closed = await this.testAccess.closed(); // SEC-234
 
     let created: UserRow;
     let result: { sessionId: string; tokens: TokenPair };
@@ -87,6 +92,9 @@ export class AuthService {
           .values({ email: input.email, passwordHash, name: input.name, phone: input.phone, adultDeclaredAt: new Date(), passwordChangedAt: new Date() })
           .returning();
         if (!user) throw new Error('Falha ao criar usuário');
+        // SEC-234: no teste fechado, conta sem convite livre para o e-mail é desfeita junto com a transação (403 NOT_INVITED). O convite só é
+        // reservado quando o e-mail for confirmado (SEC-241).
+        await this.testAccess.assertCanSignup(tx, closed, user.email);
         await tx.insert(userRoles).values({ userId: user.id, role: 'customer' });
         await this.users.recordAcceptance(tx, user.id, documentIds, ctx);
         const session = await this.sessions.createSession(tx, user.id, ctx, { mfaVerified: false });
@@ -130,8 +138,17 @@ export class AuthService {
   async verifyEmail(principal: Principal, code: string): Promise<void> {
     const user = await this.getUser(principal.userId);
     if (user.emailVerifiedAt) return;
-    await this.codes.verify(user.id, 'verify_email', code);
-    await this.db.update(users).set({ emailVerifiedAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+    const destination = await this.codes.verify(user.id, 'verify_email', code);
+    await this.db.transaction(async (tx) => {
+      // SEC-241: o código prova a posse do endereço para onde FOI, não do que estiver na conta agora (corrida com "corrigir e-mail").
+      const [verified] = await tx
+        .update(users)
+        .set({ emailVerifiedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(users.id, user.id), eq(users.email, destination), isNull(users.emailVerifiedAt)))
+        .returning({ email: users.email });
+      if (!verified) throw CODE_MISMATCH();
+      await this.testAccess.claimVerified(tx, user.id, verified.email);
+    });
   }
 
   /** WB-224 C4: "Corrigir e-mail" (com a senha) enquanto não confirmado; o código anterior deixa de valer. */
@@ -142,8 +159,19 @@ export class AuthService {
     // O-1: os limites de envio valem ANTES de gravar. Antes, o 429 do intervalo de 60 s vinha depois do UPDATE: o
     // cliente via erro, mas o e-mail já tinha mudado, o código antigo caía e nenhum código novo saía.
     await this.codes.enforceSendLimits(user.id, 'verify_email', newEmail, ctx);
+    const closed = await this.testAccess.closed(); // SEC-234
     try {
-      await this.db.update(users).set({ email: newEmail, updatedAt: new Date() }).where(eq(users.id, user.id));
+      await this.db.transaction(async (tx) => {
+        const [changed] = await tx
+          .update(users)
+          .set({ email: newEmail, updatedAt: new Date() })
+          .where(and(eq(users.id, user.id), isNull(users.emailVerifiedAt)))
+          .returning({ id: users.id });
+        if (!changed) throw errors.forbidden('EMAIL_ALREADY_VERIFIED', 'E-mail confirmado só muda por troca de e-mail com código.');
+        await this.testAccess.release(tx, user.id); // SEC-241: o convite era do endereço antigo
+        // SEC-245: no teste fechado, o endereço novo passa pela mesma porta do cadastro; sem convite, nada muda (a transação é desfeita).
+        await this.testAccess.assertCanSignup(tx, closed, newEmail);
+      });
     } catch (error) {
       if (isUniqueViolation(error)) throw errors.conflict('EMAIL_ALREADY_REGISTERED', 'Esse e-mail já tem conta');
       throw error;
@@ -329,7 +357,8 @@ export class AuthService {
     this.passwords.assertPolicy(input.newPassword, await this.params.getNumber('senha_min'));
     const [admin] = await this.db.select().from(adminProfiles).where(eq(adminProfiles.userId, user.id));
     // 1º passo, sempre: o código do e-mail. Errado, vencido ou usado: 400 sem tocar no limite do 2º fator (B1).
-    await this.codes.verify(user.id, 'reset_password', input.code);
+    // SEC-241: o código só vale para o endereço para onde foi enviado.
+    if ((await this.codes.verify(user.id, 'reset_password', input.code)) !== user.email) throw CODE_MISMATCH();
 
     if (admin?.active && !hasSecondFactor(admin)) {
       // SEC-113 / SEC-095: admin que nunca configurou o 2º fator não tem reset por e-mail; pede novo convite.
@@ -365,10 +394,13 @@ export class AuthService {
     const [admin] = await this.db.select().from(adminProfiles).where(eq(adminProfiles.userId, user.id));
     const passwordHash = await this.passwords.hash(newPassword);
     const tokens = await this.db.transaction(async (tx) => {
-      await tx
+      const [updated] = await tx
         .update(users)
         .set({ passwordHash, passwordChangedAt: new Date(), emailVerifiedAt: user.emailVerifiedAt ?? new Date(), updatedAt: new Date() })
-        .where(eq(users.id, user.id));
+        .where(and(eq(users.id, user.id), eq(users.email, user.email))) // SEC-241: o e-mail confirmado aqui é o que recebeu o código
+        .returning({ id: users.id });
+      if (!updated) throw CODE_MISMATCH();
+      await this.testAccess.claimVerified(tx, user.id, user.email);
       await this.sessions.revokeSessions(tx, user.id, 'password_reset');
       await tx.insert(accessLog).values({ userId: user.id, event: 'password_reset', ip: ctx.ip, userAgent: ctx.userAgent });
       if (admin?.active) {

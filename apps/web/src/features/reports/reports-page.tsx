@@ -1,11 +1,11 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ChartBar, DownloadSimple, Info, Minus } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, ChartBar, Clock, DownloadSimple, Info, Minus } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
 import { useSession } from '@/components/panel/session-context';
-import { Banner, Button, EmptyState, ErrorState, NoAccessState, SelectField, SkeletonRows, TextField, cx, ui, useToast } from '@/components/ui';
+import { Badge, Banner, Button, EmptyState, ErrorState, NoAccessState, SelectField, SkeletonRows, TextField, cx, ui, useToast } from '@/components/ui';
 import k from '@/components/panel/kit.module.css';
 import { adminApi, keys } from '@/lib/api/admin';
 import { adminStoresApi } from '@/lib/api/admin-stores';
@@ -14,8 +14,10 @@ import { ApiError } from '@/lib/api/errors';
 import { saveBlob } from '@/lib/api/client';
 import { PERIOD_LABEL, periodOf, type PeriodId } from '@/lib/api/finance';
 import { formatCents, formatDateTime } from '@/lib/format';
+import { notCounted } from '@/lib/orders/status';
 import { tid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
+import { TestSummary } from './test-summary';
 
 const T = (id: string) => tid('relatorios', id);
 type Preset = PeriodId | 'custom';
@@ -160,6 +162,7 @@ export function ReportsPage() {
         </section>
       ) : null}
       {exportError ? <Banner tone="danger" testId={T('export-error')}>{exportError}</Banner> : null}
+      {validPeriod ? <TestSummary from={period.from} to={period.to} /> : null}
 
       {!validPeriod ? <p className={k.muted}>Escolha o período para ver os números.</p> : query.isPending ? (
         <SkeletonRows rows={3} height={96} label="Carregando relatório" />
@@ -169,6 +172,23 @@ export function ReportsPage() {
         <EmptyState icon={ChartBar} title="Sem dados neste período" text="Tente outro período ou tire um filtro." actionLabel="Limpar filtros" onAction={clear} testId={T('empty')} />
       ) : (
         <>
+          {data.bySettlement && (data.bySettlement.test.orders > 0 || data.settlement === 'direct') ? (
+            <section aria-labelledby="split-title" data-testid={T('by-settlement')}>
+              <h2 id="split-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Teste e vendas reais, separados</h2>
+              <ul className={k.kpis}>
+                {([['test', 'Teste (sem pagamento)', data.bySettlement.test], ['real', 'Vendas reais', data.bySettlement.real]] as const).map(([id, label, totals]) => (
+                  <li key={id} className={k.kpi} data-testid={T(`split-${id}`)}>
+                    <span className="wb-text-caption">{label}</span>
+                    <p className={k.kpiValue}>{formatCents(totals.gmv.amount)}</p>
+                    <span className="wb-text-caption">{totals.orders} {totals.orders === 1 ? 'pedido' : 'pedidos'}, {totals.deliveredOrders} concluídos</span>
+                  </li>
+                ))}
+              </ul>
+              <p className={cx('wb-text-caption', k.muted)}>
+                Os números abaixo são {data.settlement === 'direct' ? 'do teste (nada foi cobrado)' : 'das vendas reais'}. Os dois nunca são somados.
+              </p>
+            </section>
+          ) : null}
           <ul className={k.kpis} aria-label="Indicadores">
             <Kpi id="orders" label="Pedidos" value={String(data.kpis.orders)} speak={`${data.kpis.orders} pedidos`} definition={KPI_DEFINITION.orders} pct={data.variation.ordersPct} />
             <Kpi id="gmv" label="GMV" value={formatCents(data.kpis.gmv.amount)} speak={formatCents(data.kpis.gmv.amount)} definition={KPI_DEFINITION.gmv} pct={data.variation.gmvPct} />
@@ -201,11 +221,24 @@ export function ReportsPage() {
             <section aria-labelledby="rev-title" data-testid={T('revenue')}>
               <h2 id="rev-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Receita do Webag no período</h2>
               <ul className={k.kpis}>
-                <li className={k.kpi}><span className="wb-text-caption">Comissão</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.commission?.amount ?? 0)}</p></li>
+                <li className={k.kpi}><span className="wb-text-caption">Comissão real</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.commission?.amount ?? 0)}</p></li>
                 <li className={k.kpi}><span className="wb-text-caption">Taxa de serviço</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.serviceFee?.amount ?? 0)}</p></li>
                 <li className={k.kpi}><span className="wb-text-caption">Taxa de entrega</span><p className={k.kpiValue}>{formatCents(data.revenue.orders.deliveryFee?.amount ?? 0)}</p></li>
               </ul>
               <p className={cx('wb-text-caption', k.muted)}>Fonte: pedidos do período; o livro-razão fecha com o mesmo total.</p>
+            </section>
+          ) : null}
+          {showRevenue && data.revenue.simulated && data.revenue.simulated.orders > 0 ? (
+            <section aria-labelledby="sim-title" data-testid={T('simulated')}>
+              <h2 id="sim-title" className="wb-text-title2" style={{ margin: '0 0 8px' }}>Pedidos de teste (sem pagamento)</h2>
+              <ul className={k.kpis}>
+                <li className={k.kpi}>
+                  <span className="wb-text-caption">Comissão dos {data.revenue.simulated.orders} pedidos entregues</span>
+                  <p className={k.kpiValue}>{formatCents(data.revenue.simulated.commission.amount)}</p>
+                  <Badge tone="warning">Simulada, não cobrada</Badge>
+                </li>
+              </ul>
+              <p className={cx('wb-text-caption', k.muted)}>Nunca somada à comissão real.</p>
             </section>
           ) : null}
           {showOrders ? (
@@ -219,7 +252,11 @@ export function ReportsPage() {
                   <table className={ui.table}>
                     <caption className={ui.srOnly}>Pedidos</caption>
                     <thead><tr><th>Pedido</th><th>Loja</th><th>Estado</th><th>Total</th><th>Comissão</th><th>Pago em</th></tr></thead>
-                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(o.commission.amount)}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>)}</tbody>
+                    <tbody>{orders.data.pages.flatMap((p) => p.data).map((o) => {
+                      // DEC-169: pedido de teste que não foi entregue não tem comissão (RN-T04).
+                      const standing = o.commissionSimulated ? notCounted(o.status) : null;
+                      return <tr key={o.id} data-testid={T(`order-${o.id}`)}><td data-primary>#{o.number}</td><td data-label="Loja">{o.store.name ?? '-'}</td><td data-label="Estado">{o.status}</td><td data-label="Total">{formatCents(o.total.amount)}</td><td data-label="Comissão">{formatCents(standing ? 0 : o.commission.amount)}{o.commissionSimulated ? <span className="wb-text-caption"> (simulada)</span> : null}{standing ? <><br /><Badge tone="neutral" icon={standing.pending ? <Clock size={16} aria-hidden="true" /> : undefined}>{standing.label}</Badge><span className={cx('wb-text-caption', k.muted)}> {standing.hint}</span></> : null}</td><td data-label="Pago em">{formatDateTime(o.paidAt)}</td></tr>;
+                    })}</tbody>
                   </table>
                   {orders.hasNextPage ? <Button variant="secondary" loading={orders.isFetchingNextPage} loadingLabel="Carregando…" onClick={() => void orders.fetchNextPage()}>Carregar mais</Button> : null}
                 </div>

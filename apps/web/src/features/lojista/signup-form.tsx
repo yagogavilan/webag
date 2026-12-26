@@ -92,6 +92,7 @@ export function SignupForm({ signupOpen }: { signupOpen: boolean }) {
     } catch (caught) {
       setBusy(false);
       if (caught instanceof ApiError && caught.code === 'EMAIL_ALREADY_REGISTERED') return setErrors({ email: 'Esse e-mail já tem conta Webag.' });
+      if (caught instanceof ApiError && caught.code === 'NOT_INVITED') return setErrors({ email: 'O teste é fechado. Use o e-mail do seu convite ou fale com quem convidou você.' });
       if (caught instanceof ApiError && caught.code === 'WEAK_PASSWORD') return setErrors({ password: caught.fieldMessage('password') ?? WEAK });
       if (caught instanceof ApiError && caught.code === 'MERCHANT_SIGNUP_DISABLED') return setClosed(true);
       if (caught instanceof ApiError && caught.status === 429) return setErrors({ form: 'Muitas tentativas. Espere alguns minutos e tente de novo.' });

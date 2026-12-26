@@ -24,7 +24,7 @@ const detail = (over: Partial<AdminStoreDetail['store']> = {}, extra: Partial<Ad
     phone: null,
     whatsapp: '11987654321',
     mainCategoryId: 'c1',
-    address: { cep: '07900-000', street: 'Rua A', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP' },
+    address: { cep: '07900-000', street: 'Rua A', number: '10', complement: null, neighborhood: 'Centro', city: 'Francisco Morato', state: 'SP', lat: -23.2817, lng: -46.7442 },
     logo: null,
     cover: null,
     pendingReview: false,

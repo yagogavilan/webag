@@ -7,12 +7,12 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { PageHeader } from '@/components/panel/page-header';
 import { ReasonDialog, UserMessageError } from '@/components/panel/reason-dialog';
-import { ActionMenu, Banner, Button, ErrorState, Skeleton, cx, type MenuAction } from '@/components/ui';
+import { ActionMenu, Badge, Banner, Button, ErrorState, Skeleton, cx, type MenuAction } from '@/components/ui';
 import { useMerchant } from '@/features/lojista/store-context';
 import { ApiError } from '@/lib/api/errors';
 import { ordersApi, ordersKeys, type StoreOrder } from '@/lib/api/orders';
 import { formatCents, formatClock, formatFullDateTime } from '@/lib/format';
-import { ACTOR_LABEL, ORDER_STATUS_LABEL, addressLines, arrivedAt, attributesText, formatElapsed, formatPhone, nextStep, skipStep, whatsappHref } from '@/lib/orders/status';
+import { ACTOR_LABEL, ORDER_STATUS_LABEL, addressLines, arrivedAt, attributesText, countsCommission, formatElapsed, formatPhone, isDirect, isStoreDelivery, nextStep, orderStatusLabel, skipStep, whatsappHref } from '@/lib/orders/status';
 import { asRoute } from '@/lib/routes';
 import { ltid } from '@/lib/testid';
 import { useNow } from '@/lib/use-now';
@@ -22,11 +22,47 @@ import { CompleteDialog } from './complete-dialog';
 import { OrdersGate } from './orders-gate';
 import { ReadyDialog } from './ready-dialog';
 import { RejectDialog } from './reject-form';
-import { ModeBadge, OrderStatusBadge } from './status-badge';
+import { AbsentDialog } from './absent-dialog';
+import { ModeBadge, OrderStatusBadge, TestOrderBadge } from './status-badge';
 import s from './orders.module.css';
 import { useOrderActions } from './use-order-actions';
 
 const T = (id: string) => ltid('order', id);
+
+/** WB-417 C1/C4: conta do pedido de teste. Comissão congelada no pedido, marcada como simulada; sem taxa de pagamento. */
+function SimulatedValues({ values }: { values: NonNullable<StoreOrder['values']> }) {
+  const commission = values.commission.amount - (values.commissionReturned?.amount ?? 0);
+  const refunded = values.refunded?.amount ?? 0;
+  const result = values.storeResult?.amount ?? values.total.amount - refunded - commission;
+  return (
+    <section className={s.block} aria-labelledby="blk-values" data-testid={T('summary')}>
+      <h2 id="blk-values" className="wb-text-title2">Valores</h2>
+      <Badge tone="warning">Simulada, não cobrada</Badge>
+      <dl className={s.sum}>
+        <dt>Produtos</dt>
+        <dd>{formatCents(values.subtotal.amount)}</dd>
+        {values.storeDiscount.amount > 0 ? (
+          <>
+            <dt>Desconto da loja</dt>
+            <dd>- {formatCents(values.storeDiscount.amount)}</dd>
+          </>
+        ) : null}
+        <dt>Entrega da loja</dt>
+        <dd>{formatCents(values.delivery.amount)}</dd>
+        <dt>Comissão Webag{values.commissionPct === undefined ? '' : ` (${String(values.commissionPct).replace('.', ',')}%)`} (simulada)</dt>
+        <dd data-testid={T('commission-simulated')}>- {formatCents(commission)}</dd>
+        {refunded > 0 ? (
+          <>
+            <dt>Devolvido ao cliente</dt>
+            <dd data-testid={T('refunded')}>- {formatCents(refunded)}</dd>
+          </>
+        ) : null}
+        <dt className={s.sumStrong}>Resultado da loja (simulado)</dt>
+        <dd className={s.sumStrong} data-testid={T('result-simulated')}>{formatCents(result)}</dd>
+      </dl>
+    </section>
+  );
+}
 
 /** Estado da corrida do ponto de vista da loja: só o que a loja precisa saber (sem custo, sem telefone do motoboy). */
 const LOGISTICS_LABEL: Record<string, string> = {
@@ -89,11 +125,15 @@ function Body({ order, online }: { order: StoreOrder; online: boolean }) {
   const router = useRouter();
   const actions = useOrderActions();
   const now = useNow(30_000);
-  const [dialog, setDialog] = useState<null | 'ready' | 'complete' | 'cancel' | 'refuse'>(null);
+  const [dialog, setDialog] = useState<null | 'ready' | 'complete' | 'cancel' | 'refuse' | 'absent'>(null);
+  const direct = isDirect(order);
+  const ownDelivery = isStoreDelivery(order);
+  const canMarkAbsent = order.status === 'out_for_delivery' && ownDelivery && order.allowedActions.includes('cancel');
   const [error, setError] = useState<string | null>(null);
   const busy = actions.isBusy(order.id);
   const step = nextStep(order);
   const skip = order.status === 'accepted' ? skipStep(order) : null;
+  const statusLabel = orderStatusLabel(order);
   const isNew = order.status === 'received';
   const phoneLink = whatsappHref(order.customer.phone);
 
@@ -123,13 +163,14 @@ function Body({ order, online }: { order: StoreOrder; online: boolean }) {
       <div className={s.detailHead}>
         <div className={s.detailTitle}>
           <PageHeader title={`Pedido ${order.number}`} />
-          <OrderStatusBadge status={order.status} testId={T('status')} />
-          <ModeBadge mode={order.mode} />
+          <OrderStatusBadge status={order.status} testId={T('status')} {...(statusLabel ? { label: statusLabel } : {})} />
+          <ModeBadge mode={order.mode} deliveryBy={order.deliveryBy} />
+          {direct ? <TestOrderBadge testId={T('test-badge')} /> : null}
         </div>
         <p className="wb-text-caption" style={{ margin: 0 }}>
           {formatClock(arrivedAt(order))} · {formatElapsed(now - Date.parse(arrivedAt(order)))}
         </p>
-        <ReadyBy orderId={order.id} readyByAt={order.readyByAt} now={now} />
+        {ownDelivery ? null : <ReadyBy orderId={order.id} readyByAt={order.readyByAt} now={now} />}
       </div>
 
       {error ? (
@@ -160,10 +201,19 @@ function Body({ order, online }: { order: StoreOrder; online: boolean }) {
                 {step.label}
               </Button>
             ) : null}
+            {canMarkAbsent ? (
+              <Button size="lg" variant="secondary" onClick={() => setDialog('absent')} disabled={busy || !online} data-testid={T('absent')}>
+                Cliente ausente
+              </Button>
+            ) : null}
             <ActionMenu label="Mais ações do pedido" actions={more} testId={T('more')} />
           </div>
         )}
       </div>
+
+      {ownDelivery && order.status === 'out_for_delivery' ? (
+        <Banner tone="info" testId={T('own-delivery-hint')}>Na entrega, peça o código de 4 números que aparece no app do cliente e toque em “Confirmar entrega”.</Banner>
+      ) : null}
 
       {order.logistics ? (
         <section className={s.block} aria-labelledby="blk-logistics" data-testid={T('logistics')}>
@@ -224,7 +274,9 @@ function Body({ order, online }: { order: StoreOrder; online: boolean }) {
         </ul>
       </section>
 
-      {values ? (
+      {values && direct ? (
+        countsCommission(order.status) ? <SimulatedValues values={values} /> : null
+      ) : values ? (
         <section className={s.block} aria-labelledby="blk-values" data-testid={T('summary')}>
           <h2 id="blk-values" className="wb-text-title2">Valores</h2>
           <dl className={s.sum}>
@@ -268,10 +320,11 @@ function Body({ order, online }: { order: StoreOrder; online: boolean }) {
       {dialog === 'ready' ? <ReadyDialog order={order} onClose={() => setDialog(null)} /> : null}
       {dialog === 'complete' ? <CompleteDialog order={order} onClose={() => setDialog(null)} /> : null}
       {dialog === 'refuse' ? <RejectDialog order={order} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'absent' ? <AbsentDialog order={order} onClose={() => setDialog(null)} /> : null}
       {dialog === 'cancel' ? (
         <ReasonDialog
           title={`Cancelar o pedido ${order.number}?`}
-          description="O cliente recebe o valor de volta e o cancelamento conta no índice da sua loja."
+          description={direct ? 'O cliente é avisado. Nada foi cobrado. O cancelamento conta no índice da sua loja.' : 'O cliente recebe o valor de volta e o cancelamento conta no índice da sua loja.'}
           minReason={3}
           confirmLabel="Cancelar pedido"
           destructive

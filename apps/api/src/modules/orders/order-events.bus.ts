@@ -12,6 +12,10 @@ export interface OrderEvent {
   actor: OrderActor;
   reason: string | null;
   at: Date;
+  /** Pedido sem pagamento no app (ADR-021): os textos não podem falar em pago nem em estorno (WB-400 C8). */
+  direct?: boolean;
+  /** SEC-235: a falta registrada neste encerramento; `blockedInStore` = o cliente deixou de poder pedir nesta loja. */
+  absence?: { reason: 'pickup_expired' | 'nobody_home'; blockedInStore: boolean };
   /** Mudança da corrida de entrega que acompanha o pedido (L.3): o cliente é avisado mesmo com o mesmo estado do pedido. */
   delivery?: { id: string; status: string };
   /** Aviso avulso ao cliente (RN-19): atraso (1 push por pedido) e compensação concedida. */

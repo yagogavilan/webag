@@ -24,8 +24,6 @@ async function main(): Promise<void> {
       adminPassword: process.env.SEED_ADMIN_PASSWORD,
       log: (message) => console.log(`[seed] ${message}`),
     });
-    // HIP-C01 (DEC-039f): comissão padrão de 15% no seed do CLI (fora dos testes). Só troca o 10% de fábrica que ninguém editou.
-    await db.update(schema.parameters).set({ value: 15 }).where(and(eq(schema.parameters.key, 'comissao_padrao_pct'), eq(schema.parameters.value, 10), isNull(schema.parameters.updatedBy)));
     // Ondas 2 e seguintes: dados fictícios (lojas, clientes, pedidos). NUNCA em produção (DEC-030d, I10): não há flag que libere.
     const production = process.env.NODE_ENV === 'production';
     if (production) {
@@ -41,6 +39,9 @@ async function main(): Promise<void> {
         publicUrl: process.env.S3_PUBLIC_URL ?? 'http://localhost:9000/webag-public',
         forcePathStyle: process.env.S3_FORCE_PATH_STYLE !== 'false',
       });
+      // SEC-234: o teste fechado nasce ligado (produção). Em desenvolvimento o cadastro fica aberto, para o app e os scripts criarem contas.
+      // Só mexe enquanto ninguém alterou a flag no painel.
+      await db.update(schema.featureFlags).set({ enabled: false }).where(and(eq(schema.featureFlags.key, 'teste_fechado'), isNull(schema.featureFlags.updatedBy)));
       await seedLogistics(db, (message) => console.log(`[seed] ${message}`)); // hipótese de tabela de frete: só dev/staging (DEC-036)
       // Horário da demonstração (BUG-026, DEC-069): `always_open` (padrão) deixa lojas E logística abertas 24 h todos os dias, para quem clona e
       // roda à noite ou no fim de semana poder comprar; `realistic` mantém o horário real (lojas e logística 09:00-20:00, seg a sáb). SÓ aqui, no

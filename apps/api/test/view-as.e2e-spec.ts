@@ -275,6 +275,7 @@ describe('Ver como o lojista (WB-352)', () => {
       expect(everything(normal)).toContain(BAIT.cancelReason);
 
       const exchange = (await viewGet(superAdmin, `/v1/stores/${shop.store.id}/exchanges/${exchangeId}`, view.token).expect(200)).body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(exchange.settlement).toBe('in_app');
       expect(exchange).not.toHaveProperty('description');
       expect(exchange).not.toHaveProperty('photos');
       expect(exchange).not.toHaveProperty('refund');

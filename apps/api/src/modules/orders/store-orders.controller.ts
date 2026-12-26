@@ -17,9 +17,10 @@ const listSchema = z.strictObject({
   limit: limitQuery,
 });
 const reasonSchema = z.strictObject({ reason: z.string().trim().min(3).max(200) });
+const cancelSchema = z.strictObject({ reason: z.string().trim().min(3).max(200), customerAbsent: z.boolean().optional() });
 const statusSchema = z.strictObject({
-  // DEC-036: na entrega Webag a loja só chega a `ready_for_collection`; saída e entrega são da logística.
-  status: z.enum(['in_preparation', 'ready_for_collection', 'ready_for_pickup', 'delivered']),
+  // DEC-036: na entrega Webag a loja só chega a `ready_for_collection`; `out_for_delivery` e `delivered` de entrega são só da entrega própria da loja (ADR-021).
+  status: z.enum(['in_preparation', 'ready_for_collection', 'ready_for_pickup', 'out_for_delivery', 'delivered']),
   pickupCode: z.string().regex(/^\d{4,6}$/).optional(),
   /** Só em `ready_for_collection` (WB-229 C2). */
   volumes: z.number().int().min(1).max(99).optional(),
@@ -148,9 +149,9 @@ export class StoreOrdersController {
   @HttpCode(200)
   @RateLimit(WRITE)
   @Post(':orderId/cancel')
-  async cancel(@CurrentPrincipal() p: Principal, @Param('storeId') storeId: string, @Param('orderId') orderId: string, @Body(new ZodPipe(reasonSchema)) body: z.infer<typeof reasonSchema>) {
+  async cancel(@CurrentPrincipal() p: Principal, @Param('storeId') storeId: string, @Param('orderId') orderId: string, @Body(new ZodPipe(cancelSchema)) body: z.infer<typeof cancelSchema>) {
     const id = uuidParam(storeId);
-    await this.orders.cancel(id, orderIdParam(orderId), p.userId, body.reason);
+    await this.orders.cancel(id, orderIdParam(orderId), p.userId, body.reason, body.customerAbsent === true);
     return this.orders.get(id, orderId, await this.showValues(p.userId, id));
   }
 }

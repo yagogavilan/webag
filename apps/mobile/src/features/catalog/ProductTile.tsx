@@ -1,4 +1,4 @@
-import type { BrowseProductItem, ProductCard } from '@webag/shared';
+import type { BrowseProductItem, ProductCard, Rating } from '@webag/shared';
 import { StyleSheet, View } from 'react-native';
 import { Badge } from '../../components/Badge';
 import { RemoteImage } from '../../components/RemoteImage';
@@ -21,6 +21,7 @@ export interface ProductTileData {
   originalCents?: number | null;
   discountPercent?: number | null;
   storeName?: string;
+  storeRating?: Rating | null;
   /** Selo: esgotado, indisponível ou loja fechada (o produto abre normalmente, só não vai ao pedido). */
   state?: 'soldOut' | 'unavailable' | 'closed' | null;
   closedText?: string;
@@ -35,6 +36,7 @@ export function fromProductCard(p: ProductCard): ProductTileData {
     originalCents: p.originalPrice?.amount ?? null,
     discountPercent: p.discountPercent,
     storeName: p.store.name,
+    storeRating: p.store.rating ?? null,
     state: p.store.open ? null : 'closed',
     closedText: closedLabel(p.store.opensAt),
   };

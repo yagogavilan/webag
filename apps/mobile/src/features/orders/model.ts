@@ -44,6 +44,91 @@ export const FAILED_STATUSES: readonly OrderStatus[] = ['cancelled', 'refused', 
 export const isActive = (status: OrderStatus): boolean => ACTIVE_STATUSES.includes(status);
 export const isFailed = (status: OrderStatus): boolean => FAILED_STATUSES.includes(status);
 
+/** Pedido sem pagamento no app (ADR-021): a própria loja entrega ou o cliente retira; nada é cobrado nem estornado. */
+export const isDirectOrder = (order: { settlement?: Order['settlement']; payment?: Pick<Order['payment'], 'method'> | null }): boolean =>
+  // `settlement` é o campo do contrato 0.8.0; o método cobre respostas sem ele
+  order.settlement ? order.settlement === 'direct' : order.payment?.method === 'on_delivery';
+
+/** Título do acompanhamento no modo direto (spec v1.2 §6.4), sem citar motoboy; estados de encerramento usam o rótulo padrão. */
+export function directTitle(status: OrderStatus, mode: Order['mode']): string {
+  switch (status) {
+    case 'received':
+      return t('direct.titleReceived');
+    case 'accepted':
+      return t('direct.titleAccepted');
+    case 'in_preparation':
+    case 'ready_for_collection':
+      return t('direct.titlePreparing');
+    case 'out_for_delivery':
+      return t('direct.titleOnTheWay');
+    case 'ready_for_pickup':
+      return t('direct.titleReady');
+    case 'delivered':
+      return mode === 'pickup' ? t('direct.titlePickedUp') : t('direct.titleDelivered');
+    default:
+      return presentStatus(status).label;
+  }
+}
+
+export const DIRECT_STEPS = 4;
+
+/** Etapa 1 a 4 do modo direto (0 = encerrado sem entrega). */
+export function directStepOf(status: OrderStatus): number {
+  switch (status) {
+    case 'received':
+    case 'accepted':
+      return 1;
+    case 'in_preparation':
+    case 'ready_for_collection':
+      return 2;
+    case 'out_for_delivery':
+    case 'ready_for_pickup':
+      return 3;
+    case 'delivered':
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+export function directStepName(status: OrderStatus, mode: Order['mode']): string {
+  const pickup = mode === 'pickup';
+  switch (directStepOf(status)) {
+    case 1:
+      return status === 'received' ? t('direct.nameSent') : t('direct.nameConfirmed');
+    case 2:
+      return t('direct.namePreparing');
+    case 3:
+      return pickup ? t('direct.nameReady') : t('direct.nameOnTheWay');
+    case 4:
+      return pickup ? t('direct.namePickedUp') : t('direct.nameDelivered');
+    default:
+      return presentStatus(status).label;
+  }
+}
+
+/** Linha do tempo de 4 etapas do modo direto. A 1ª vira "Pedido confirmado" quando a loja aceita. */
+function directTimeline(order: Pick<Order, 'status' | 'mode' | 'timeline'>): TimelineStep[] {
+  const pickup = order.mode === 'pickup';
+  const at = (s: OrderStatus): string | null => order.timeline.find((e) => e.status === s)?.at ?? null;
+  const steps: { status: OrderStatus; label: string; at: string | null }[] = [
+    { status: 'received', label: order.status === 'received' ? t('direct.titleReceived') : t('direct.titleAccepted'), at: at('accepted') ?? at('received') },
+    { status: 'in_preparation', label: t('direct.titlePreparing'), at: at('in_preparation') },
+    { status: pickup ? 'ready_for_pickup' : 'out_for_delivery', label: pickup ? t('direct.titleReady') : t('direct.titleOnTheWay'), at: at(pickup ? 'ready_for_pickup' : 'out_for_delivery') },
+    { status: 'delivered', label: pickup ? t('direct.titlePickedUp') : t('direct.titleDelivered'), at: at('delivered') },
+  ];
+  const failed = isFailed(order.status);
+  const current = failed ? steps.reduce((last, s, i) => (s.at ? i : last), -1) : directStepOf(order.status) - 1;
+  return steps.map((step, index) => {
+    let state: StepState;
+    if (failed) state = index <= current ? 'done' : 'upcoming';
+    else if (order.status === 'delivered' || index < current) state = 'done';
+    else if (index === current) state = 'current';
+    else state = 'upcoming';
+    return { ...step, state };
+  });
+}
+
 /** Estado em que o pagamento ainda pode ser feito. */
 export const isAwaitingPayment = (order: Pick<Order, 'status'>): boolean => order.status === 'awaiting_payment';
 
@@ -59,7 +144,8 @@ export interface TimelineStep {
 }
 
 /** Passos da linha do tempo. Entrega: 6 (inclui "Aguardando motoboy"); retirada: 5 ("Pronto para retirada"). */
-export function timelineSteps(order: Pick<Order, 'status' | 'mode' | 'timeline'>): TimelineStep[] {
+export function timelineSteps(order: Pick<Order, 'status' | 'mode' | 'timeline'> & { payment?: Pick<Order['payment'], 'method'> | null }): TimelineStep[] {
+  if (isDirectOrder(order)) return directTimeline(order);
   const path: OrderStatus[] =
     order.mode === 'pickup'
       ? ['received', 'accepted', 'in_preparation', 'ready_for_pickup', 'delivered']

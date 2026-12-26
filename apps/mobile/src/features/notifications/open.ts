@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export interface PushTarget {
   campaignId: string | null;
   /** Rota interna já validada (nunca uma URL vinda do push: SEC-126). */
-  route: { pathname: '/order/[id]' | '/exchange/[id]'; params: { id: string } } | null;
+  route: { pathname: '/order/[id]' | '/exchange/[id]' | '/store/[id]'; params: { id: string; notice?: string } } | null;
 }
 
 /**
@@ -21,13 +21,22 @@ export function parsePushData(data: unknown): PushTarget {
   const id = (v: unknown): string | null => (typeof v === 'string' && UUID.test(v) ? v : null);
   const orderId = id(d.orderId);
   const exchangeId = id(d.exchangeId);
+  // Novidade de loja (WB-415): `{ type: 'store_notice', storeId, noticeId }` abre a loja com o aviso
+  const storeId = d.type === 'store_notice' ? id(d.storeId) : null;
+  const noticeId = storeId ? id(d.noticeId) : null;
   return {
     campaignId: id(d.campaignId),
-    route: orderId ? { pathname: '/order/[id]', params: { id: orderId } } : exchangeId ? { pathname: '/exchange/[id]', params: { id: exchangeId } } : null,
+    route: orderId
+      ? { pathname: '/order/[id]', params: { id: orderId } }
+      : exchangeId
+        ? { pathname: '/exchange/[id]', params: { id: exchangeId } }
+        : storeId && noticeId
+          ? { pathname: '/store/[id]', params: { id: storeId, notice: noticeId } }
+          : null,
   };
 }
 
-/** Toque na notificação: conta a abertura da campanha (`POST /v1/me/push-campaigns/{id}/opened`) e abre a tela do pedido ou da troca. */
+/** Toque na notificação: conta a abertura da campanha (`POST /v1/me/push-campaigns/{id}/opened`) e abre a tela do pedido, da troca ou a loja do aviso. */
 export function usePushOpenHandler(): void {
   const router = useRouter();
   const session = useSession();

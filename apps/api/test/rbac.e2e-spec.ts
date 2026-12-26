@@ -57,6 +57,8 @@ const ROUTE_BY_PERMISSION: Record<AdminPermission, { method: 'get'; path: string
   'exchanges:read': { method: 'get', path: '/v1/admin/exchange-requests' },
   'exchanges:waive-fee': null,
   'privacy:manage': { method: 'get', path: '/v1/admin/privacy-requests' },
+  'store-notices:read': { method: 'get', path: '/v1/admin/store-notices/stores' },
+  'store-notices:write': null,
   'help:read': { method: 'get', path: '/v1/admin/help/faqs' },
   'help:write': null,
   'marketing:push': { method: 'get', path: '/v1/admin/push/campaigns' },
@@ -87,6 +89,8 @@ const ROUTE_BY_PERMISSION: Record<AdminPermission, { method: 'get'; path: string
   'store-history:export': null,
   'view-as:open': null,
   'analytics:read': null,
+  'coupons:activate': null, // v1.1 R2: sem rota até a R2.2
+  'dashboards:read': null, // v1.1 R2: sem rota até a R2.3
 };
 
 describe('RBAC (SEC-020, SEC-021, WB-100 C4/C5, SEC-014)', () => {
@@ -120,18 +124,22 @@ describe('RBAC (SEC-020, SEC-021, WB-100 C4/C5, SEC-014)', () => {
         'GET /health',
         'GET /health/ready',
         'GET /v1/banners',
+        'GET /v1/browse/notices/:noticeId',
         'GET /v1/browse/products/:productId',
         'GET /v1/browse/products/:productId/reviews',
         'GET /v1/browse/stores/:storeId',
+        'GET /v1/browse/stores/:storeId/notices',
         'GET /v1/browse/stores/:storeId/products',
         'GET /v1/browse/stores/:storeId/reviews',
         'GET /v1/categories',
         'GET /v1/category-templates',
+        'GET /v1/config/app-version',
         'GET /v1/config/flags',
         'GET /v1/config/maintenance',
         'GET /v1/card-intents/:token',
         'GET /v1/data-exports/download/:token',
         'GET /v1/legal/:type',
+        'GET /v1/promo-pages/:pageId',
         'GET /v1/help',
         'GET /v1/home',
         'GET /v1/regions',

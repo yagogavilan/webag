@@ -2,6 +2,22 @@ packages:
   - apps/*
   - packages/*
 
+# SEC-244: DoS do gateway Socket.IO (GHSA-v775-f652-7rv6, GHSA-c8pq-854x-25q2, GHSA-37g9-w4hg-h9qr). Remover quando o socket.io já trouxer estas versões.
+# `ws` 7.x (Metro/React Native, só em desenvolvimento) fica como está.
+overrides:
+  'engine.io@<6.6.13': '>=6.6.13 <7'
+  'ws@>=8.0.0 <8.23.0': '>=8.23.0 <9'
+  # BUG-061 (SEC-085): avisos Altos/Críticos com correção publicada. Remover cada linha quando o pai já pedir a versão corrigida.
+  # cross-spawn: argon2 > cross-env (produção) e eslint/expo (desenvolvimento). GHSA-ghv9-86vm-4v8m, m6qr-m48x-3xhh, w3gc-668g-rf8f.
+  'cross-spawn@>=7.0.0 <7.1.1': '>=7.1.1 <8'
+  # domutils: react-native-svg > css-select. GHSA-42h4-gpjh-8xhf, 67qx-9g9r-35qr. A 4.x é só ESM; o app só importa a entrada principal
+  # do react-native-svg (sem `react-native-svg/css`, único caminho que carrega o css-select). Atenção: a 4.x não exporta mais `isTag`, então
+  # o adaptador padrão do css-select 5 quebra; o react-native-svg passa o adaptador dele (conferido em src/css/css.tsx).
+  'domutils@<4.1.0': '>=4.1.0 <5'
+  # Só desenvolvimento: minimatch (@nestjs/cli) e parse5 (jest-expo > jsdom; a 8.x é só ESM, carregada pelo Node >= 22.12).
+  'minimatch@>=11.0.0 <11.0.7': '>=11.0.7 <12'
+  'parse5@>=7.0.0 <8.1.1': '>=8.1.1 <9'
+
 auditConfig:
   ignoreCves:
     - CVE-2026-112366

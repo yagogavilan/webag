@@ -40,6 +40,8 @@ export const GEOCODING_PROVIDER = Symbol('GEOCODING_PROVIDER');
  * pelos dígitos do CEP (até ~1,5 km), sem rede. Coordenadas dos centros: [HIPÓTESE] aproximadas, conferir no mapa.
  */
 const CITY_CENTERS: { prefix: string; city: string; lat: number; lng: number; hoods: string[] }[] = [
+  // Cajamar usa 07750-000 a 07799-999 e Caieiras 07700-000 a 07749-999 [HIPÓTESE: faixas dos Correios]; os prefixos de Cajamar vêm antes de '077'.
+  ...['0775', '0776', '0777', '0778', '0779'].map((prefix) => ({ prefix, city: 'Cajamar', lat: -23.356, lng: -46.8767, hoods: ['Centro', 'Jordanésia', 'Polvilho', 'Ponunduva'] })),
   { prefix: '079', city: 'Francisco Morato', lat: -23.2811, lng: -46.7452, hoods: ['Centro', 'Jardim Alegria', 'Vila Rosa', 'Jardim Dos Eucaliptos', 'Jardim Santa Rita'] },
   { prefix: '078', city: 'Franco da Rocha', lat: -23.3216, lng: -46.7263, hoods: ['Centro', 'Vila Rosalina', 'Jardim Luciana', 'Vila Lanfranchi'] },
   { prefix: '077', city: 'Caieiras', lat: -23.3640, lng: -46.7407, hoods: ['Centro', 'Laranjeiras', 'Jardim São Judas'] },

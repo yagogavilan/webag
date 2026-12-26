@@ -3,7 +3,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { errors } from '../../platform/http/app-error.js';
-import { AuditService, ParametersService } from '../admin/index.js';
+import { AuditService, FeatureFlagsService, ParametersService } from '../admin/index.js';
 import { logisticsPauses } from './db/schema.js';
 import { endsBeforeClosing, isLogisticsOpen, nextLogisticsOpening, type LogisticsDays } from './domain/hours.js';
 
@@ -26,6 +26,7 @@ export class LogisticsAvailabilityService {
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly params: ParametersService,
     private readonly audit: AuditService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   /**
@@ -41,6 +42,8 @@ export class LogisticsAvailabilityService {
    * UMA vez em vez de uma por combinação (eram ~130 consultas por cálculo da home).
    */
   async statusWith(pauses: readonly (typeof logisticsPauses.$inferSelect)[], cityId: string | null, now = new Date(), arriveByMin?: number): Promise<LogisticsStatus> {
+    // ADR-021 / DEC-148: no modo direto quem entrega é a própria loja; horário e pausa do motoboy da Webag não se aplicam (valem o horário e a pausa da loja).
+    if (!(await this.flags.paymentInApp())) return { open: true, closedBy: null, opensAt: null, pauseReason: null };
     const pause = pauses.find((p) => p.cityId === null || p.cityId === cityId);
     if (pause) return { open: false, closedBy: 'PAUSED', opensAt: null, pauseReason: pause.reason };
     const hours = { window: String(await this.params.get('logistica_horario')), days: String(await this.params.get('logistica_dias')) as LogisticsDays };

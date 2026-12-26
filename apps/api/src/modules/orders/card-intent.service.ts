@@ -6,7 +6,7 @@ import type { Env } from '../../platform/config/env.js';
 import { decryptSecret, encryptSecret, randomToken, sha256Hex } from '../../platform/crypto/crypto.js';
 import { errors } from '../../platform/http/app-error.js';
 import { REDIS } from '../../platform/redis/redis.module.js';
-import { MaintenanceService, ParametersService } from '../admin/index.js';
+import { FeatureFlagsService, MaintenanceService, ParametersService } from '../admin/index.js';
 import { PrincipalService } from '../identity/index.js';
 import { OrdersService, type CreateOrderInput } from './orders.service.js';
 
@@ -41,6 +41,7 @@ export class CardIntentService {
     private readonly orders: OrdersService,
     private readonly params: ParametersService,
     private readonly maintenance: MaintenanceService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   private key(token: string): string {
@@ -49,6 +50,7 @@ export class CardIntentService {
 
   async create(principal: Principal, input: CardIntentInput) {
     await this.maintenance.assertNewOrdersAllowed(); // WB-121: não manda o cliente à página do cartão para o pedido ser recusado
+    if (!(await this.flags.paymentInApp())) throw errors.conflict('PAYMENT_UNAVAILABLE', 'Forma de pagamento indisponível', 'Nesta fase você paga na entrega ou na retirada, direto à loja.');
     const token = randomToken(32);
     const expiresAt = new Date(Date.now() + CARD_INTENT_TTL_SECONDS * 1000);
     const { payerDocument, ...rest } = input;

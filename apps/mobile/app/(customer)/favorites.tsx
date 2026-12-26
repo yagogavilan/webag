@@ -3,24 +3,24 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { Favorite } from '@webag/shared';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { fetchFavorites } from '../../src/api/catalog-api';
 import { useSession } from '../../src/api/session';
-import { Badge } from '../../src/components/Badge';
 import { Button } from '../../src/components/Button';
 import { Header } from '../../src/components/Header';
 import { Heart } from '../../src/components/icons';
 import { IconButton } from '../../src/components/IconButton';
-import { RemoteImage } from '../../src/components/RemoteImage';
 import { Screen } from '../../src/components/Screen';
 import { Segmented } from '../../src/components/Segmented';
 import { Skeleton } from '../../src/components/Skeleton';
 import { EmptyState, ErrorState } from '../../src/components/StateViews';
-import { Text } from '../../src/components/Text';
 import { useToast } from '../../src/components/Toast';
-import { logoFallback } from '../../src/features/catalog/image';
 import { ProductTile } from '../../src/features/catalog/ProductTile';
-import { coverColor } from '../../src/features/catalog/StoreRow';
+import { useDeliveryPoint } from '../../src/features/catalog/queries';
+import { FavoriteStoreRow } from '../../src/features/favorites/FavoriteStoreRow';
+import { FollowLine } from '../../src/features/notices/FollowLine';
+import { useFollowedIds } from '../../src/features/notices/hooks';
+import { usePushPermission } from '../../src/features/notices/usePushPermission';
 import { useSetFavorite, type FavoriteKind } from '../../src/features/favorites/hooks';
 import { t } from '../../src/i18n';
 import { useOnline } from '../../src/lib/useOnline';
@@ -39,24 +39,34 @@ export default function FavoritesScreen() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const mutation = useSetFavorite();
   const authed = session.status === 'authenticated';
+  const point = useDeliveryPoint();
+  const followed = useFollowedIds(kind === 'store');
+  const push = usePushPermission(authed && (followed.data?.size ?? 0) > 0);
 
+  // Com o ponto do endereço, a lista já vem com aberta/fechada, nota, distância e entrega (contrato 0.8.0)
   const query = useInfiniteQuery({
-    queryKey: ['favorites', 'list', kind],
-    queryFn: ({ pageParam }) => fetchFavorites({ kind, limit: 20, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryKey: ['favorites', 'list', kind, point?.lat ?? null, point?.lng ?? null],
+    queryFn: ({ pageParam }) => fetchFavorites({ kind, limit: 20, ...(point ? { lat: point.lat, lng: point.lng } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: '' as string,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: authed,
     staleTime: 60_000,
   });
 
-  const items = useMemo(
-    () =>
-      (query.data?.pages.flatMap((p) => p.data) ?? []).filter((f) => {
-        const id = f.kind === 'store' ? f.store?.id : f.product?.id;
-        return id !== undefined && !hidden.has(`${f.kind}:${id}`);
-      }),
-    [query.data, hidden],
-  );
+  const items = useMemo(() => {
+    const visible = (query.data?.pages.flatMap((p) => p.data) ?? []).filter((f) => {
+      const id = f.kind === 'store' ? f.store?.id : f.product?.id;
+      return id !== undefined && !hidden.has(`${f.kind}:${id}`);
+    });
+    if (kind !== 'store') return visible;
+    // Abertas primeiro, depois fechadas, sem informação e, por último, as indisponíveis (a ordem da API se mantém em cada grupo)
+    const rank = (f: Favorite): number => {
+      if (f.unavailable) return 3;
+      if (f.store?.open === true) return 0;
+      return f.store?.open === false ? 1 : 2;
+    };
+    return [...visible].sort((a, b) => rank(a) - rank(b));
+  }, [query.data, hidden, kind]);
 
   const columns = width >= 600 ? 3 : 2;
   const tile = Math.floor((Math.min(width, 720) - theme.layout.screenPaddingX * 2 - GAP * (columns - 1)) / columns);
@@ -72,6 +82,11 @@ export default function FavoritesScreen() {
   const remove = (f: Favorite) => {
     const id = f.kind === 'store' ? f.store?.id : f.product?.id;
     if (!id) return;
+    // Sem rede a mutação ficaria na fila e o item sumiria sem certeza: avisa e não muda nada
+    if (!online) {
+      toast.show(t('favorites.offlineRemove'));
+      return;
+    }
     const key = `${f.kind}:${id}`;
     setHiddenKey(key, true);
     mutation.mutate(
@@ -79,7 +94,7 @@ export default function FavoritesScreen() {
       {
         onError: () => setHiddenKey(key, false),
         onSuccess: () =>
-          toast.show(t('favorites.removed'), {
+          toast.show(f.kind === 'store' && followed.data?.has(id) ? t('notices.keptOn') : t('favorites.removed'), {
             label: t('favorites.undo'),
             onPress: () => {
               setHiddenKey(key, false);
@@ -115,13 +130,21 @@ export default function FavoritesScreen() {
     );
   } else if (items.length === 0) {
     body = (
-      <EmptyState actionLabel={t('favorites.emptyAction')} icon={Heart} onAction={() => router.replace('/')} testID="favorites.empty" text={t('favorites.emptyText')} title={t('favorites.emptyTitle')} />
+      <EmptyState
+        actionLabel={kind === 'store' ? t('home.shortcutStores') : t('favorites.emptyAction')}
+        icon={Heart}
+        onAction={() => router.replace('/')}
+        testID="favorites.empty"
+        text={kind === 'store' ? undefined : t('favorites.emptyText')}
+        title={kind === 'store' ? t('favorites.emptyStoresTitle') : t('favorites.emptyTitle')}
+      />
     );
   } else {
     body = (
       <FlashList
         contentContainerStyle={styles.pad}
         data={items}
+        extraData={`${followed.dataUpdatedAt}-${push.status}`}
         key={`${kind}-${columns}`}
         keyExtractor={(f) => (f.kind === 'store' ? `s-${f.store?.id}` : `p-${f.product?.id}`)}
         numColumns={kind === 'product' ? columns : 1}
@@ -131,24 +154,17 @@ export default function FavoritesScreen() {
         onEndReachedThreshold={0.6}
         renderItem={({ item }) =>
           item.kind === 'store' && item.store ? (
-            <View style={styles.storeRow}>
-              <Pressable
-                accessibilityLabel={`${item.store.name}${item.unavailable ? `, ${t('favorites.unavailable')}` : ''}`}
-                accessibilityRole="button"
-                onPress={() => router.push(`/store/${item.store?.id}`)}
-                style={styles.storeMain}
-                testID={`favorites.item-${item.store.id}`}
-              >
-                <RemoteImage fallback={logoFallback(item.store.name, coverColor(item.store.id))} height={theme.size.avatarMd} urls={item.store.logo.urls} width={theme.size.avatarMd} />
-                <View style={styles.flex}>
-                  <Text numberOfLines={1} variant="bodyStrong">
-                    {item.store.name}
-                  </Text>
-                  {item.unavailable ? <Badge label={t('favorites.unavailable')} /> : null}
-                </View>
-              </Pressable>
-              <IconButton color={theme.color.feedback.danger.base} icon={Heart} label={t('favorites.remove', { name: item.store.name })} onPress={() => remove(item)} testID={`favorites.remove-${item.store.id}`} weight="fill" />
-            </View>
+            <FavoriteStoreRow
+              favorite={item}
+              follow={
+                followed.data && (!item.unavailable || followed.data.has(item.store.id)) ? (
+                  <FollowLine following={followed.data.has(item.store.id)} onPushStatus={push.setStatus} pushStatus={push.status} store={{ id: item.store.id, name: item.store.name }} />
+                ) : null
+              }
+              hasPoint={point !== null}
+              onOpen={() => router.push(`/store/${item.store?.id}`)}
+              onRemove={() => remove(item)}
+            />
           ) : item.product ? (
             <View style={styles.cell}>
               <View>
@@ -204,8 +220,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   tabs: { paddingHorizontal: theme.layout.screenPaddingX, paddingBottom: theme.space[3] },
   pad: { paddingHorizontal: theme.layout.screenPaddingX, paddingBottom: theme.space[8] },
-  storeRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space[2], minHeight: 72, borderBottomWidth: theme.borderWidth.hairline, borderBottomColor: theme.color.border.subtle },
-  storeMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: theme.space[3], paddingVertical: theme.space[3] },
   cell: { paddingBottom: theme.space[4], alignItems: 'center' },
   heart: { position: 'absolute', top: theme.space[1], right: theme.space[1] },
 });

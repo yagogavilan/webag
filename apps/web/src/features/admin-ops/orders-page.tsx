@@ -35,7 +35,7 @@ export function AdminOrdersPage({ initialUserId, initialStoreId }: { initialUser
   const [q, setQ] = useState('');
   const [statusId, setStatusId] = useState('all');
   const [mode, setMode] = useState<'' | 'delivery' | 'pickup'>('');
-  const [payment, setPayment] = useState<'' | 'pix' | 'card'>('');
+  const [payment, setPayment] = useState<'' | 'pix' | 'card' | 'on_delivery'>('');
   const [city, setCity] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -93,9 +93,10 @@ export function AdminOrdersPage({ initialUserId, initialStoreId }: { initialUser
           <option value="pickup">Retirada</option>
         </SelectField>
         <SelectField label="Pagamento" value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)} data-testid={T('payment')}>
-          <option value="">PIX e cartão</option>
+          <option value="">Todos</option>
           <option value="pix">PIX</option>
           <option value="card">Cartão</option>
+          <option value="on_delivery">Direto à loja (teste)</option>
         </SelectField>
         <TextField label="Cidade da loja" value={city} onChange={(e) => setCity(e.target.value.slice(0, 80))} autoComplete="off" data-testid={T('city')} />
         <TextField label="De" type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid={T('from')} />

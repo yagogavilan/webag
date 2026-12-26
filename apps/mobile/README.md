@@ -43,6 +43,14 @@ maestro test apps/mobile/e2e                            # E2E: precisa de aparel
 - Medidor de senha local e leve (sem zxcvbn, que pesa no Android de entrada); quem decide é o servidor.
 - Endereços ficam no aparelho até o contrato ter `/v1/me/addresses`.
 
+## Teste fechado (v1.2)
+
+- **Modo sem pagamento (ADR-021):** o app obedece a `Cart.paymentOptions`. Com `on_delivery` mostra "Revisar pedido" sem pagamento; com `pix`/`card`, o checkout da 1.0. Nada muda no app quando o admin ligar o pagamento.
+- **Atualize o app:** ao abrir, `GET /v1/config/app-version` com `expo.version` (`app.config.ts`). Aumente `version` a cada build distribuído e ajuste a mínima no admin.
+- **Push no Android (FCM):** crie o projeto no Firebase (gratuito) com o pacote `br.com.webag.app`, baixe o `google-services.json` e **não** o coloque no git. No EAS: `eas env:create --name GOOGLE_SERVICES_JSON --type file --visibility secret --value ./google-services.json --environment preview` (repita para `production`). Para o envio, a chave de conta de serviço FCM V1 vai nas credenciais do EAS (`eas credentials`, Android, "Google Service Account"), feito pelo dono da conta. Também é preciso `EAS_PROJECT_ID` (criado por `eas init`). O canal Android é `default`, o mesmo que a API envia.
+- **Push no iPhone:** a chave APNs é criada pelo EAS com a conta Apple Developer (`eas credentials`).
+- Push **não** funciona no Expo Go nem no navegador: precisa de build.
+
 ## Pagamento e tempo real (Onda 4 e 5)
 | Variável | Uso |
 |---|---|

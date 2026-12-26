@@ -146,5 +146,6 @@ export const serverCart = (over: Record<string, unknown> = {}) => ({
   summary: { subtotal: money(17980), delivery: money(500), deliveryEstimated: false, freeShipping: false, serviceFee: money(200), discount: money(0), total: money(18680), minimumTotalApplied: false, platformDiscountCapped: false, missingForMinimum: null },
   checkout: { canCheckout: true, blockers: [], opensAt: null },
   notices: [],
+  paymentOptions: ['pix', 'card'],
   ...over,
 });

@@ -57,6 +57,8 @@ export const stores = pgTable(
     addressState: varchar({ length: 2 }),
     lat: doublePrecision(),
     lng: doublePrecision(),
+    /** WB-421: de onde veio o ponto (geocodificador, aparelho do lojista ou admin); nulo sem ponto ou em loja anterior à v1.2. */
+    locationSource: text({ enum: ['geocoder', 'merchant', 'admin'] }),
     logoAssetId: uuid().references(() => mediaAssets.id),
     coverAssetId: uuid().references(() => mediaAssets.id),
     /** Onboarding (WB-054, RN-16). `slaStartedAt` já desconta o tempo parado em "correção pedida". */

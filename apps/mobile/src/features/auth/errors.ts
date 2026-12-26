@@ -18,3 +18,13 @@ export function weakPasswordMessage(error: ApiError): string {
   const fromField = error.fields.find((f) => f.field === 'password' || f.field === 'newPassword')?.message;
   return fromField ?? error.detail ?? t('password.tooCommon');
 }
+
+/**
+ * 429 de envio de código (`auth/email/correct` e `auth/email/resend`): 60 s entre envios e 5 por hora. O `code` é o mesmo,
+ * quem separa os dois é o `Retry-After`. A recusa 403 `NOT_INVITED` também gasta o intervalo de 60 s (DEC-167).
+ */
+export function codeLimitMessage(retryAfter: number | undefined, kind: 'resend' | 'correct'): string {
+  if (!retryAfter || retryAfter <= 60) return t('otp.waitMinute');
+  if (retryAfter <= 3600) return t(kind === 'resend' ? 'otp.tooManyResends' : 'email.correctLimit', { minutes: Math.ceil(retryAfter / 60) });
+  return t(kind === 'resend' ? 'otp.tooManyResendsLater' : 'email.correctLimitLater');
+}

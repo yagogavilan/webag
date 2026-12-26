@@ -1,4 +1,4 @@
-import { DEV_AUTH_HMAC_KEY, DEV_CODE_HMAC_KEY, DEV_JWT_ACCESS_SECRET, DEV_MFA_ENC_KEY, DEV_RECOVERY_HMAC_KEY, validateEnv } from './env.js';
+import { DEV_AUTH_HMAC_KEY, DEV_CODE_HMAC_KEY, DEV_COUPON_FRAUD_HMAC_KEY, DEV_JWT_ACCESS_SECRET, DEV_MFA_ENC_KEY, DEV_RECOVERY_HMAC_KEY, validateEnv } from './env.js';
 
 const base = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
@@ -61,6 +61,7 @@ describe('validateEnv', () => {
       CODE_HMAC_KEY: 'code-hmac-very-long-random-production-key-1111111111',
       RECOVERY_HMAC_KEY: 'recovery-hmac-very-long-random-production-key-2222222',
       MFA_ENC_KEY: 'yet-another-very-long-random-production-mfa-key-1234567890',
+      COUPON_FRAUD_HMAC_KEY: 'coupon-fraud-hmac-very-long-random-production-key-77777777',
       TRUST_PROXY: '1',
       API_PUBLIC_URL: 'https://api.webag.com.br',
       WEB_PUBLIC_URL: 'https://webag.com.br',
@@ -84,6 +85,15 @@ describe('validateEnv', () => {
       expect(() => validateEnv(prod)).not.toThrow();
     });
 
+    it('ADR-021: PAYMENT_PROVIDER=none sobe em produção sem NENHUMA credencial de pagamento; o fake segue recusado', () => {
+      const without = (keys: RegExp) => Object.fromEntries(Object.entries(prod).filter(([key]) => !keys.test(key)));
+      const noMp = without(/^MP_/);
+      expect(() => validateEnv({ ...noMp, PAYMENT_PROVIDER: 'none' })).not.toThrow();
+      expect(() => validateEnv({ ...noMp, PAYMENT_PROVIDER: 'fake' })).toThrow(/PAYMENT_PROVIDER/);
+      expect(() => validateEnv(noMp)).toThrow(/MP_ACCESS_TOKEN/); // mercadopago continua exigindo as chaves
+      expect(() => validateEnv(without(/^(MP_|PAYMENT_PROVIDER$)/))).toThrow(/PAYMENT_PROVIDER/); // o padrão é `fake`: esquecer a variável derruba o boot
+    });
+
     it('SEC-221: COOKIE_SECURE=true ou ausente sobe em produção; qualquer outro valor só é tolerado fora de produção', () => {
       expect(() => validateEnv({ ...prod, COOKIE_SECURE: 'true' })).not.toThrow();
       expect(() => validateEnv({ ...prod, NODE_ENV: 'development', COOKIE_SECURE: 'false' })).not.toThrow();
@@ -94,6 +104,14 @@ describe('validateEnv', () => {
       for (const nodeEnv of ['development', 'test']) expect(validateEnv({ ...base, NODE_ENV: nodeEnv, DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: '1000' }).DB_IDLE_IN_TRANSACTION_TIMEOUT_MS).toBe(1000);
     });
 
+    it('revisão v1.2 §9.7-2: armazenamento do próprio servidor (perfil storage-local) exige S3_INTERNAL_ENDPOINT; R2/S3 sobe sem ele', () => {
+      const local = { ...prod, STORAGE_DRIVER: 's3', COMPOSE_PROFILES: 'storage-local' };
+      for (const value of [undefined, '']) expect(() => validateEnv({ ...local, S3_INTERNAL_ENDPOINT: value })).toThrow(/S3_INTERNAL_ENDPOINT: .*storage-local/);
+      expect(() => validateEnv({ ...local, COMPOSE_PROFILES: 'tools,storage-local' })).toThrow(/S3_INTERNAL_ENDPOINT/);
+      expect(() => validateEnv({ ...local, S3_INTERNAL_ENDPOINT: 'http://storage:9000' })).not.toThrow();
+      for (const profiles of [undefined, '', 'tools']) expect(() => validateEnv({ ...prod, COMPOSE_PROFILES: profiles })).not.toThrow();
+    });
+
     it.each([
       ['JWT_ACCESS_SECRET igual ao de desenvolvimento', { JWT_ACCESS_SECRET: DEV_JWT_ACCESS_SECRET }, /JWT_ACCESS_SECRET/],
       ['JWT_ACCESS_SECRET curto', { JWT_ACCESS_SECRET: 'curto' }, /JWT_ACCESS_SECRET/],
@@ -101,6 +119,10 @@ describe('validateEnv', () => {
       ['MFA_ENC_KEY de desenvolvimento', { MFA_ENC_KEY: DEV_MFA_ENC_KEY }, /MFA_ENC_KEY/],
       ['CODE_HMAC_KEY de desenvolvimento', { CODE_HMAC_KEY: DEV_CODE_HMAC_KEY }, /CODE_HMAC_KEY/],
       ['RECOVERY_HMAC_KEY de desenvolvimento', { RECOVERY_HMAC_KEY: DEV_RECOVERY_HMAC_KEY }, /RECOVERY_HMAC_KEY/],
+      ['COUPON_FRAUD_HMAC_KEY de desenvolvimento (Q10)', { COUPON_FRAUD_HMAC_KEY: DEV_COUPON_FRAUD_HMAC_KEY }, /COUPON_FRAUD_HMAC_KEY/],
+      ['COUPON_FRAUD_HMAC_KEY igual à AUTH_HMAC_KEY (Q10)', { COUPON_FRAUD_HMAC_KEY: 'another-very-long-random-production-hmac-key-9876543210' }, /COUPON_FRAUD_HMAC_KEY/],
+      ['COUPON_FRAUD_HMAC_KEY curta (Q10)', { COUPON_FRAUD_HMAC_KEY: 'curta' }, /COUPON_FRAUD_HMAC_KEY/],
+      ['COUPON_FRAUD_HMAC_KEY_PREVIOUS igual à atual (Q10)', { COUPON_FRAUD_HMAC_KEY_PREVIOUS: 'coupon-fraud-hmac-very-long-random-production-key-77777777' }, /COUPON_FRAUD_HMAC_KEY_PREVIOUS/],
       ['CODE_HMAC_KEY igual à AUTH_HMAC_KEY', { CODE_HMAC_KEY: 'another-very-long-random-production-hmac-key-9876543210' }, /CODE_HMAC_KEY/],
       ['API_PUBLIC_URL sem https (SEC-172)', { API_PUBLIC_URL: 'http://api.webag.com.br' }, /API_PUBLIC_URL/],
       ['WEB_PUBLIC_URL localhost (SEC-172)', { WEB_PUBLIC_URL: 'https://localhost:3001' }, /WEB_PUBLIC_URL/],

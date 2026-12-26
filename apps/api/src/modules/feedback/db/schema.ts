@@ -34,7 +34,7 @@ export const contentSettings = pgTable('content_settings', {
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
-export const REPORT_TARGETS = ['review', 'product', 'store'] as const;
+export const REPORT_TARGETS = ['review', 'product', 'store', 'store_notice'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 export const REPORT_REASONS = ['offensive', 'false', 'prohibited', 'scam', 'other'] as const;
 export const REPORT_STATUSES = ['open', 'kept', 'removed', 'forwarded'] as const;

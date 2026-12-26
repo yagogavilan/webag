@@ -10,14 +10,16 @@ import { deliveryEta } from '../../../src/features/catalog/eta';
 import { useOrder } from '../../../src/features/checkout/hooks';
 import { Celebration } from '../../../src/features/orders/Celebration';
 import { openDirections } from '../../../src/features/orders/links';
-import { spacedCode } from '../../../src/features/orders/model';
+import { isDirectOrder, spacedCode } from '../../../src/features/orders/model';
 import { enablePush, getPushStatus, openNotificationSettings, type PushStatus } from '../../../src/features/notifications/push';
 import { t } from '../../../src/i18n';
+import { formatMoney } from '../../../src/lib/format';
 import { Rise } from '../../../src/motion';
 import { theme } from '../../../src/theme';
 
 /**
- * S6. Pedido confirmado (WB-024 C2, 026, 190 C1; direção v3). Só se chega aqui depois que o SERVIDOR confirmou o pagamento.
+ * S6. Pedido confirmado (WB-024 C2, 026, 190 C1; direção v3). Só se chega aqui depois que o SERVIDOR confirmou o pagamento ou,
+ * no modo do teste (ADR-021), criou o pedido sem cobrança ("Pedido enviado", a loja ainda vai aceitar).
  * O herói é QUANDO CHEGA (a faixa de horário, DEC-053), não o número do pedido. A permissão de aviso vira um interruptor dentro
  * do painel: aceite no contexto, sem folha por cima da celebração. Texto pequeno fica no painel noite (o branco sobre o roxo da marca
  * só passa AA em texto grande).
@@ -36,6 +38,7 @@ export default function ConfirmedScreen() {
 
   const goOrder = () => router.replace({ pathname: '/order/[id]', params: { id } } as never);
   const o = order.data;
+  const direct = o ? isDirectOrder(o) : false;
   const window = o?.delivery ? deliveryEta({ etaMinMinutes: o.delivery.etaMinMinutes, etaMaxMinutes: o.delivery.etaMaxMinutes, eta: o.delivery.eta ?? null, available: true }, new Date(o.createdAt)) : null;
 
   const onToggle = async (next: boolean) => {
@@ -54,7 +57,7 @@ export default function ConfirmedScreen() {
         <Celebration />
         <Rise index={0}>
           <Text accessibilityRole="header" style={styles.onBrand} testID="confirmed.title" variant="celebrate">
-            {t('confirmed.title')}
+            {direct ? t('direct.confirmedTitle') : t('confirmed.title')}
           </Text>
         </Rise>
         {order.isLoading ? (
@@ -78,6 +81,11 @@ export default function ConfirmedScreen() {
                 <Text style={styles.onInkMuted} testID="confirmed.order-number" variant="caption">
                   {t('confirmed.order', { number: o.number })}
                 </Text>
+                {direct ? (
+                  <Text style={styles.onInk} testID="confirmed.test-notice" variant="bodyStrong">
+                    {t('direct.totalNotice', { total: formatMoney(o.summary.total.amount) })}
+                  </Text>
+                ) : null}
                 {o.mode === 'pickup' && o.pickup ? (
                   <>
                     {o.pickup.code ? (
@@ -90,11 +98,16 @@ export default function ConfirmedScreen() {
                         </Text>
                       </View>
                     ) : null}
+                    {direct && o.pickup.code ? (
+                      <Text style={styles.onInkMuted} variant="caption">
+                        {t('direct.pickupCodeHint')}
+                      </Text>
+                    ) : null}
                     <Text style={styles.onInk}>{t('confirmed.pickupWhere', { address: o.pickup.address })}</Text>
                     <Button label={t('confirmed.directions')} onPress={() => void openDirections(o.pickup?.address ?? '')} testID="confirmed.directions" variant="onInk" />
                   </>
                 ) : (
-                  <Text style={styles.onInk}>{t('confirmed.sub')}</Text>
+                  <Text style={styles.onInk}>{direct ? t('direct.confirmedSub') : t('confirmed.sub')}</Text>
                 )}
 
                 {push === 'undetermined' || push === 'denied' || push === 'on' ? (

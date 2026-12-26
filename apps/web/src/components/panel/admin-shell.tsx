@@ -47,6 +47,11 @@ const ICONS: Record<AdminSection, SolarName> = {
   pedidos: 'orders',
   usuarios: 'account',
   manutencao: 'settings',
+  financeiro: 'wallet',
+  versao_app: 'phone',
+  convidados: 'mail',
+  notificacoes: 'bell',
+  clientes: 'account',
 };
 
 const TEST_IDS: FrameTestIds = {

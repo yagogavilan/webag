@@ -17,3 +17,5 @@ export const Plus = basic('M12 5V19M5 12H19');
 export const Minus = basic('M5 12H19');
 export const Check = basic('M5 12.5L10 17.5L19 7');
 export const X = basic('M6 6L18 18M18 6L6 18');
+export const Pause = basic('M9 6V18M15 6V18');
+export const Play = basic('M8 5.5L18.5 12L8 18.5Z');

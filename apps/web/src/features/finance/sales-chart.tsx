@@ -32,7 +32,8 @@ export function chartSummary(points: Point[]): string {
 export function SalesChart({ storeId, period }: { storeId: string; period: Period }) {
   const online = useOnline();
   const [table, setTable] = useState(false);
-  const query = useQuery({ queryKey: financeKeys.salesDaily(storeId, period), queryFn: () => financeApi.salesDaily(storeId, period) });
+  // O gráfico é sempre das vendas reais; o teste tem o quadro próprio.
+  const query = useQuery({ queryKey: financeKeys.salesDaily(storeId, period), queryFn: () => financeApi.salesDaily(storeId, period, 'in_app') });
   if (query.isPending) return <SkeletonRows rows={1} height={180} label="Carregando o gráfico de vendas" />;
   if (!query.data) {
     return (

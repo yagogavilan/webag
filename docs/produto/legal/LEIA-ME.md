@@ -13,6 +13,8 @@ Dono: product-owner | Data: 2026-11-20 | Decisões: DEC-078 (rótulo "versão pa
 | `termos-do-lojista.md` | Bloco único de `/termos/lojista` | `merchant_terms` | Antes do 1º lojista do piloto; J12, J20, J21 |
 | `politica-de-trocas-e-reembolsos.md` | Minuta "Como funciona o direito de desistir" (WB-178 C6) e política de WB-016 C5 | **sem tipo hoje** (ver §6, item 5) | J1 a J6, J13, J16 |
 
+**Teste fechado da v1.2 (2026-12-25):** [`aditivo-teste-fechado-v1-2.md`](aditivo-teste-fechado-v1-2.md) (**RASCUNHO, revisão jurídica obrigatória**). Os quatro textos acima descrevem o produto com pagamento e motoboy Webag e **contradizem o teste**: antes de convidar, publicar a versão do teste (blocos no topo e trocas do §6 do aditivo), depois de o fundador decidir P1 a P4 (§1). Perguntas novas ao advogado: T1 a T15 (§8 do aditivo). Os textos base seguem sem alteração.
+
 ## 2. Como o web e o mobile consomem (formato)
 
 - Cada arquivo tem um bloco de metadados no topo (NÃO publicar), o texto público entre `<!-- TEXTO-PUBLICO-INICIO -->` e `<!-- TEXTO-PUBLICO-FIM -->` e uma lista consolidada de revisão no fim (NÃO publicar). Só o trecho entre os marcadores vira conteúdo.

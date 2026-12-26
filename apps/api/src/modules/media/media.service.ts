@@ -20,6 +20,9 @@ const UPLOAD_WINDOW_SECONDS = 900;
 const ORIGINAL_MAX_WIDTH = 1600;
 /** PRD de trocas: foto de até 5 MB. */
 const EXCHANGE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+/** RN-T15: imagem da novidade da loja até 5 MB. */
+const NOTICE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const PURPOSE_MAX_BYTES: Partial<Record<MediaPurpose, number>> = { exchange_photo: EXCHANGE_PHOTO_MAX_BYTES, store_notice: NOTICE_IMAGE_MAX_BYTES };
 
 /** Quem pode enviar o quê: a permissão da loja que a finalidade exige (RN-13). */
 const PURPOSE_PERMISSION: Record<Exclude<MediaPurpose, 'banner' | 'exchange_photo'>, StorePermissionName> = {
@@ -27,9 +30,11 @@ const PURPOSE_PERMISSION: Record<Exclude<MediaPurpose, 'banner' | 'exchange_phot
   store_cover: 'settings',
   store_document: 'settings',
   product_image: 'catalog',
+  // v1.2 (WB-414): imagem da novidade; só o dono (`settings` é exclusiva dele).
+  store_notice: 'settings',
 };
 
-const PUBLIC_PURPOSES: readonly MediaPurpose[] = ['store_logo', 'store_cover', 'product_image', 'banner'];
+const PUBLIC_PURPOSES: readonly MediaPurpose[] = ['store_logo', 'store_cover', 'product_image', 'banner', 'store_notice'];
 
 export class UploadRejectedError extends AppError {
   constructor(reason: string) {
@@ -75,7 +80,7 @@ export class MediaService {
 
     const allowed = input.purpose === 'store_document' ? [...IMAGE_TYPES, 'application/pdf'] : IMAGE_TYPES;
     if (!allowed.includes(input.contentType)) throw new UploadRejectedError('Formato não aceito. Envie JPG, PNG ou WebP' + (input.purpose === 'store_document' ? ' ou PDF.' : '.'));
-    const max = input.purpose === 'exchange_photo' ? Math.min(await this.maxBytes(), EXCHANGE_PHOTO_MAX_BYTES) : await this.maxBytes();
+    const max = Math.min(await this.maxBytes(), PURPOSE_MAX_BYTES[input.purpose] ?? Number.MAX_SAFE_INTEGER);
     if (input.sizeBytes < 1 || input.sizeBytes > max) throw new UploadRejectedError(`O arquivo passa do limite de ${max / 1024 / 1024} MB.`);
 
     const id = randomUUID();
@@ -110,7 +115,7 @@ export class MediaService {
     if (asset.status !== 'pending') return asset; // idempotente: repetir devolve o resultado já registrado
     if (asset.expiresAt.getTime() < Date.now()) return this.reject(asset, 'O envio demorou demais. Envie de novo.');
 
-    const max = asset.purpose === 'exchange_photo' ? Math.min(await this.maxBytes(), EXCHANGE_PHOTO_MAX_BYTES) : await this.maxBytes();
+    const max = Math.min(await this.maxBytes(), PURPOSE_MAX_BYTES[asset.purpose] ?? Number.MAX_SAFE_INTEGER);
     const body = await this.storage.getObject('private', asset.objectKey, { maxBytes: max });
     if (!body) throw errors.conflict('UPLOAD_NOT_RECEIVED', 'Arquivo ainda não recebido', 'Envie o arquivo antes de concluir.');
     if (body.length > max) return this.reject(asset, `O arquivo passa do limite de ${max / 1024 / 1024} MB.`);
@@ -138,7 +143,8 @@ export class MediaService {
       let source = body;
       let contentType: DetectedType = detected;
       let storedBytes = body.length;
-      if (asset.purpose === 'product_image') {
+      // A novidade da loja também vem da câmera do celular: o original guardado é substituído pela versão sem metadados.
+      if (asset.purpose === 'product_image' || asset.purpose === 'store_notice') {
         source = await renderVariant(body, ORIGINAL_MAX_WIDTH);
         await this.storage.putObject('private', asset.objectKey, source, 'image/webp');
         contentType = 'image/webp';

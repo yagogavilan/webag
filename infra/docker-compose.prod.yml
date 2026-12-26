@@ -27,6 +27,8 @@ networks:
         # Sub-rede fixa para o nginx ter IP fixo; a API confia no IP declarado (X-Forwarded-For) SÓ por ele (TRUST_PROXY).
         # Se esta faixa colidir com a rede do seu servidor, troque as duas ocorrências (aqui e em TRUST_PROXY/ipv4_address).
         - subnet: 172.30.0.0/24
+          # Os IPs automáticos saem da metade de cima: nenhum contêiner toma o .10 do nginx, seja qual for a ordem de subida (ex.: depois de reiniciar o servidor).
+          ip_range: 172.30.0.128/25
 
 services:
   # ------------------------------------------------------------------ Banco
@@ -210,6 +212,8 @@ services:
       CODE_HMAC_KEY: ${CODE_HMAC_KEY:?defina CODE_HMAC_KEY no .env}
       RECOVERY_HMAC_KEY: ${RECOVERY_HMAC_KEY:?defina RECOVERY_HMAC_KEY no .env}
       MFA_ENC_KEY: ${MFA_ENC_KEY:?defina MFA_ENC_KEY no .env}
+      COUPON_FRAUD_HMAC_KEY: ${COUPON_FRAUD_HMAC_KEY:?defina COUPON_FRAUD_HMAC_KEY no .env}
+      COUPON_FRAUD_HMAC_KEY_PREVIOUS: ${COUPON_FRAUD_HMAC_KEY_PREVIOUS:-}
       PAYMENT_TOKEN_ENC_KEY: ${PAYMENT_TOKEN_ENC_KEY:?defina PAYMENT_TOKEN_ENC_KEY no .env}
       # APP_ENV=staging (DT-038): único modo que aceita pagamento fake, credencial TEST- e geocodificador fake.
       APP_ENV: ${APP_ENV:-production}
@@ -226,6 +230,8 @@ services:
       # `log` NÃO envia push (só registra); `expo` envia (credenciais FCM/APNs no EAS, conta do fundador).
       PUSH_PROVIDER: ${PUSH_PROVIDER:-log}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      # SEC-236: hosts aceitos no link da tela "Atualize o app" (comparação exata, separados por vírgula). APK por link próprio (DEC-155) = acrescente o host.
+      APP_DOWNLOAD_HOSTS: ${APP_DOWNLOAD_HOSTS:-https://play.google.com/store/apps/details?id=br.com.webag.app,https://play.google.com/apps/testing/br.com.webag.app}
       SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST no .env}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -233,6 +239,10 @@ services:
       SMTP_FROM: ${SMTP_FROM:?defina SMTP_FROM no .env}
       STORAGE_DRIVER: s3
       S3_ENDPOINT: ${S3_ENDPOINT:?defina S3_ENDPOINT no .env}
+      # BUG-051 (DEC-168): a API grava, lê e apaga pela rede interna (o nginx recusa PUT/DELETE no host público). Vazio = R2/S3.
+      S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-}
+      # Só para o boot conferir: com `storage-local` e sem o endereço interno a API não sobe (revisão v1.2 §9.7-2).
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?defina S3_ACCESS_KEY no .env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?defina S3_SECRET_KEY no .env}
@@ -348,8 +358,8 @@ services:
     networks:
       webag:
         ipv4_address: 172.30.0.10
-        # A API usa https://FILES_HOST para assinar e ler arquivos: dentro da rede esse nome aponta direto para o nginx
-        # (não depende de o servidor conseguir acessar o próprio IP público).
+        # Dentro da rede, https://FILES_HOST aponta direto para o nginx (leitura, sem depender de o servidor acessar o próprio IP público).
+        # A API grava e apaga por S3_INTERNAL_ENDPOINT, nunca por aqui (BUG-051).
         aliases:
           - ${FILES_HOST}
     healthcheck:

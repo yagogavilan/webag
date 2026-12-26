@@ -6,6 +6,10 @@ export const ORDER_STATUSES = ['awaiting_payment', 'received', 'accepted', 'in_p
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export type OrderActor = 'customer' | 'store' | 'system' | 'admin';
 export type OrderMode = 'delivery' | 'pickup';
+/** Quem leva a entrega (ADR-021): `webag` = motoboy da logística (DEC-036); `store` = a própria loja (modo direto, DEC-148). */
+export type DeliveryBy = 'webag' | 'store';
+/** `direct` = pedido sem pagamento no app, pago (ou, no teste, simulado) direto à loja. Cada pedido grava o modo em que nasceu (RN-T01). */
+export type Settlement = 'in_app' | 'direct';
 
 export const TERMINAL_STATUSES: readonly OrderStatus[] = ['delivered', 'cancelled', 'refused', 'expired'];
 /** `scope=active` da lista do cliente: de `awaiting_payment` a `ready_for_pickup`. */
@@ -18,6 +22,8 @@ interface Rule {
   actors: readonly OrderActor[];
   /** Só para o modo indicado (retirada x entrega). */
   mode?: OrderMode;
+  /** Só quando a entrega é feita por quem está aqui. */
+  by?: DeliveryBy;
 }
 
 const RULES: Record<OrderStatus, readonly Rule[]> = {
@@ -34,12 +40,14 @@ const RULES: Record<OrderStatus, readonly Rule[]> = {
   accepted: [
     { to: 'in_preparation', actors: ['store', 'admin'] },
     // DEC-036: na entrega Webag o papel da loja termina em "pronto para coleta"; o resto é da logística.
-    { to: 'ready_for_collection', actors: ['store', 'admin'], mode: 'delivery' },
+    { to: 'ready_for_collection', actors: ['store', 'admin'], mode: 'delivery', by: 'webag' },
+    { to: 'out_for_delivery', actors: ['store', 'admin'], mode: 'delivery', by: 'store' },
     { to: 'ready_for_pickup', actors: ['store', 'admin'], mode: 'pickup' },
     { to: 'cancelled', actors: ['customer', 'store', 'admin'] },
   ],
   in_preparation: [
-    { to: 'ready_for_collection', actors: ['store', 'admin'], mode: 'delivery' },
+    { to: 'ready_for_collection', actors: ['store', 'admin'], mode: 'delivery', by: 'webag' },
+    { to: 'out_for_delivery', actors: ['store', 'admin'], mode: 'delivery', by: 'store' },
     { to: 'ready_for_pickup', actors: ['store', 'admin'], mode: 'pickup' },
     { to: 'cancelled', actors: ['store', 'admin'] }, // cliente só por solicitação aprovada (RN-08)
   ],
@@ -50,7 +58,9 @@ const RULES: Record<OrderStatus, readonly Rule[]> = {
   ],
   out_for_delivery: [
     { to: 'delivered', actors: ['admin', 'system'] }, // a loja NÃO marca entregue na entrega Webag
+    { to: 'delivered', actors: ['store'], mode: 'delivery', by: 'store' }, // entrega da própria loja: com o código do cliente
     { to: 'cancelled', actors: ['admin'] },
+    { to: 'cancelled', actors: ['store'], mode: 'delivery', by: 'store' }, // cliente ausente ou entrega desfeita pela loja
   ],
   ready_for_pickup: [
     { to: 'delivered', actors: ['store', 'system', 'admin'] },
@@ -62,13 +72,15 @@ const RULES: Record<OrderStatus, readonly Rule[]> = {
   expired: [],
 };
 
-export function canTransition(from: OrderStatus, to: OrderStatus, actor: OrderActor, mode: OrderMode): boolean {
-  return RULES[from].some((rule) => rule.to === to && rule.actors.includes(actor) && (rule.mode === undefined || rule.mode === mode));
+const applies = (rule: Rule, actor: OrderActor, mode: OrderMode, deliveryBy: DeliveryBy): boolean => rule.actors.includes(actor) && (rule.mode === undefined || rule.mode === mode) && (rule.by === undefined || rule.by === deliveryBy);
+
+export function canTransition(from: OrderStatus, to: OrderStatus, actor: OrderActor, mode: OrderMode, deliveryBy: DeliveryBy = 'webag'): boolean {
+  return RULES[from].some((rule) => rule.to === to && applies(rule, actor, mode, deliveryBy));
 }
 
 /** Próximos estados possíveis para o ator (sem considerar permissão de membro, que é do controller). */
-export function nextStatuses(from: OrderStatus, actor: OrderActor, mode: OrderMode): OrderStatus[] {
-  return RULES[from].filter((r) => r.actors.includes(actor) && (r.mode === undefined || r.mode === mode)).map((r) => r.to);
+export function nextStatuses(from: OrderStatus, actor: OrderActor, mode: OrderMode, deliveryBy: DeliveryBy = 'webag'): OrderStatus[] {
+  return [...new Set(RULES[from].filter((r) => applies(r, actor, mode, deliveryBy)).map((r) => r.to))];
 }
 
 export const isTerminal = (status: OrderStatus): boolean => TERMINAL_STATUSES.includes(status);

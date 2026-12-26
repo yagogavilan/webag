@@ -18,11 +18,11 @@ const T = (id: string) => ltid('trocas', id);
 const MAX_FEE = 3000;
 
 export function ExchangePage() {
-  return <SettingsScreen>{({ store, settings, refresh }) => <ExchangeForm storeId={store.id} current={settings.exchangePolicy} refresh={refresh} />}</SettingsScreen>;
+  return <SettingsScreen>{({ store, settings, refresh }) => <ExchangeForm storeId={store.id} current={settings.exchangePolicy} refresh={refresh} direct={Boolean(store.direct)} />}</SettingsScreen>;
 }
 
 /** C5: política de trocas por tamanho ou cor. O piso legal (arrependimento e defeito) é fixo e só informativo (DEC-011). */
-export function ExchangeForm({ storeId, current, refresh }: { storeId: string; current: ExchangeSettings; refresh: () => Promise<unknown> }) {
+export function ExchangeForm({ storeId, current, refresh, direct = false }: { storeId: string; current: ExchangeSettings; refresh: () => Promise<unknown>; direct?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [on, setOn] = useState(current.voluntaryDays > 0);
@@ -31,14 +31,15 @@ export function ExchangeForm({ storeId, current, refresh }: { storeId: string; c
   const [errors, setErrors] = useState<{ days?: string; fee?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const feeCents = fee.trim() === '' ? 0 : parseCents(fee);
+  // Sem pagamento no app não há coleta em casa (spec §6.6): o campo sai e a taxa gravada fica como está, para quando o pagamento voltar
+  const feeCents = direct ? current.collectionFeeCents : fee.trim() === '' ? 0 : parseCents(fee);
   const dirty = on !== current.voluntaryDays > 0 || (on && (days !== current.voluntaryDays || (feeCents ?? -1) !== current.collectionFeeCents));
   const setDaysClamped = (next: number) => setDays(Math.min(30, Math.max(1, next)));
 
   async function submit() {
     const next: typeof errors = {};
     if (on && (!Number.isInteger(days) || days < 1 || days > 30)) next.days = 'O prazo vai de 1 a 30 dias.';
-    if (on && (feeCents === null || feeCents > MAX_FEE)) next.fee = 'A taxa vai até R$ 30,00.';
+    if (on && !direct && (feeCents === null || feeCents > MAX_FEE)) next.fee = 'A taxa vai até R$ 30,00.';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setBusy(true);
@@ -67,7 +68,9 @@ export function ExchangeForm({ storeId, current, refresh }: { storeId: string; c
         <div className={ui.stack} data-testid={T('preview')}>
           <h2 className="wb-text-title2" style={{ margin: 0 }}>Como o cliente vê</h2>
           <p className="wb-text-body" style={{ margin: 0 }}>
-            {on ? `Troca por tamanho ou cor em até ${days} ${days === 1 ? 'dia' : 'dias'}. Coleta em casa: ${feeCents ? formatCents(feeCents) : 'grátis'}.` : 'Esta loja não faz troca por tamanho ou cor.'}
+            {!on
+              ? 'Esta loja não faz troca por tamanho ou cor.'
+              : `Troca por tamanho ou cor em até ${days} ${days === 1 ? 'dia' : 'dias'}. ${direct ? 'O cliente leva o produto à loja.' : `Coleta em casa: ${feeCents ? formatCents(feeCents) : 'grátis'}.`}`}
           </p>
         </div>
       }
@@ -83,7 +86,11 @@ export function ExchangeForm({ storeId, current, refresh }: { storeId: string; c
               <Button variant="secondary" icon={<Plus size={20} aria-hidden="true" />} onClick={() => setDaysClamped(days + 1)} aria-label="Mais um dia" data-testid={T('days-plus')} />
             </div>
           </div>
-          <TextField label="Taxa de coleta" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} hint="Cobrada do cliente só se ele pedir a coleta em casa. De R$ 0,00 a R$ 30,00." error={errors.fee} data-testid={T('pickup-fee-input')} />
+          {direct ? (
+            <p className="wb-text-body" style={{ margin: 0 }} data-testid={T('no-pickup')}>No período de teste não há coleta em casa. O cliente leva o produto à loja.</p>
+          ) : (
+            <TextField label="Taxa de coleta" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} hint="Cobrada do cliente só se ele pedir a coleta em casa. De R$ 0,00 a R$ 30,00." error={errors.fee} data-testid={T('pickup-fee-input')} />
+          )}
         </>
       ) : null}
       <div className={cx(ui.card)} data-testid={T('legal-card')} style={{ background: 'var(--wb-color-feedback-info-subtle)' }}>

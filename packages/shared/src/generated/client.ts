@@ -15,9 +15,18 @@
  * Extensões do contrato: `x-planned` (publicada antes do código), `x-admin-permission` e `x-admin-profiles` (permissão e perfis de admin que a rota exige; o teste de contrato confere com a matriz `ADMIN_PERMISSIONS`) e `x-view-as: true` (rota de leitura que aceita a credencial de "Ver como o lojista").
  * Permissões do admin (WB-355): TODA operação `/v1/admin/*` declara `x-admin-permission` (chave da tabela única `permissions.ts`; `admin-self` = qualquer perfil de admin, só nas rotas do próprio TOTP). Rota nova sem a chave falha no CI; o teste de matriz percorre todas as rotas reais com os 4 perfis, um lojista e um cliente.
  * "Ver como o lojista" (v1.1 R1, ADR-018 D8, threat model §14): o admin abre uma visão (`openViewAs`) e recebe a credencial `vas_...`, que vai no cabeçalho `X-View-As` JUNTO com o `Authorization: Bearer` do próprio admin (nunca no lugar dele: sozinha não autentica nada). Vale só nas 13 rotas GET marcadas `x-view-as: true` (dados, configuração, produtos, pedidos, trocas e avaliações da loja), com nível fixo "visualizador" e resposta mascarada (`x-view-as-schema` aponta o corpo quando ele difere do normal). Qualquer outro método ou rota com o cabeçalho: 403 `VIEW_AS_READ_ONLY`; credencial vencida, encerrada, de outra loja, de outro admin ou de outra sessão: 403 `VIEW_AS_EXPIRED` (um código só, não diz qual parte falhou). Leitura com a visão: 120 por minuto por visão (429). Respostas com `Cache-Control: private, no-store`. Socket.IO ignora o cabeçalho.
+ * Mudanças de 0.4.0 para 0.5.0 (v1.1, R2, ADR-019): só adições (campanhas e cupons por fonte de custo, painéis prontos, funil e porta falsa dos acessos, convites e cupom próprio da loja, vitrine de cupons da sacola, código de barras, elegibilidade do "de/por"); operações novas levam `x-planned: v1.1 R2` até serem implementadas. Campos novos em `CartCoupon`, `CartSummary`, `Order`, `ProductVariant` e nos corpos de variação são opcionais (o app publicado ignora). **Comportamento que muda sem mudar o formato:** `originalPrice` e `discountPercent` (vitrine, produto e variação) passam a vir nulos quando o preço "de" não foi praticado por 30 dias (RN-C8, `getPromotionEligibility`); campo estranho em `applyCartCoupon` ou `createOrder` (`discountCents`, fonte de custo, `campaignId`) é 422 `FIELD_NOT_EDITABLE`. Nenhum campo, parâmetro ou rota do contrato majora preço, frete ou taxa por causa de cupom (DEC-088, F1).
+ * Mudanças de 0.5.0 para 0.6.0 (v1.2, teste real fechado, ADR-021): só adições (campos, valores de enum, parâmetros de busca e rotas). Novo modo "pagar na entrega/retirada, direto à loja" (`pagamento_no_app` desligado): `paymentMethod: on_delivery`, pedido nasce `received`, comissão SIMULADA (calculada e nunca cobrada), entrega pela própria loja. O app obedece a `Cart.paymentOptions` (nunca a uma constante) e lê `GET /v1/config/app-version` ao abrir. Apps que ignoram os campos novos continuam funcionando no modo com pagamento.
+ * Mudanças de 0.6.0 para 0.7.0 (v1.2): correções do Security (SEC-234 a 240): teste fechado com lista de convidados (403 `NOT_INVITED`), falta por loja com pedido de revisão do cliente, link de atualização restrito e com 2º fator, confirmação do provedor de pagamento; e a leva B (novidades das lojas, avisos com limite por loja, páginas de promoção e destino `promo` nos banners). Só adições; `PUT /v1/admin/app-version/{platform}` passa a exigir reautenticação (rota só do painel admin).
+ * Mudanças de 0.8.0 para 0.9.0 (v1.2, Security SEC-241 a 244): o convite do teste fechado vale só por e-mail confirmado. `POST /v1/admin/test-guests` passa a exigir `email` (rota só do painel admin, exceção consciente à regra de não apertar pedido); `POST /v1/orders` no teste fechado responde 422 `EMAIL_UNVERIFIED` ao convidado que não confirmou; o link de atualização passa a ser conferido por prefixo de URL; `cancelledByStore` do relatório do teste não conta "cliente ausente" (segue em `noShows`). Nenhum campo de resposta mudou.
+ * Mudanças de 0.9.0 para 0.10.0 (DEC-165): só adições. `BrowseStore.paymentInApp` (público: o app cobra ou não), `settlement` em `Exchange`, `ExchangeViewAs` e `ExchangeOptions`, e `GET /v1/admin/direct-orders/unblocked`.
+ *
+ * Patch 0.10.1 (DEC-166, sem mudança de schema): `POST /v1/auth/email/correct` responde 403 `NOT_INVITED` no teste fechado (SEC-245); o CSV do extrato da loja ganha a coluna final `entrega`; novo texto do `detail` de 429 `DAILY_ORDER_LIMIT`.
+ * Patch 0.10.2 (DEC-168, review v1.2 R1 e R4, BUG-054 e 055): documenta os códigos que a API já devolvia (`OPEN_ORDER_LIMIT` e `ORDERS_BLOCKED` com `orderId`, `DIRECT_ORDER_LIMIT`, `DELIVERY_UNAVAILABLE`, `PICKUP_NOT_AVAILABLE`, `PAYMENT_UNAVAILABLE`); no modo direto o extrato (JSON e CSV) e o CSV de faturamento do admin zeram o pedido que não foi entregue, `total_pago` sai 0,00 e o CSV do admin ganha a coluna final `situacao`; banner com destino produto some se a loja não puder vender no modo atual. Sem campo removido nem renomeado.
+ * Patch 0.10.3 (DEC-169, sem mudança de schema): no modo direto a lista e o CSV de pedidos dos relatórios do admin (`/v1/admin/reports/orders` e `orders.csv`) zeram a comissão do pedido que não foi entregue, e o CSV ganha a coluna final `situacao`. Sem campo removido nem renomeado.
  * Indisponibilidade sob saturação: 503 `SERVICE_UNAVAILABLE` com `Retry-After` (BUG-035), sem pilha.
  *
- * OpenAPI spec version: 0.4.0
+ * OpenAPI spec version: 0.10.3
  */
 import { apiFetch } from '../http/api-fetch.js';
 export type HealthIndicatorStatus = typeof HealthIndicatorStatus[keyof typeof HealthIndicatorStatus];
@@ -759,8 +768,754 @@ export interface FlagList {
   nextCursor: string | null;
 }
 
+export interface StoreCancelOrderRequest {
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+  /** v1.2: entrega da loja sem ninguém para receber */
+  customerAbsent?: boolean;
+}
+
+export type AppVersionStatusPlatform = typeof AppVersionStatusPlatform[keyof typeof AppVersionStatusPlatform];
+
+
+export const AppVersionStatusPlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export interface AppVersionStatus {
+  platform: AppVersionStatusPlatform;
+  /** @nullable */
+  minVersion: string | null;
+  /** @nullable */
+  latestVersion: string | null;
+  /** @nullable */
+  downloadUrl: string | null;
+  /** Verdadeiro só quando `version` foi enviada e é menor que `minVersion`: mostre a tela "Atualize o app" sem saída */
+  updateRequired: boolean;
+  /** `version` menor que `latestVersion` (aviso dispensável) */
+  updateAvailable: boolean;
+}
+
+export type AppReleasePlatform = typeof AppReleasePlatform[keyof typeof AppReleasePlatform];
+
+
+export const AppReleasePlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export interface AppRelease {
+  platform: AppReleasePlatform;
+  /** @nullable */
+  minVersion: string | null;
+  /** @nullable */
+  latestVersion: string | null;
+  /** @nullable */
+  downloadUrl: string | null;
+  /** @nullable */
+  updatedAt: string | null;
+}
+
+export interface AppReleaseList {
+  data: AppRelease[];
+}
+
+export interface SetAppReleaseRequest {
+  /**
+     * @nullable
+     * @pattern ^\d{1,4}(\.\d{1,4}){0,2}$
+     */
+  minVersion: string | null;
+  /**
+     * @nullable
+     * @pattern ^\d{1,4}(\.\d{1,4}){0,2}$
+     */
+  latestVersion: string | null;
+  /**
+     * Só https e só dentro dos prefixos permitidos (SEC-236, SEC-242)
+     * @maxLength 300
+     * @nullable
+     */
+  downloadUrl: string | null;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export type PaymentModeViewProvider = typeof PaymentModeViewProvider[keyof typeof PaymentModeViewProvider];
+
+
+export const PaymentModeViewProvider = {
+  none: 'none',
+  fake: 'fake',
+  mercadopago: 'mercadopago',
+} as const;
+
+export interface PaymentModeView {
+  /** Valor efetivo de `pagamento_no_app`: flag ligada E provedor configurado E confirmada para este provedor */
+  inApp: boolean;
+  /** SEC-237: há provedor e a flag está gravada ligada, mas ninguém a confirmou para ele. Ligar de novo em `PUT /v1/admin/feature-flags/pagamento_no_app` */
+  confirmationRequired: boolean;
+  flagEnabled: boolean;
+  provider: PaymentModeViewProvider;
+  providerConfigured: boolean;
+  /** Lojas aprovadas que somem do app se o pagamento for ligado agora */
+  storesWithoutPaymentAccount: number;
+  /** Pedidos diretos ainda abertos (terminam como diretos) */
+  openDirectOrders: number;
+}
+
+export interface SetStoreLocationRequest {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface StoreLocation {
+  storeId: string;
+  lat: number;
+  lng: number;
+}
+
+export type BlockedCustomerPageDataItemBlockedStoresItem = {
+  storeId: string;
+  storeName: string;
+  occurrences: number;
+};
+
+export type BlockedCustomerPageDataItem = {
+  userId: string;
+  name: string;
+  /** @nullable */
+  emailMasked: string | null;
+  blockedStores: BlockedCustomerPageDataItemBlockedStoresItem[];
+  lastOccurrenceAt: string;
+  /** O cliente pediu revisão de alguma falta que conta */
+  reviewRequested: boolean;
+};
+
+export interface BlockedCustomerPage {
+  /** Faltas na mesma loja que bloqueiam */
+  limit: number;
+  /** @nullable */
+  nextCursor: string | null;
+  data: BlockedCustomerPageDataItem[];
+}
+
+export type UnblockedCustomerPageDataItem = {
+  /** Identificador do desbloqueio (o cliente pode aparecer mais de uma vez) */
+  id: number;
+  userId: string;
+  name: string;
+  /** @nullable */
+  emailMasked: string | null;
+  unblockedAt: string;
+  /**
+     * Admin que desbloqueou
+     * @nullable
+     */
+  unblockedByName: string | null;
+  /** @nullable */
+  reason: string | null;
+  /** Faltas que deixaram de contar */
+  waivedOrders: number;
+};
+
+export interface UnblockedCustomerPage {
+  /** @nullable */
+  nextCursor: string | null;
+  data: UnblockedCustomerPageDataItem[];
+}
+
+export type DirectOrderStandingBlockedStoresItem = {
+  storeId: string;
+  storeName: string;
+};
+
+export type DirectOrderStandingOccurrencesItemReason = typeof DirectOrderStandingOccurrencesItemReason[keyof typeof DirectOrderStandingOccurrencesItemReason];
+
+
+export const DirectOrderStandingOccurrencesItemReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+export type DirectOrderStandingOccurrencesItem = {
+  orderId: string;
+  number: string;
+  storeId: string;
+  storeName: string;
+  reason: DirectOrderStandingOccurrencesItemReason;
+  at: string;
+  /** @nullable */
+  waivedAt: string | null;
+  /**
+     * O cliente contestou (LGPD art. 20); decidir: desbloquear ou manter
+     * @nullable
+     */
+  reviewRequestedAt: string | null;
+  /**
+     * Texto do cliente (até 300 letras)
+     * @nullable
+     */
+  reviewNote: string | null;
+};
+
+export interface DirectOrderStanding {
+  /** Há ao menos uma loja em que o cliente está bloqueado */
+  blocked: boolean;
+  /** SEC-235: o bloqueio automático vale só na loja que registrou as faltas (bloquear a conta toda é `users:block`) */
+  blockedStores: DirectOrderStandingBlockedStoresItem[];
+  /** `nao_comparecimento_bloqueio` (ocorrências na mesma loja em 30 dias) */
+  limit: number;
+  openOrders: number;
+  occurrences: DirectOrderStandingOccurrencesItem[];
+}
+
+export interface UnblockDirectOrdersRequest {
+  /**
+     * Motivo do desbloqueio: vai para a auditoria e aparece na lista de desbloqueados. Não escreva dados pessoais.
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface TestGuest {
+  id: string;
+  /** @nullable */
+  name: string | null;
+  /** @nullable */
+  email: string | null;
+  /** @nullable */
+  phone: string | null;
+  /**
+     * Conta que confirmou o e-mail convidado
+     * @nullable
+     */
+  claimedByUserId: string | null;
+  /** @nullable */
+  claimedAt: string | null;
+  createdAt: string;
+}
+
+export interface TestGuestPage {
+  data: TestGuest[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface AddTestGuestRequest {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name?: string;
+  /** @maxLength 254 */
+  email: string;
+  /** DDD + 9 dígitos. Só anotação: não dá acesso (SEC-241) */
+  phone?: string;
+}
+
+export interface FollowStoreRequest {
+  /** @maxLength 10 */
+  acceptedTextVersion: string;
+}
+
+export interface StoreFollowState {
+  storeId: string;
+  following: boolean;
+  /** @nullable */
+  followedAt: string | null;
+  consentVersion: string;
+  consentText: string;
+}
+
+export type FollowedStorePageDataItemLogoUrls = {[key: string]: string};
+
+export type FollowedStorePageDataItemLogo = {
+  urls: FollowedStorePageDataItemLogoUrls;
+};
+
+export type FollowedStorePageDataItem = {
+  storeId: string;
+  storeName: string;
+  logo: FollowedStorePageDataItemLogo;
+  available: boolean;
+  followedAt: string;
+};
+
+export interface FollowedStorePage {
+  data: FollowedStorePageDataItem[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type StoreFollowerPageDataItem = {
+  firstName: string;
+  /**
+     * Nulo: mostrar "Bairro não informado"
+     * @nullable
+     */
+  neighborhood: string | null;
+};
+
+export interface StoreFollowerPage {
+  total: number;
+  data: StoreFollowerPageDataItem[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type NoticeImageUrls = {[key: string]: string};
+
+export interface NoticeImage {
+  urls: NoticeImageUrls;
+}
+
+export type NoticeStatus = typeof NoticeStatus[keyof typeof NoticeStatus];
+
+
+export const NoticeStatus = {
+  scheduled: 'scheduled',
+  sending: 'sending',
+  sent: 'sent',
+  page_only: 'page_only',
+  failed: 'failed',
+  cancelled: 'cancelled',
+} as const;
+
+export type NoticePushState = typeof NoticePushState[keyof typeof NoticePushState];
+
+
+export const NoticePushState = {
+  available: 'available',
+  disabled: 'disabled',
+  zero_limit: 'zero_limit',
+  limit_reached: 'limit_reached',
+} as const;
+
+export type PublishNoticeRequestChannel = typeof PublishNoticeRequestChannel[keyof typeof PublishNoticeRequestChannel];
+
+
+export const PublishNoticeRequestChannel = {
+  push: 'push',
+  page: 'page',
+} as const;
+
+export interface PublishNoticeRequest {
+  /** @maxLength 120 */
+  text: string;
+  imageAssetId?: string;
+  channel: PublishNoticeRequestChannel;
+  acceptOfferTerms?: boolean;
+}
+
+/**
+ * @nullable
+ */
+export type StoreNoticeRemovedBy = typeof StoreNoticeRemovedBy[keyof typeof StoreNoticeRemovedBy] | null;
+
+
+export const StoreNoticeRemovedBy = {
+  store: 'store',
+  admin: 'admin',
+} as const;
+
+export interface StoreNotice {
+  id: string;
+  text: string;
+  image: NoticeImage | null;
+  status: NoticeStatus;
+  createdAt: string;
+  /** @nullable */
+  scheduledFor: string | null;
+  /** @nullable */
+  publishedAt: string | null;
+  /** @nullable */
+  expiresAt: string | null;
+  recipients: number;
+  /** @nullable */
+  removedAt: string | null;
+  /** @nullable */
+  removedBy: StoreNoticeRemovedBy;
+  /** @nullable */
+  removalReason: string | null;
+  /**
+     * Só no histórico: primeiro nome
+     * @nullable
+     */
+  authorName?: string | null;
+}
+
+export interface StoreNoticePage {
+  data: StoreNotice[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface PublicStoreNotice {
+  id: string;
+  storeId: string;
+  text: string;
+  image: NoticeImage | null;
+  publishedAt: string;
+  expiresAt: string;
+}
+
+export interface PublicStoreNoticeList {
+  data: PublicStoreNotice[];
+  /** @nullable */
+  nextCursor: null;
+}
+
+export interface NoticeWindow {
+  used: number;
+  limit: number;
+  releasesAt: string;
+}
+
+export type NoticeQuotaSendWindow = {
+  from: string;
+  to: string;
+  open: boolean;
+  nextSendAt: string;
+};
+
+export interface NoticeQuota {
+  state: NoticePushState;
+  followers: number;
+  offerTermsAccepted: boolean;
+  sendWindow: NoticeQuotaSendWindow;
+  referenceDay: string;
+  day: NoticeWindow;
+  week: NoticeWindow;
+  month: NoticeWindow;
+}
+
+export interface NoticeLimitValues {
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perDay: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perWeek: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perMonth: number;
+}
+
+/**
+ * Teto de push por cliente somando as lojas (parâmetros `aviso_cliente_max_dia` e `_semana`)
+ */
+export interface NoticeClientCaps {
+  perDay: number;
+  perWeek: number;
+}
+
+export interface NoticeLimitChange {
+  at: string;
+  /** @nullable */
+  actorName: string | null;
+  action: string;
+  before: unknown;
+  after: unknown;
+  /** @nullable */
+  reason: string | null;
+}
+
+export interface NoticeDefaults {
+  perDay: number;
+  perWeek: number;
+  perMonth: number;
+  /** Sempre false: loja nova nasce com o envio desligado */
+  enabled: boolean;
+  clientCaps: NoticeClientCaps;
+  changes: NoticeLimitChange[];
+}
+
+export type AdminStoreNoticeItemStoreStatus = typeof AdminStoreNoticeItemStoreStatus[keyof typeof AdminStoreNoticeItemStoreStatus];
+
+
+export const AdminStoreNoticeItemStoreStatus = {
+  approved: 'approved',
+  suspended: 'suspended',
+} as const;
+
+export type AdminStoreNoticeItemUsage = {
+  day: number;
+  week: number;
+  month: number;
+};
+
+export interface AdminStoreNoticeItem {
+  storeId: string;
+  storeName: string;
+  storeStatus: AdminStoreNoticeItemStoreStatus;
+  enabled: boolean;
+  perDay: number;
+  perWeek: number;
+  perMonth: number;
+  usage: AdminStoreNoticeItemUsage;
+  state: NoticePushState;
+  followers: number;
+  updatedAt: string;
+}
+
+export interface AdminStoreNoticeList {
+  data: AdminStoreNoticeItem[];
+  /** @nullable */
+  nextCursor: string | null;
+  totalStores: number;
+  enabledStores: number;
+}
+
+/**
+ * @nullable
+ */
+export type AdminStoreNoticeDetailSendsItemRemovedBy = typeof AdminStoreNoticeDetailSendsItemRemovedBy[keyof typeof AdminStoreNoticeDetailSendsItemRemovedBy] | null;
+
+
+export const AdminStoreNoticeDetailSendsItemRemovedBy = {
+  store: 'store',
+  admin: 'admin',
+} as const;
+
+export type AdminStoreNoticeDetailSendsItem = {
+  id: string;
+  createdAt: string;
+  /** @nullable */
+  authorName: string | null;
+  text: string;
+  status: NoticeStatus;
+  recipients: number;
+  /** @nullable */
+  removedAt: string | null;
+  /** @nullable */
+  removedBy: AdminStoreNoticeDetailSendsItemRemovedBy;
+};
+
+export type AdminStoreNoticeDetail = AdminStoreNoticeItem & {
+  clientCaps: NoticeClientCaps;
+  sends: AdminStoreNoticeDetailSendsItem[];
+  changes: NoticeLimitChange[];
+};
+
+export type PromoItemType = typeof PromoItemType[keyof typeof PromoItemType];
+
+
+export const PromoItemType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export interface PromoItem {
+  type: PromoItemType;
+  id: string;
+  name: string;
+  image: NoticeImage;
+  price: Money | null;
+  originalPrice: Money | null;
+  /** @nullable */
+  discountPercent: number | null;
+  storeId: string;
+  storeName: string;
+}
+
+export interface PromoPage {
+  id: string;
+  title: string;
+  text: string;
+  image: NoticeImage;
+  /** @nullable */
+  endsAt: string | null;
+  items: PromoItem[];
+}
+
+export type PromoItemRefType = typeof PromoItemRefType[keyof typeof PromoItemRefType];
+
+
+export const PromoItemRefType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export interface PromoItemRef {
+  type: PromoItemRefType;
+  id: string;
+}
+
+export type AdminPromoPageItemsItemType = typeof AdminPromoPageItemsItemType[keyof typeof AdminPromoPageItemsItemType];
+
+
+export const AdminPromoPageItemsItemType = {
+  store: 'store',
+  product: 'product',
+} as const;
+
+export type AdminPromoPageItemsItem = {
+  type: AdminPromoPageItemsItemType;
+  id: string;
+  name: string;
+  /** false: "não aparece no app" */
+  available: boolean;
+};
+
+export interface AdminPromoPage {
+  id: string;
+  title: string;
+  text: string;
+  imageAssetId: string;
+  image: NoticeImage;
+  /** @nullable */
+  cityId: string | null;
+  startsAt: string;
+  /** @nullable */
+  endsAt: string | null;
+  active: boolean;
+  /** Vigente e com 1+ item disponível */
+  live: boolean;
+  items: AdminPromoPageItemsItem[];
+}
+
+export interface AdminPromoPageList {
+  data: AdminPromoPage[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface CreatePromoPageRequest {
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  title: string;
+  /** @maxLength 200 */
+  text?: string;
+  imageAssetId: string;
+  /** @nullable */
+  cityId?: string | null;
+  startsAt: string;
+  /** @nullable */
+  endsAt?: string | null;
+  active?: boolean;
+  /**
+     * @minItems 1
+     * @maxItems 70
+     */
+  items: PromoItemRef[];
+}
+
+export interface UpdatePromoPageRequest {
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  title?: string;
+  /** @maxLength 200 */
+  text?: string;
+  imageAssetId?: string;
+  /** @nullable */
+  cityId?: string | null;
+  startsAt?: string;
+  /** @nullable */
+  endsAt?: string | null;
+  active?: boolean;
+  /**
+     * @minItems 1
+     * @maxItems 70
+     */
+  items?: PromoItemRef[];
+}
+
+export interface TestSummaryRow {
+  storeId?: string;
+  storeName?: string;
+  orders: number;
+  accepted: number;
+  delivered: number;
+  refused: number;
+  cancelledByCustomer: number;
+  /** Sem as faltas de "cliente ausente" em aberto (essas estão em `noShows`); falta desfeita pelo admin volta a contar aqui */
+  cancelledByStore: number;
+  cancelledBySystem: number;
+  cancelledByAdmin: number;
+  noShows: number;
+  simulatedCommission: Money;
+  followers: number;
+  noticesSent: number;
+  /** Clientes com 2 ou mais pedidos na loja no período */
+  repeatCustomers: number;
+}
+
+export type TestSummaryReportPeriod = {
+  from: string;
+  to: string;
+};
+
+export interface TestSummaryReport {
+  period: TestSummaryReportPeriod;
+  data: TestSummaryRow[];
+  totals: TestSummaryRow;
+}
+
+export interface CommissionTotals {
+  orders: number;
+  sales: Money;
+  commission: Money;
+}
+
+export type AdminCommissionReportPeriod = {
+  from: string;
+  to: string;
+};
+
+export type AdminCommissionReportDataItem = {
+  storeId: string;
+  storeName: string;
+  simulated: CommissionTotals;
+  real: CommissionTotals;
+};
+
+export type AdminCommissionReportTotals = {
+  simulated: CommissionTotals;
+  real: CommissionTotals;
+};
+
+export interface AdminCommissionReport {
+  period: AdminCommissionReportPeriod;
+  data: AdminCommissionReportDataItem[];
+  totals: AdminCommissionReportTotals;
+}
+
 export interface SetFlagRequest {
   enabled: boolean;
+  /** v1.2: ligar `pagamento_no_app` esconde lojas sem conta de recebimento; sem `confirm: true` responde 409 `CONFIRMATION_REQUIRED` com `storesAffected` */
+  confirm?: boolean;
   /**
      * Motivo (vai à auditoria)
      * @minLength 5
@@ -1193,6 +1948,15 @@ export type AdminOrderRowPaymentMethod = typeof AdminOrderRowPaymentMethod[keyof
 export const AdminOrderRowPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
+} as const;
+
+export type AdminOrderRowSettlement = typeof AdminOrderRowSettlement[keyof typeof AdminOrderRowSettlement];
+
+
+export const AdminOrderRowSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
 } as const;
 
 export type AdminOrderRowStore = {
@@ -1234,6 +1998,7 @@ export interface AdminOrderRow {
   status: OrderStatus;
   mode: AdminOrderRowMode;
   paymentMethod: AdminOrderRowPaymentMethod;
+  settlement?: AdminOrderRowSettlement;
   createdAt: string;
   /** @nullable */
   paidAt: string | null;
@@ -1260,6 +2025,40 @@ export const AdminOrderDetailCancelledBy = {
   system: 'system',
   admin: 'admin',
 } as const;
+
+export type AdminOrderDetailDirectDeliveryBy = typeof AdminOrderDetailDirectDeliveryBy[keyof typeof AdminOrderDetailDirectDeliveryBy];
+
+
+export const AdminOrderDetailDirectDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
+export type AdminOrderDetailDirectNoShowReason = typeof AdminOrderDetailDirectNoShowReason[keyof typeof AdminOrderDetailDirectNoShowReason];
+
+
+export const AdminOrderDetailDirectNoShowReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+export type AdminOrderDetailDirectNoShow = {
+  reason: AdminOrderDetailDirectNoShowReason;
+  at: string;
+  /** @nullable */
+  waivedAt: string | null;
+} | null;
+
+/**
+ * v1.2: só em pedido sem pagamento no app; nulo nos demais
+ */
+export type AdminOrderDetailDirect = {
+  deliveryBy: AdminOrderDetailDirectDeliveryBy;
+  /** Nulo sem `commissions:read` */
+  commissionSimulated: Money | null;
+  commissionReturned: Money | null;
+  noShow: AdminOrderDetailDirectNoShow;
+} | null;
 
 export type AdminOrderDetailCustomer = {
   id: string;
@@ -1481,6 +2280,8 @@ export type AdminOrderDetail = AdminOrderRow & ({
   notReceivedAt: string | null;
   /** @nullable */
   couponCode: string | null;
+  /** v1.2: só em pedido sem pagamento no app; nulo nos demais */
+  direct?: AdminOrderDetailDirect;
   customer: AdminOrderDetailCustomer;
   /**
      * Só em pedido de entrega; endereço só com bairro, cidade e UF
@@ -2010,6 +2811,7 @@ export const UploadCreateRequestPurpose = {
   store_document: 'store_document',
   banner: 'banner',
   exchange_photo: 'exchange_photo',
+  store_notice: 'store_notice',
 } as const;
 
 export interface UploadCreateRequest {
@@ -2044,6 +2846,7 @@ export const MediaAssetPurpose = {
   store_document: 'store_document',
   banner: 'banner',
   exchange_photo: 'exchange_photo',
+  store_notice: 'store_notice',
 } as const;
 
 export type MediaAssetStatus = typeof MediaAssetStatus[keyof typeof MediaAssetStatus];
@@ -2169,6 +2972,19 @@ export interface StoreAddress {
   /** @nullable */
   lng?: number | null;
 }
+
+/**
+ * v1.2 (WB-421): de onde veio `address.lat/lng`. Sem ponto (`address.lat` nulo) a loja pode ser enviada, mas não aprovada; 422 `POINT_OUT_OF_REGION` quando o ponto do aparelho cai fora da região atendida
+ * @nullable
+ */
+export type StoreLocationSource = typeof StoreLocationSource[keyof typeof StoreLocationSource] | null;
+
+
+export const StoreLocationSource = {
+  geocoder: 'geocoder',
+  merchant: 'merchant',
+  admin: 'admin',
+} as const;
 
 export type StoreStatus = typeof StoreStatus[keyof typeof StoreStatus];
 
@@ -2345,6 +3161,13 @@ export interface Store {
      * @minimum 1
      */
   version?: number;
+  /** v1.2: falso no modo direto (o cadastro e o painel não pedem conta de recebimento) */
+  paymentAccountRequired?: boolean;
+  /**
+     * v1.2 (WB-421): de onde veio `address.lat/lng`. Sem ponto (`address.lat` nulo) a loja pode ser enviada, mas não aprovada; 422 `POINT_OUT_OF_REGION` quando o ponto do aparelho cai fora da região atendida
+     * @nullable
+     */
+  locationSource?: StoreLocationSource;
   /** Z.1 / DEC-072f: loja "no ar" = `status` approved + 1 ou mais produtos ativos (não removidos nem pausados) + conta de recebimento ativa. O painel do dia do lojista (vendas, ranking, avaliação) usa este campo em vez de deduzir. Campo novo, opcional para o app antigo */
   live?: boolean;
   status: StoreStatus;
@@ -2424,6 +3247,8 @@ export interface OnboardingStatus {
   missing: OnboardingStatusMissingItem[];
   /** @nullable */
   paymentAccount: OnboardingStatusPaymentAccount;
+  /** v1.2: falso no modo direto (não há etapa de conta de recebimento) */
+  paymentAccountRequired?: boolean;
   history: OnboardingStatusHistoryItem[];
 }
 
@@ -2896,6 +3721,11 @@ export interface ProductVariant {
   soldOut: boolean;
   /** Disponível maior que zero e menor ou igual ao limite da loja */
   low: boolean;
+  /**
+     * v1.1 R2 (WB-373): EAN/GTIN da variação (8, 12, 13 ou 14 dígitos, dígito verificador conferido no servidor, único por loja). Campo novo opcional
+     * @nullable
+     */
+  barcode?: string | null;
 }
 
 /**
@@ -3166,6 +3996,12 @@ export type SetVariantsRequestVariantsItemAttributes = {[key: string]: string};
 export type SetVariantsRequestVariantsItem = {
   id?: string;
   attributes: SetVariantsRequestVariantsItemAttributes;
+  /**
+     * v1.1 R2 (WB-373): código de barras da variação; inválido: 422 `BARCODE_INVALID`; já usado por outro produto da loja: 409 `BARCODE_IN_USE` (com `productId`). Campo novo opcional
+     * @nullable
+     * @pattern ^[0-9]{8}$|^[0-9]{12,14}$
+     */
+  barcode?: string | null;
   stock?: number;
   /** @nullable */
   priceCents?: number | null;
@@ -3714,6 +4550,9 @@ export interface UpdateAddressRequest {
   isDefault?: true;
 }
 
+/**
+ * v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega
+ */
 export type BannerDestinationType = typeof BannerDestinationType[keyof typeof BannerDestinationType];
 
 
@@ -3723,14 +4562,17 @@ export const BannerDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface BannerDestination {
+  /** v1.2: `promo` = página de promoção (`id`); `campaign` = lista automática (`code`: top_discounts, free_delivery, best_rated). App: tipo desconhecido não navega */
   type: BannerDestinationType;
   /** @nullable */
   id: string | null;
   /**
-     * Código do cupom
+     * Código do cupom ou da lista automática
      * @nullable
      */
   code: string | null;
@@ -3767,7 +4609,12 @@ export type AdminBanner = Banner & ({
      */
   cityId: string | null;
   startsAt: string;
+  /** Sem data de fim vem como 9999-12-31T23:59:59.000Z, com `openEnded=true` */
   endsAt: string;
+  /** v1.2: sem data para terminar */
+  openEnded?: boolean;
+  /** v1.2: a imagem, para criar outro banner sem reenviar */
+  imageAssetId?: string;
   active: boolean;
   live: boolean;
   impressions?: number;
@@ -3794,6 +4641,8 @@ export const CreateBannerRequestDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface CreateBannerRequest {
@@ -3815,7 +4664,11 @@ export interface CreateBannerRequest {
      */
   destinationCode?: string | null;
   startsAt: string;
-  endsAt: string;
+  /**
+     * v1.2: opcional; ausente na criação ou nulo = sem data para terminar
+     * @nullable
+     */
+  endsAt?: string | null;
   /**
      * @minimum 0
      * @maximum 999
@@ -3833,6 +4686,8 @@ export const UpdateBannerRequestDestinationType = {
   product: 'product',
   coupon: 'coupon',
   none: 'none',
+  promo: 'promo',
+  campaign: 'campaign',
 } as const;
 
 export interface UpdateBannerRequest {
@@ -3854,7 +4709,11 @@ export interface UpdateBannerRequest {
      */
   destinationCode?: string | null;
   startsAt?: string;
-  endsAt?: string;
+  /**
+     * v1.2: opcional; ausente = não muda; nulo = tira a data de fim
+     * @nullable
+     */
+  endsAt?: string | null;
   /**
      * @minimum 0
      * @maximum 999
@@ -3959,6 +4818,8 @@ export interface StoreCard {
   pickupEnabled: boolean;
   /** Troca voluntária ativa (prazo maior que 0) */
   acceptsExchange: boolean;
+  /** v1.2: maior desconto vigente (0 = nenhum) entre os produtos que atendem o filtro; só em `searchStores` com preço, desconto ou `sort=discount` */
+  maxDiscountPct?: number;
 }
 
 export type ProductCardImageUrls = {[key: string]: string};
@@ -3978,6 +4839,8 @@ export type ProductCardStore = {
   etaMinMinutes?: number;
   etaMaxMinutes?: number;
   eta?: EtaRange;
+  /** v1.2: nota da loja */
+  rating?: Rating;
 };
 
 export interface ProductCard {
@@ -4170,6 +5033,8 @@ export interface BrowseStore {
   pickup: BrowseStorePickup;
   exchangePolicy: BrowseStoreExchangePolicy;
   supplier: BrowseStoreSupplier;
+  /** DEC-165: sempre enviado. `false` = modo sem pagamento no app (teste): o app não mostra valor a cobrar, como a taxa de coleta em casa. */
+  paymentInApp?: boolean;
   sections: BrowseStoreSectionsItem[];
 }
 
@@ -4336,6 +5201,23 @@ export type FavoriteStore = {
   id: string;
   name: string;
   logo: ImageUrls;
+  /**
+     * v1.2: aberta agora; nulo se a loja saiu do catálogo
+     * @nullable
+     */
+  open?: boolean | null;
+  /** @nullable */
+  opensAt?: string | null;
+  rating?: Rating | null;
+  /** @nullable */
+  pickupEnabled?: boolean | null;
+  /**
+     * Só com `lat`/`lng` e se a loja entrega ali
+     * @nullable
+     */
+  distanceM?: number | null;
+  /** Só com `lat`/`lng`; nulo = sem entrega para o ponto (ou posição não informada) */
+  delivery?: StoreDelivery | null;
 } | null;
 
 export type FavoriteProduct = {
@@ -4462,6 +5344,53 @@ export const CartCouponScope = {
   platform: 'platform',
 } as const;
 
+/**
+ * Rótulo ao cliente: "Desconto Webag", "Desconto da loja", "Desconto Webag e loja", "Desconto Webag (entrega)" (frete grátis). O texto sai do app a partir deste código; a promessa e o comportamento vêm da mesma configuração (RN-C7).
+ */
+export type DiscountOrigin = typeof DiscountOrigin[keyof typeof DiscountOrigin];
+
+
+export const DiscountOrigin = {
+  webag: 'webag',
+  store: 'store',
+  webag_and_store: 'webag_and_store',
+  delivery_webag: 'delivery_webag',
+} as const;
+
+export type CouponBreakdownAppliesTo = typeof CouponBreakdownAppliesTo[keyof typeof CouponBreakdownAppliesTo];
+
+
+export const CouponBreakdownAppliesTo = {
+  items: 'items',
+  delivery: 'delivery',
+} as const;
+
+/**
+ * Composição do desconto (WB-347 C1, C8). O desconto Webag é o `cupom_plataforma` (RN-10) e o da loja é o `cupom_loja`. Frete grátis: a entrega segue com o valor cheio em `summary.delivery` e o desconto aparece aqui e em `summary.lines` (RN-C1; a rubrica final depende do J22).
+ */
+export interface CouponBreakdown {
+  origin: DiscountOrigin;
+  /** @minimum 0 */
+  totalCents: number;
+  /** @minimum 0 */
+  storeCents: number;
+  /** @minimum 0 */
+  webagCents: number;
+  appliesTo: CouponBreakdownAppliesTo;
+  /** Texto pt-BR da linha ("Desconto Webag (entrega)") */
+  label: string;
+}
+
+/**
+ * "Faltam R$ 40,00 para usar o cupom": a oferta é inteira ou não é (CDC art. 30). O TOTAL NÃO MUDA. Estimativa com a comissão efetiva da sacola atual; a decisão final é recalculada na criação do pedido.
+ */
+export interface CouponShortfall {
+  /** @minimum 1 */
+  missingCents: number;
+  requiredSubtotalCents: number;
+  currentSubtotalCents: number;
+}
+
 export interface CartCoupon {
   code: string;
   kind: CartCouponKind;
@@ -4472,6 +5401,41 @@ export interface CartCoupon {
      * @nullable
      */
   rejection: string | null;
+  /** v1.1 R2 (WB-347 C1): de quem é o desconto aplicado; nulo se `applied=false`. Campo novo opcional */
+  origin?: DiscountOrigin | null;
+  /** v1.1 R2: composição do desconto (loja x Webag, itens x entrega). Campo novo opcional */
+  breakdown?: CouponBreakdown | null;
+  /** v1.1 R2 (WB-341 C2): com `applied=false` e `rejection: COUPON_SHORTFALL`, quanto falta de subtotal; o total NÃO muda. Campo novo opcional */
+  shortfall?: CouponShortfall | null;
+  /**
+     * v1.1 R2: id opaco da campanha, só para os eventos do app (`coupon_shortfall_*`); nunca é enviado de volta como entrada (C-CUP-01). Campo novo opcional
+     * @nullable
+     */
+  campaignId?: string | null;
+  /**
+     * v1.1 R2 (WB-347 C9): fim da validade ("Válido até 31/12"; o dia final vale até 23:59 em America/Sao_Paulo). Campo novo opcional
+     * @nullable
+     */
+  validUntil?: string | null;
+}
+
+export type CartSummaryLineKey = typeof CartSummaryLineKey[keyof typeof CartSummaryLineKey];
+
+
+export const CartSummaryLineKey = {
+  subtotal: 'subtotal',
+  delivery: 'delivery',
+  service_fee: 'service_fee',
+  coupon_discount: 'coupon_discount',
+  total: 'total',
+} as const;
+
+export interface CartSummaryLine {
+  key: CartSummaryLineKey;
+  label: string;
+  /** Com sinal: o desconto é negativo */
+  amountCents: number;
+  origin?: DiscountOrigin | null;
 }
 
 /**
@@ -4492,6 +5456,8 @@ export interface CartSummary {
   platformDiscountCapped: boolean;
   /** 'Faltam R$ X para o pedido mínimo' */
   missingForMinimum: Money | null;
+  /** v1.1 R2 (WB-347 C1, C3, C8, RN-C1): resumo discriminado na ordem da tela (produtos, entrega, taxa de serviço, desconto com origem, total). `subtotal`, `delivery` e `service_fee` têm o MESMO valor com e sem cupom; frete grátis aparece como `delivery` cheio MAIS `coupon_discount` negativo, nunca como 'Entrega: Grátis'. Campo novo opcional (o app antigo usa os campos acima) */
+  lines?: CartSummaryLine[];
 }
 
 export type ExposureLimitMode = typeof ExposureLimitMode[keyof typeof ExposureLimitMode];
@@ -4546,6 +5512,9 @@ export interface ExposureLimitInput {
   reason: string;
 }
 
+/**
+ * v1.2: `DELIVERY_UNAVAILABLE` = a loja não entrega (só no modo direto, em que a entrega é dela); `ABOVE_TEST_LIMIT` = total acima do teto do modo direto.
+ */
 export type CartCheckoutBlockersItem = typeof CartCheckoutBlockersItem[keyof typeof CartCheckoutBlockersItem];
 
 
@@ -4561,6 +5530,8 @@ export const CartCheckoutBlockersItem = {
   PICKUP_UNAVAILABLE: 'PICKUP_UNAVAILABLE',
   ABOVE_MAX_ORDER: 'ABOVE_MAX_ORDER',
   NEW_STORE_LIMIT: 'NEW_STORE_LIMIT',
+  DELIVERY_UNAVAILABLE: 'DELIVERY_UNAVAILABLE',
+  ABOVE_TEST_LIMIT: 'ABOVE_TEST_LIMIT',
 } as const;
 
 export interface CartCheckout {
@@ -4568,6 +5539,8 @@ export interface CartCheckout {
   blockers: CartCheckoutBlockersItem[];
   /** @nullable */
   opensAt: string | null;
+  /** v1.2: teto por pedido do modo direto (`pedido_sem_pagamento_max_cents`); só com `pagamento_no_app` desligado */
+  testMaxOrder?: Money;
   /** Teto por pedido da loja nova, quando o limite está ativo (WB-225) */
   newStoreMaxOrder?: Money;
 }
@@ -4619,6 +5592,15 @@ export type CartDelivery = {
   estimated: boolean;
 };
 
+export type CartPaymentOptionsItem = typeof CartPaymentOptionsItem[keyof typeof CartPaymentOptionsItem];
+
+
+export const CartPaymentOptionsItem = {
+  pix: 'pix',
+  card: 'card',
+  on_delivery: 'on_delivery',
+} as const;
+
 export interface Cart {
   /** @nullable */
   id: string | null;
@@ -4630,6 +5612,8 @@ export interface Cart {
   delivery: CartDelivery;
   summary: CartSummary;
   checkout: CartCheckout;
+  /** v1.2: formas de concluir o pedido AGORA. `[on_delivery]` = pagar na entrega/retirada direto à loja (nada é cobrado no teste); com pagamento no app, `pix` e/ou `card`. Os dois modos nunca aparecem juntos. */
+  paymentOptions: CartPaymentOptionsItem[];
   /** Avisos desta resposta (não persistem) */
   notices: CartNotice[];
 }
@@ -4646,8 +5630,10 @@ export interface SetCartItemRequest {
 
 export interface ApplyCouponRequest {
   /**
+     * Letras, números e hífen, até 32 (R7); o servidor normaliza para maiúsculas. Código acima de 20 caracteres (o maior que existe, `coupons.code`) responde `COUPON_NOT_FOUND` SEM consulta ao banco.
      * @minLength 1
-     * @maxLength 30
+     * @maxLength 32
+     * @pattern ^[A-Za-z0-9-]+$
      */
   code: string;
 }
@@ -4709,6 +5695,9 @@ export interface ReasonRequest {
   reason: string;
 }
 
+/**
+ * v1.2: `out_for_delivery` e `delivered` de entrega só com `deliveryBy: store`
+ */
 export type AdvanceOrderRequestStatus = typeof AdvanceOrderRequestStatus[keyof typeof AdvanceOrderRequestStatus];
 
 
@@ -4716,13 +5705,15 @@ export const AdvanceOrderRequestStatus = {
   in_preparation: 'in_preparation',
   ready_for_collection: 'ready_for_collection',
   ready_for_pickup: 'ready_for_pickup',
+  out_for_delivery: 'out_for_delivery',
   delivered: 'delivered',
 } as const;
 
 export interface AdvanceOrderRequest {
+  /** v1.2: `out_for_delivery` e `delivered` de entrega só com `deliveryBy: store` */
   status: AdvanceOrderRequestStatus;
   /**
-     * Obrigatório ao concluir uma retirada: o código que o cliente informa
+     * Obrigatório ao concluir uma retirada ou uma entrega da própria loja (`deliveryBy: store`): o código que o cliente informa
      * @pattern ^\d{4}$
      */
   pickupCode?: string;
@@ -4752,6 +5743,28 @@ export const StoreOrderAction = {
   cancel: 'cancel',
 } as const;
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderSummarySettlement = typeof StoreOrderSummarySettlement[keyof typeof StoreOrderSummarySettlement];
+
+
+export const StoreOrderSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderSummaryDeliveryBy = typeof StoreOrderSummaryDeliveryBy[keyof typeof StoreOrderSummaryDeliveryBy];
+
+
+export const StoreOrderSummaryDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderSummaryMode = typeof StoreOrderSummaryMode[keyof typeof StoreOrderSummaryMode];
 
 
@@ -4761,6 +5774,10 @@ export const StoreOrderSummaryMode = {
 } as const;
 
 export interface StoreOrderSummary {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderSummarySettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderSummaryDeliveryBy;
   id: string;
   number: string;
   status: OrderStatus;
@@ -4784,6 +5801,9 @@ export interface StoreOrderSummary {
   /** Nulo sem a permissão `sales_values` */
   total: Money | null;
   allowedActions: StoreOrderAction[];
+  /** v1.2: comissão do pedido (em `direct`, a simulada menos as devoluções; 0 se cancelado ou recusado). Nulo sem `sales_values` */
+  commission?: Money | null;
+  commissionSimulated?: boolean;
 }
 
 export interface StoreOrderPage {
@@ -4797,6 +5817,28 @@ export interface StoreOrderCounts {
   in_progress: number;
   history: number;
 }
+
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderSettlement = typeof StoreOrderSettlement[keyof typeof StoreOrderSettlement];
+
+
+export const StoreOrderSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderDeliveryBy = typeof StoreOrderDeliveryBy[keyof typeof StoreOrderDeliveryBy];
+
+
+export const StoreOrderDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
 
 /**
  * Estado da corrida e o primeiro nome do motoboy (sem telefone). Nulo na retirada ou antes do pronto.
@@ -4861,6 +5903,16 @@ export type StoreOrderValues = {
   total: Money;
   commission: Money;
   netBeforeProviderFee: Money;
+  /** v1.2: percentual de comissão do pedido (o dos itens; com taxas diferentes, o efetivo sobre produtos menos cupom da loja) */
+  commissionPct?: number;
+  /** v1.2: comissão calculada e não cobrada (pedido `direct`) */
+  commissionSimulated?: boolean;
+  /** v1.2: só `direct`: comissão simulada desfeita por devolução */
+  commissionReturned?: Money;
+  /** v1.2: só `direct`: o que a loja devolveu em devoluções concluídas */
+  refunded?: Money;
+  /** v1.2: resultado da loja = total - devolvido - comissão que sobrou; 0 se cancelado ou recusado (em `direct` a taxa de entrega é da loja) */
+  storeResult?: Money;
 } | null;
 
 export type StoreOrderCancellationBy = typeof StoreOrderCancellationBy[keyof typeof StoreOrderCancellationBy];
@@ -4899,6 +5951,10 @@ export interface OrderTimelineEntry {
 }
 
 export interface StoreOrder {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderSettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderDeliveryBy;
   /** BUG-015: pedido de cancelamento do cliente (em separação) aguardando a loja, ou a decisão. */
   cancelRequest?: CancelRequest | null;
   /** Estado da corrida e o primeiro nome do motoboy (sem telefone). Nulo na retirada ou antes do pronto. */
@@ -4931,6 +5987,28 @@ export interface StoreOrder {
   allowedActions: StoreOrderAction[];
 }
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar)
+ */
+export type StoreOrderTicketSettlement = typeof StoreOrderTicketSettlement[keyof typeof StoreOrderTicketSettlement];
+
+
+export const StoreOrderTicketSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente)
+ */
+export type StoreOrderTicketDeliveryBy = typeof StoreOrderTicketDeliveryBy[keyof typeof StoreOrderTicketDeliveryBy];
+
+
+export const StoreOrderTicketDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderTicketMode = typeof StoreOrderTicketMode[keyof typeof StoreOrderTicketMode];
 
 
@@ -4948,6 +6026,10 @@ export type StoreOrderTicketItemsItem = {
 };
 
 export interface StoreOrderTicket {
+  /** v1.2: `direct` = pedido sem pagamento no app (teste: não cobrar) */
+  settlement?: StoreOrderTicketSettlement;
+  /** v1.2: `store` = a própria loja entrega (marca saiu e conclui com o código do cliente) */
+  deliveryBy?: StoreOrderTicketDeliveryBy;
   number: string;
   mode: StoreOrderTicketMode;
   createdAt: string;
@@ -4964,12 +6046,16 @@ export const CreateOrderRequestMode = {
   pickup: 'pickup',
 } as const;
 
+/**
+ * v1.2: `on_delivery` só com `pagamento_no_app` desligado, sem `card` nem `payerDocument` (400); `pix`/`card` só com ele ligado. Fora disso: 409 `PAYMENT_UNAVAILABLE`.
+ */
 export type CreateOrderRequestPaymentMethod = typeof CreateOrderRequestPaymentMethod[keyof typeof CreateOrderRequestPaymentMethod];
 
 
 export const CreateOrderRequestPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
 /**
@@ -5003,6 +6089,7 @@ export interface CreateOrderRequest {
      * @minimum 0
      */
   expectedTotalCents: number;
+  /** v1.2: `on_delivery` só com `pagamento_no_app` desligado, sem `card` nem `payerDocument` (400); `pix`/`card` só com ele ligado. Fora disso: 409 `PAYMENT_UNAVAILABLE`. */
   paymentMethod: CreateOrderRequestPaymentMethod;
   /** WB-261 (F6a, decisão do CEO): o FIM da faixa de chegada que o cliente viu (`delivery.eta.toAt` da sacola; ao confirmar o aviso, o `eta.toAt` do 409). Opcional (app antigo não manda e não é conferido); só na entrega. Se o fim calculado agora for mais de 5 min depois dele, 409 `ETA_CHANGED` e nenhum pedido; igual, mais cedo ou dentro dos 5 min (o horário é "agora + minutos" e anda com o relógio; o app arredonda de 5 em 5 min) cria sem aviso. Faixa que tira a loja do alcance continua 422 `OUT_OF_RANGE`/`LOGISTICS_CLOSED`. */
   acceptedEtaToAt?: string;
@@ -5053,6 +6140,8 @@ export const CheckoutConflictProblemCode = {
   STOCK_CONFLICT: 'STOCK_CONFLICT',
   IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
   ETA_CHANGED: 'ETA_CHANGED',
+  PAYMENT_UNAVAILABLE: 'PAYMENT_UNAVAILABLE',
+  OPEN_ORDER_LIMIT: 'OPEN_ORDER_LIMIT',
 } as const;
 
 /**
@@ -5069,6 +6158,8 @@ export interface CheckoutConflictProblem {
   status: CheckoutConflictProblemStatus;
   detail?: string;
   code: CheckoutConflictProblemCode;
+  /** Em `OPEN_ORDER_LIMIT`: o pedido aberto do próprio cliente. Ausente quando o teto é do endereço ou do aparelho com pedidos de outra conta. */
+  orderId?: string;
   /** Em `ETA_CHANGED` (WB-261): a faixa NOVA, em horário de relógio a partir de agora; o cliente confirma e o app reenvia com `acceptedEtaToAt` = `eta.toAt` (e nova `Idempotency-Key`). */
   eta?: CheckoutConflictProblemEta;
   /** Em `CART_CHANGED`: o que mudou e o novo total em `cart` */
@@ -5079,6 +6170,33 @@ export interface CheckoutConflictProblem {
      * @nullable
      */
   opensAt?: string | null;
+}
+
+export type CheckoutRuleProblemStatus = typeof CheckoutRuleProblemStatus[keyof typeof CheckoutRuleProblemStatus];
+
+
+export const CheckoutRuleProblemStatus = {
+  NUMBER_422: 422,
+} as const;
+
+export type CheckoutRuleProblemErrorsItem = {
+  field: string;
+  message: string;
+};
+
+/**
+ * Erro 422 da criação do pedido (RFC 9457).
+ */
+export interface CheckoutRuleProblem {
+  type: string;
+  title: string;
+  status: CheckoutRuleProblemStatus;
+  detail?: string;
+  /** Código estável; lista na descrição de `POST /v1/orders`. */
+  code: string;
+  errors?: CheckoutRuleProblemErrorsItem[];
+  /** Em `ORDERS_BLOCKED`: o pedido em que o cliente pede a revisão. */
+  orderId?: string;
 }
 
 export type OrderItemAttributes = {[key: string]: string};
@@ -5148,6 +6266,30 @@ export interface OrderPayment {
   declineReason: string | null;
   updatedAt: string;
 }
+
+export type OrderNoShowReason = typeof OrderNoShowReason[keyof typeof OrderNoShowReason];
+
+
+export const OrderNoShowReason = {
+  pickup_expired: 'pickup_expired',
+  nobody_home: 'nobody_home',
+} as const;
+
+/**
+ * SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta.
+ */
+export type OrderNoShow = {
+  reason: OrderNoShowReason;
+  at: string;
+  /** @nullable */
+  reviewRequestedAt: string | null;
+  /**
+     * A Webag desfez a falta
+     * @nullable
+     */
+  waivedAt: string | null;
+  canRequestReview: boolean;
+} | null;
 
 /**
  * @nullable
@@ -5260,6 +6402,28 @@ export type OrderTracking = {
   timeline: OrderTrackingTimelineItem[];
 } | null;
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app
+ */
+export type OrderSettlement = typeof OrderSettlement[keyof typeof OrderSettlement];
+
+
+export const OrderSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega
+ */
+export type OrderDeliveryBy = typeof OrderDeliveryBy[keyof typeof OrderDeliveryBy];
+
+
+export const OrderDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type OrderMode = typeof OrderMode[keyof typeof OrderMode];
 
 
@@ -5306,8 +6470,12 @@ export type OrderPaymentPropertyMethod = typeof OrderPaymentPropertyMethod[keyof
 export const OrderPaymentPropertyMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
+/**
+ * v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404)
+ */
 export type OrderPaymentPropertyStatus = typeof OrderPaymentPropertyStatus[keyof typeof OrderPaymentPropertyStatus];
 
 
@@ -5319,10 +6487,12 @@ export const OrderPaymentPropertyStatus = {
   expired: 'expired',
   cancelled: 'cancelled',
   refunded: 'refunded',
+  not_applicable: 'not_applicable',
 } as const;
 
 export type OrderPaymentProperty = {
   method: OrderPaymentPropertyMethod;
+  /** v1.2: `not_applicable` em `on_delivery` (nada é cobrado no app; `GET /v1/orders/{orderId}/payment` responde 404) */
   status: OrderPaymentPropertyStatus;
 };
 
@@ -5380,6 +6550,8 @@ export type OrderCancellation = {
 export interface Order {
   /** BUG-015: pedido de cancelamento em separação e a decisão da loja; nulo se nunca houve. */
   cancelRequest?: CancelRequest | null;
+  /** SEC-235: falta registrada neste pedido (modo direto): a loja não encontrou ninguém ou a retirada venceu. Com `canRequestReview`, o app mostra "Não foi isso? Pedir revisão" (`POST /v1/orders/{orderId}/no-show-review`). Nulo sem falta. */
+  noShow?: OrderNoShow;
   /** WB-253: atraso da entrega, calculado no servidor (aparece ao reconectar). Nulo na retirada, sem faixa gravada ou fora da entrega ativa. `late`: passou do fim da faixa (aviso neutro + 1 push). `canCancelWithoutCost`: passou do fim + `entrega_atraso_tolerancia_min` (botão "Cancelar sem custo"; em saída "Pedir cancelamento"). `cancelMode`: immediate | request. `cancelRequest`: o pedido à operação com o pedido em saída (a loja não participa). */
   delay?: OrderDelay;
   /** F2: compensação por atraso concedida a este pedido entregue (RN-19 4c): o cupom pessoal já listado em `GET /v1/me/coupons` (origin `late_delivery`), para o bilhete "Entrega grátis no próximo pedido" na tela do pedido. Nulo se o pedido não foi entregue, é retirada ou não houve compensação (no prazo, dentro da tolerância, tipo `nenhuma` ou atraso por culpa do cliente). Campo novo opcional. */
@@ -5389,6 +6561,10 @@ export interface Order {
   /** Acompanhamento da entrega Webag (WB-235): estado da corrida, SÓ o primeiro nome do motoboy e o código de entrega a partir de “saiu para entrega”. Nulo na retirada ou antes de o pedido ficar pronto. */
   tracking: OrderTracking;
   id: string;
+  /** v1.2: `direct` = pedido sem pagamento no app */
+  settlement?: OrderSettlement;
+  /** v1.2: `store` = a própria loja entrega */
+  deliveryBy?: OrderDeliveryBy;
   /** Código curto legível para falar com a loja e o suporte */
   number: string;
   status: OrderStatus;
@@ -5400,6 +6576,8 @@ export interface Order {
   summary: CartSummary;
   /** @nullable */
   couponCode: string | null;
+  /** v1.1 R2 (WB-341 C6, WB-347 C1): composição do desconto GRAVADA no pedido (snapshot: campanha, fonte, parte da loja e da Webag no momento; mudar a campanha depois não altera o pedido). Nulo sem cupom. Campo novo opcional */
+  couponBreakdown?: CouponBreakdown | null;
   delivery: OrderDelivery;
   pickup: OrderPickup;
   payment: OrderPaymentProperty;
@@ -5418,6 +6596,28 @@ export type OrderSummaryMode = typeof OrderSummaryMode[keyof typeof OrderSummary
 export const OrderSummaryMode = {
   delivery: 'delivery',
   pickup: 'pickup',
+} as const;
+
+/**
+ * v1.2: `direct` = pedido sem pagamento no app
+ */
+export type OrderSummarySettlement = typeof OrderSummarySettlement[keyof typeof OrderSummarySettlement];
+
+
+export const OrderSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: `store` = a própria loja entrega
+ */
+export type OrderSummaryDeliveryBy = typeof OrderSummaryDeliveryBy[keyof typeof OrderSummaryDeliveryBy];
+
+
+export const OrderSummaryDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
 } as const;
 
 export type OrderSummaryStore = {
@@ -5441,6 +6641,10 @@ export interface OrderSummary {
   number: string;
   status: OrderStatus;
   mode: OrderSummaryMode;
+  /** v1.2: `direct` = pedido sem pagamento no app */
+  settlement?: OrderSummarySettlement;
+  /** v1.2: `store` = a própria loja entrega */
+  deliveryBy?: OrderSummaryDeliveryBy;
   store: OrderSummaryStore;
   itemCount: number;
   firstItemName: string;
@@ -5632,6 +6836,17 @@ export interface ExchangePayment {
 }
 
 /**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeSettlement = typeof ExchangeSettlement[keyof typeof ExchangeSettlement];
+
+
+export const ExchangeSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
  * @nullable
  */
 export type ExchangeReasonCode = typeof ExchangeReasonCode[keyof typeof ExchangeReasonCode] | null;
@@ -5734,6 +6949,8 @@ export interface Exchange {
   orderId: string;
   storeId?: string;
   orderNumber: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeSettlement;
   status: ExchangeStatus;
   type: ExchangeType;
   /** @nullable */
@@ -5788,6 +7005,17 @@ export interface ExchangePage {
   nextCursor: string | null;
 }
 
+/**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeOptionsSettlement = typeof ExchangeOptionsSettlement[keyof typeof ExchangeOptionsSettlement];
+
+
+export const ExchangeOptionsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ExchangeOptionsItemsItemAttributes = {[key: string]: string};
 
 /**
@@ -5841,6 +7069,8 @@ export type ExchangeOptionsItemsItem = {
 
 export interface ExchangeOptions {
   orderId: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeOptionsSettlement;
   /** @nullable */
   deliveredAt: string | null;
   pickupAvailable: boolean;
@@ -5961,16 +7191,74 @@ export type StoreSalesPeriod = {
   to?: string;
 };
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreSalesSettlement = typeof StoreSalesSettlement[keyof typeof StoreSalesSettlement];
+
+
+export const StoreSalesSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: vendas do teste no período (`direct`)
+ */
+export type StoreSalesTest = {
+  orders: number;
+  gross: Money;
+};
+
+/**
+ * v1.2: vendas reais no período (`in_app`)
+ */
+export type StoreSalesReal = {
+  orders: number;
+  gross: Money;
+};
+
 export interface StoreSales {
   period: StoreSalesPeriod;
   orders: number;
   gross: Money;
   averageTicket: Money;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreSalesSettlement;
+  /** v1.2: vendas do teste no período (`direct`) */
+  test?: StoreSalesTest;
+  /** v1.2: vendas reais no período (`in_app`) */
+  real?: StoreSalesReal;
 }
 
 export type StoreFinanceSummaryPeriod = {
   from?: string;
   to?: string;
+};
+
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreFinanceSummarySettlement = typeof StoreFinanceSummarySettlement[keyof typeof StoreFinanceSummarySettlement];
+
+
+export const StoreFinanceSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`.
+ */
+export type StoreFinanceSummarySimulated = {
+  orders: number;
+  gross: Money;
+  deliveryFee: Money;
+  commission: Money;
+  /** v1.2: o que a loja devolveu (devoluções concluídas) */
+  refunds?: Money;
+  /** total - devolvido - comissão que sobrou */
+  result: Money;
 };
 
 export type StoreFinanceSummaryCommission = {
@@ -5995,6 +7283,10 @@ export type StoreFinanceSummaryReceivable = {
 export interface StoreFinanceSummary {
   period: StoreFinanceSummaryPeriod;
   sales: StoreSales;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreFinanceSummarySettlement;
+  /** v1.2: pedidos `direct` ENTREGUES no período (data do pedido). Comissão calculada e NÃO cobrada; nunca somada a `commission`, `net` nem `receivable`. */
+  simulated?: StoreFinanceSummarySimulated;
   commission: StoreFinanceSummaryCommission;
   providerFees: Money;
   refunds: Money;
@@ -6002,6 +7294,9 @@ export interface StoreFinanceSummary {
   receivable: StoreFinanceSummaryReceivable;
 }
 
+/**
+ * v1.2: `direct` = pedido sem pagamento no app (nada a receber nem a repassar)
+ */
 export type StatementLinePayoutStatus = typeof StatementLinePayoutStatus[keyof typeof StatementLinePayoutStatus];
 
 
@@ -6009,6 +7304,15 @@ export const StatementLinePayoutStatus = {
   pending: 'pending',
   in_grace: 'in_grace',
   released: 'released',
+  direct: 'direct',
+} as const;
+
+export type StatementLineSettlement = typeof StatementLineSettlement[keyof typeof StatementLineSettlement];
+
+
+export const StatementLineSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
 } as const;
 
 export interface StatementLine {
@@ -6021,7 +7325,13 @@ export interface StatementLine {
   providerFee: Money;
   refunds: Money;
   net: Money;
+  /** v1.2: `direct` = pedido sem pagamento no app (nada a receber nem a repassar) */
   payoutStatus: StatementLinePayoutStatus;
+  settlement?: StatementLineSettlement;
+  /** v1.2: comissão simulada, não cobrada */
+  commissionSimulated?: boolean;
+  /** v1.2: só em `direct` é parte do resultado da loja */
+  deliveryFee?: Money;
 }
 
 export interface StatementPage {
@@ -6317,6 +7627,17 @@ export type StoreSalesDailyPeriod = {
   to?: string;
 };
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type StoreSalesDailySettlement = typeof StoreSalesDailySettlement[keyof typeof StoreSalesDailySettlement];
+
+
+export const StoreSalesDailySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type StoreSalesDailyDataItem = {
   date: string;
   orders: number;
@@ -6326,6 +7647,8 @@ export type StoreSalesDailyDataItem = {
 export interface StoreSalesDaily {
   period: StoreSalesDailyPeriod;
   timezone: string;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: StoreSalesDailySettlement;
   data: StoreSalesDailyDataItem[];
 }
 
@@ -6659,9 +7982,35 @@ export interface HighlightPatch {
   active?: boolean;
 }
 
+export interface SettlementTotals {
+  orders: number;
+  deliveredOrders: number;
+  gmv: Money;
+  gmvDelivered: Money;
+}
+
 export type OperationsReportPeriod = {
   from?: string;
   to?: string;
+};
+
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type OperationsReportSettlement = typeof OperationsReportSettlement[keyof typeof OperationsReportSettlement];
+
+
+export const OperationsReportSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+/**
+ * DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados
+ */
+export type OperationsReportBySettlement = {
+  test: SettlementTotals;
+  real: SettlementTotals;
 };
 
 export type OperationsReportKpisRepurchase = {
@@ -6703,6 +8052,14 @@ export type OperationsReportVariation = {
 };
 
 /**
+ * v1.2: comissão simulada dos pedidos sem pagamento no app (entregues); fora de `orders` e de `ledger`
+ */
+export type OperationsReportRevenueSimulated = {
+  orders: number;
+  commission: Money;
+};
+
+/**
  * Snapshot dos pedidos não cancelados
  */
 export type OperationsReportRevenueOrders = {
@@ -6724,6 +8081,8 @@ export type OperationsReportRevenueLedger = {
 };
 
 export type OperationsReportRevenue = {
+  /** v1.2: comissão simulada dos pedidos sem pagamento no app (entregues); fora de `orders` e de `ledger` */
+  simulated?: OperationsReportRevenueSimulated;
   /** Snapshot dos pedidos não cancelados */
   orders?: OperationsReportRevenueOrders;
   /** Do ledger (vendas menos devoluções) para o mesmo filtro; precisa bater com `orders` */
@@ -6756,6 +8115,10 @@ export type OperationsReportCancellationsItem = {
 export interface OperationsReport {
   period: OperationsReportPeriod;
   timezone: string;
+  /** v1.2: a que vendas os números se referem */
+  settlement?: OperationsReportSettlement;
+  /** DEC-161: o teste e as vendas reais lado a lado, para o mesmo filtro; nunca somados */
+  bySettlement?: OperationsReportBySettlement;
   empty: boolean;
   kpis: OperationsReportKpis;
   /** % contra o período anterior de mesma duração; nulo quando o anterior é zero */
@@ -6787,6 +8150,8 @@ export interface ReportOrder {
   mode: ReportOrderMode;
   total: Money;
   commission: Money;
+  /** v1.2: comissão simulada (pedido sem pagamento no app) */
+  commissionSimulated?: boolean;
   paidAt: string;
   /** @nullable */
   deliveredAt: string | null;
@@ -6796,8 +8161,21 @@ export interface ReportOrder {
   cancelReason: string | null;
 }
 
+/**
+ * v1.2: a que vendas os números se referem
+ */
+export type ReportOrderPageSettlement = typeof ReportOrderPageSettlement[keyof typeof ReportOrderPageSettlement];
+
+
+export const ReportOrderPageSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export interface ReportOrderPage {
   data: ReportOrder[];
+  /** v1.2: a que vendas os números se referem */
+  settlement?: ReportOrderPageSettlement;
   /** @nullable */
   nextCursor: string | null;
 }
@@ -7022,6 +8400,7 @@ export const ContentReportRequestTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ContentReportRequestReason = typeof ContentReportRequestReason[keyof typeof ContentReportRequestReason];
@@ -7050,6 +8429,7 @@ export const ContentReportQueueDataItemTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ContentReportQueueDataItem = {
@@ -7078,6 +8458,7 @@ export const ContentReportCaseTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 /**
@@ -7328,6 +8709,12 @@ export interface DraftBatchVariant {
      * @nullable
      */
   priceCents?: number | null;
+  /**
+     * v1.1 R2 (WB-373). Campo novo opcional
+     * @nullable
+     * @pattern ^[0-9]{8}$|^[0-9]{12,14}$
+     */
+  barcode?: string | null;
 }
 
 export interface DraftBatchItem {
@@ -8217,6 +9604,22 @@ export interface StoreSettingsViewAs {
   lowStockThreshold: number;
 }
 
+export type StoreOrderViewAsSettlement = typeof StoreOrderViewAsSettlement[keyof typeof StoreOrderViewAsSettlement];
+
+
+export const StoreOrderViewAsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
+export type StoreOrderViewAsDeliveryBy = typeof StoreOrderViewAsDeliveryBy[keyof typeof StoreOrderViewAsDeliveryBy];
+
+
+export const StoreOrderViewAsDeliveryBy = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
 export type StoreOrderViewAsMode = typeof StoreOrderViewAsMode[keyof typeof StoreOrderViewAsMode];
 
 
@@ -8312,6 +9715,8 @@ export type StoreOrderViewAsLogistics = {
  * Resposta de `getStoreOrder` com `X-View-As` (SEC-207): só primeiro nome e bairro, também em pedido ativo; sem sobrenome, telefone, e-mail, CPF, rua, número, complemento, CEP, coordenadas, observação do cliente, código de entrega, `cancelRequest`, comissão nem líquido. Em `listStoreOrders` a única diferença é `allowedActions` vazio (o resumo já só traz o primeiro nome)
  */
 export interface StoreOrderViewAs {
+  settlement?: StoreOrderViewAsSettlement;
+  deliveryBy?: StoreOrderViewAsDeliveryBy;
   id: string;
   number: string;
   status: OrderStatus;
@@ -8348,6 +9753,17 @@ export interface StoreOrderViewAs {
      */
   allowedActions: StoreOrderAction[];
 }
+
+/**
+ * DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real
+ */
+export type ExchangeViewAsSettlement = typeof ExchangeViewAsSettlement[keyof typeof ExchangeViewAsSettlement];
+
+
+export const ExchangeViewAsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 /**
  * @nullable
@@ -8444,6 +9860,8 @@ export interface ExchangeViewAs {
   orderId: string;
   storeId?: string;
   orderNumber: string;
+  /** DEC-165: sempre enviado. `direct` = troca de pedido de teste (sem pagamento no app); `in_app` = real */
+  settlement?: ExchangeViewAsSettlement;
   status: ExchangeStatus;
   type: ExchangeType;
   /** @nullable */
@@ -8754,7 +10172,60 @@ export interface ItemAddedEvent {
   productId: string;
 }
 
-export type AnalyticsEvent = AppSessionStartedEvent | StoreViewedEvent | ProductViewedEvent | ItemAddedEvent;
+export type CheckoutStartedEventName = typeof CheckoutStartedEventName[keyof typeof CheckoutStartedEventName];
+
+
+export const CheckoutStartedEventName = {
+  checkout_started: 'checkout_started',
+} as const;
+
+/**
+ * v1.1 R2 (WB-362 C3): início do checkout. Mesmas regras de privacidade dos demais eventos (sem conta, sem valor, sem endereço). Só passa a existir na coleta quando a R1.4 for construída com ele (ADR-019 pendência 5).
+ */
+export interface CheckoutStartedEvent {
+  name: CheckoutStartedEventName;
+  eventId: string;
+  occurredAt: string;
+  /**
+     * @minLength 16
+     * @maxLength 64
+     */
+  sessionId: string;
+  storeId: string;
+}
+
+export type CouponUxEventName = typeof CouponUxEventName[keyof typeof CouponUxEventName];
+
+
+export const CouponUxEventName = {
+  coupon_showcase_viewed: 'coupon_showcase_viewed',
+  coupon_shortfall_shown: 'coupon_shortfall_shown',
+  coupon_shortfall_resolved: 'coupon_shortfall_resolved',
+  coupon_shortfall_abandoned: 'coupon_shortfall_abandoned',
+} as const;
+
+/**
+ * v1.1 R2 (PRD cupons, desenho CC-1: medir se o "Faltam R$ X" empurra ou ajuda): `coupon_showcase_viewed`, `coupon_shortfall_shown`, `coupon_shortfall_resolved` (o mesmo pedido chegou ao valor) e `coupon_shortfall_abandoned`. Mesmas regras de privacidade dos demais eventos (sem conta, sem código digitado, sem valor exato: só a faixa de R$ 10). Passam pela coleta da R1.4 (flag `coleta_eventos`, só staging até o J24).
+ */
+export interface CouponUxEvent {
+  name: CouponUxEventName;
+  eventId: string;
+  occurredAt: string;
+  /**
+     * @minLength 16
+     * @maxLength 64
+     */
+  sessionId: string;
+  storeId: string;
+  campaignId?: string;
+  /**
+     * Quanto faltava, em faixa de R$ 10 (nunca o valor exato)
+     * @minimum 0
+     */
+  shortfallBandCents?: number;
+}
+
+export type AnalyticsEvent = AppSessionStartedEvent | StoreViewedEvent | ProductViewedEvent | ItemAddedEvent | CheckoutStartedEvent | CouponUxEvent;
 
 export interface AnalyticsEventsRequest {
   /**
@@ -8844,6 +10315,1796 @@ export interface AnalyticsAccessReport {
   nextCursor: string | null;
   /** Contadores operacionais do período, por motivo (tech-lead I6): o que o servidor recusou ou descartou. Não têm loja, produto nem sessão; servem para ver se o limite por IP em CGNAT está perdendo evento */
   discards?: AnalyticsAccessReportDiscards;
+}
+
+/**
+ * `draft` -> `scheduled` (início futuro) -> `active` <-> `paused` -> `ended` (terminal: validade, orçamento, usos ou admin). "Convite enviado" não é estado: é `enrollments.pending > 0`.
+ */
+export type CampaignState = typeof CampaignState[keyof typeof CampaignState];
+
+
+export const CampaignState = {
+  draft: 'draft',
+  scheduled: 'scheduled',
+  active: 'active',
+  paused: 'paused',
+  ended: 'ended',
+} as const;
+
+/**
+ * As 4 únicas fontes de custo (DEC-088): `webag` (Webag paga), `store` (Loja paga, só com aceite), `split` (Dividido: loja X% e Webag Y%), `self_funded` (Autofinanciado: sai da margem do próprio pedido). Não existe quinta fonte nem campo que majore preço, frete ou taxa.
+ */
+export type CampaignFunding = typeof CampaignFunding[keyof typeof CampaignFunding];
+
+
+export const CampaignFunding = {
+  webag: 'webag',
+  store: 'store',
+  split: 'split',
+  self_funded: 'self_funded',
+} as const;
+
+export type CampaignDiscountKind = typeof CampaignDiscountKind[keyof typeof CampaignDiscountKind];
+
+
+export const CampaignDiscountKind = {
+  percent: 'percent',
+  fixed: 'fixed',
+  free_shipping: 'free_shipping',
+} as const;
+
+/**
+ * `reactivation`: sem pedido entregue há `reactivationDays`. Nada de segmentação por e-mail ou lista de clientes (fora do escopo, WB-196).
+ */
+export type CampaignAudience = typeof CampaignAudience[keyof typeof CampaignAudience];
+
+
+export const CampaignAudience = {
+  all: 'all',
+  first_purchase: 'first_purchase',
+  reactivation: 'reactivation',
+} as const;
+
+export type CampaignEndReason = typeof CampaignEndReason[keyof typeof CampaignEndReason];
+
+
+export const CampaignEndReason = {
+  budget: 'budget',
+  uses: 'uses',
+  expired: 'expired',
+  admin: 'admin',
+} as const;
+
+export type CampaignTargetKind = typeof CampaignTargetKind[keyof typeof CampaignTargetKind];
+
+
+export const CampaignTargetKind = {
+  all: 'all',
+  city: 'city',
+  store: 'store',
+  category: 'category',
+} as const;
+
+export interface CampaignTarget {
+  kind: CampaignTargetKind;
+  /** @nullable */
+  cityId?: string | null;
+  /** @nullable */
+  storeId?: string | null;
+  /** @nullable */
+  categoryId?: string | null;
+}
+
+/**
+ * `private`: o servidor gera o código (8 ou mais caracteres aleatórios, C-CUP-06); enviar `code` junto é 422
+ */
+export type CampaignCreateCodeVisibility = typeof CampaignCreateCodeVisibility[keyof typeof CampaignCreateCodeVisibility];
+
+
+export const CampaignCreateCodeVisibility = {
+  public: 'public',
+  private: 'private',
+} as const;
+
+export interface CampaignCreate {
+  /**
+     * Texto puro; exibido como texto e escapado no CSV
+     * @minLength 2
+     * @maxLength 80
+     */
+  name: string;
+  fundingSource: CampaignFunding;
+  /**
+     * @minimum 1
+     * @maximum 99
+     */
+  storeSharePct?: number;
+  kind: CampaignDiscountKind;
+  /** @minimum 0 */
+  value?: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  minOrderCents?: number;
+  audience: CampaignAudience;
+  /**
+     * @minimum 7
+     * @maximum 365
+     */
+  reactivationDays?: number;
+  target: CampaignTarget;
+  startsAt?: string;
+  endsAt?: string;
+  /**
+     * Obrigatório para ATIVAR campanha com `desconto_webag > 0` (RN-C4); opcional em rascunho
+     * @minimum 1
+     * @nullable
+     */
+  budgetTotalCents?: number | null;
+  /**
+     * Idem; o dia vira à meia-noite de America/Sao_Paulo
+     * @minimum 1
+     * @nullable
+     */
+  budgetDailyCents?: number | null;
+  /**
+     * WB-342 C6: exige este limite OU o orçamento
+     * @minimum 1
+     * @nullable
+     */
+  maxUses?: number | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  perCustomerLimit?: number;
+  /**
+     * Só código público ("vaidade"). Sem código, o cupom não aparece sozinho (campanha automática sem código é Could e não existe na R2)
+     * @minLength 4
+     * @maxLength 20
+     * @nullable
+     * @pattern ^[A-Z0-9]+$
+     */
+  code?: string | null;
+  /** `private`: o servidor gera o código (8 ou mais caracteres aleatórios, C-CUP-06); enviar `code` junto é 422 */
+  codeVisibility?: CampaignCreateCodeVisibility;
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+}
+
+export type CampaignPatchCodeVisibility = typeof CampaignPatchCodeVisibility[keyof typeof CampaignPatchCodeVisibility];
+
+
+export const CampaignPatchCodeVisibility = {
+  public: 'public',
+  private: 'private',
+} as const;
+
+/**
+ * Todos os campos de `CampaignCreate` são opcionais aqui (só os enviados mudam), mais a versão
+ */
+export interface CampaignPatch {
+  /**
+     * @minLength 2
+     * @maxLength 80
+     */
+  name?: string;
+  fundingSource?: CampaignFunding;
+  /**
+     * @minimum 1
+     * @maximum 99
+     */
+  storeSharePct?: number;
+  kind?: CampaignDiscountKind;
+  /** @minimum 0 */
+  value?: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  minOrderCents?: number;
+  audience?: CampaignAudience;
+  /**
+     * @minimum 7
+     * @maximum 365
+     */
+  reactivationDays?: number;
+  target?: CampaignTarget;
+  startsAt?: string;
+  endsAt?: string;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  budgetTotalCents?: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  budgetDailyCents?: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  maxUses?: number | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  perCustomerLimit?: number;
+  /**
+     * @minLength 4
+     * @maxLength 20
+     * @nullable
+     * @pattern ^[A-Z0-9]+$
+     */
+  code?: string | null;
+  codeVisibility?: CampaignPatchCodeVisibility;
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+  /** @minimum 1 */
+  expectedVersion: number;
+}
+
+export interface CampaignReasonRequest {
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+}
+
+export interface CampaignActivateRequest {
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+  /** @minimum 1 */
+  expectedVersion: number;
+  /** Obrigatório (e só o super admin) quando "Webag paga" fica acima da margem prevista: "pode gerar prejuízo por pedido" */
+  acknowledgeLossRisk?: boolean;
+}
+
+export type ActivationBlockerCode = typeof ActivationBlockerCode[keyof typeof ActivationBlockerCode];
+
+
+export const ActivationBlockerCode = {
+  NAME_REQUIRED: 'NAME_REQUIRED',
+  VALUE_REQUIRED: 'VALUE_REQUIRED',
+  BUDGET_REQUIRED: 'BUDGET_REQUIRED',
+  USAGE_OR_BUDGET_REQUIRED: 'USAGE_OR_BUDGET_REQUIRED',
+  MIN_ORDER_TOO_LOW: 'MIN_ORDER_TOO_LOW',
+  GLOBAL_BUDGET_ZERO: 'GLOBAL_BUDGET_ZERO',
+  GLOBAL_BUDGET_EXCEEDED: 'GLOBAL_BUDGET_EXCEEDED',
+  ABOVE_MARGIN_SUPER_ADMIN_ONLY: 'ABOVE_MARGIN_SUPER_ADMIN_ONLY',
+  LOSS_RISK_ACK_REQUIRED: 'LOSS_RISK_ACK_REQUIRED',
+  NO_ACCEPTED_STORE: 'NO_ACCEPTED_STORE',
+  FREE_SHIPPING_DISABLED: 'FREE_SHIPPING_DISABLED',
+  STORE_SHARE_DISABLED: 'STORE_SHARE_DISABLED',
+  FREE_SHIPPING_FUNDING_INVALID: 'FREE_SHIPPING_FUNDING_INVALID',
+  PERCENT_CAP_REQUIRED: 'PERCENT_CAP_REQUIRED',
+  STARTS_AFTER_ENDS: 'STARTS_AFTER_ENDS',
+} as const;
+
+export interface ActivationBlocker {
+  code: ActivationBlockerCode;
+  /** Texto pt-BR para a caixa "Para ativar"; o app decide a ação pelo `code` */
+  message: string;
+  /** `MIN_ORDER_TOO_LOW`: pedido mínimo necessário na faixa mais cara que a campanha cobre (C1) */
+  requiredMinOrderCents?: number;
+  /** `GLOBAL_BUDGET_EXCEEDED`: quanto falta (C11) */
+  missingCents?: number;
+}
+
+export interface CampaignActivation {
+  /** Para o PERFIL de quem pergunta; `false` com `blockers` vazio quando a permissão é o que falta */
+  canActivate: boolean;
+  /** Há custo da Webag: ativar e encerrar exigem reautenticação de até 5 min */
+  requiresStepUp: boolean;
+  requiresSuperAdmin: boolean;
+  /**
+     * Custo máximo da Webag (o orçamento total; nulo sem custo da Webag)
+     * @nullable
+     */
+  maxCostCents: number | null;
+  blockers: ActivationBlocker[];
+}
+
+export type ActivationProblem = Problem & {
+  blockers?: ActivationBlocker[];
+};
+
+/**
+ * Orçamento da parte da Webag (centavos exatos do servidor; a barra é desenho). Invariante: `reserved + spent <= total` (e, no dia, `<= daily`) por CHECK no banco; `reserved` = reservas de pedidos ainda não pagos; `spent` = confirmado menos o devolvido (RN-C9).
+ */
+export interface CampaignBudget {
+  /** @nullable */
+  totalCents: number | null;
+  /** @minimum 0 */
+  reservedCents: number;
+  /** @minimum 0 */
+  spentCents: number;
+  /** @nullable */
+  remainingCents: number | null;
+  /** @nullable */
+  dailyCents: number | null;
+  /** @minimum 0 */
+  dailyReservedCents: number;
+  /** @minimum 0 */
+  dailySpentCents: number;
+  /** @nullable */
+  dailyRemainingCents: number | null;
+  /** Dia corrente em America/Sao_Paulo */
+  day: string;
+  /** @nullable */
+  maxUses: number | null;
+  /** @minimum 0 */
+  usesReserved: number;
+  /** @minimum 0 */
+  usesConfirmed: number;
+}
+
+export interface CampaignEnrollmentCounts {
+  /**
+     * Lojas ainda `pending`
+     * @minimum 0
+     */
+  invited: number;
+  /** @minimum 0 */
+  accepted: number;
+  /** @minimum 0 */
+  declined: number;
+  /** @minimum 0 */
+  left: number;
+  /** @minimum 0 */
+  expired: number;
+}
+
+export type CampaignCodeVisibility = typeof CampaignCodeVisibility[keyof typeof CampaignCodeVisibility];
+
+
+export const CampaignCodeVisibility = {
+  public: 'public',
+  private: 'private',
+} as const;
+
+export interface CampaignCode {
+  code: string;
+  visibility: CampaignCodeVisibility;
+  active: boolean;
+}
+
+export type CampaignSummaryOwner = typeof CampaignSummaryOwner[keyof typeof CampaignSummaryOwner];
+
+
+export const CampaignSummaryOwner = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CampaignSummaryPausedBy = typeof CampaignSummaryPausedBy[keyof typeof CampaignSummaryPausedBy] | null;
+
+
+export const CampaignSummaryPausedBy = {
+  admin: 'admin',
+  merchant: 'merchant',
+  system: 'system',
+} as const;
+
+export interface CampaignSummary {
+  id: string;
+  owner: CampaignSummaryOwner;
+  name: string;
+  state: CampaignState;
+  /** @minimum 1 */
+  version: number;
+  fundingSource: CampaignFunding;
+  /** "Autofinanciado", "Dividido: loja 40% e Webag 60%", "Webag paga", "Loja paga" (padroniza o CU-3 da spec) */
+  fundingLabel: string;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  storeSharePct: number;
+  endReason: CampaignEndReason | null;
+  /** @nullable */
+  pausedBy: CampaignSummaryPausedBy;
+  /** @nullable */
+  startsAt: string | null;
+  /** @nullable */
+  endsAt: string | null;
+  budget: CampaignBudget;
+  enrollments: CampaignEnrollmentCounts;
+  updatedAt: string;
+}
+
+export interface CampaignPage {
+  data: CampaignSummary[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type Campaign = CampaignSummary & ({
+  kind: CampaignDiscountKind;
+  /** @minimum 0 */
+  value: number;
+  /** @nullable */
+  percentCapCents: number | null;
+  /** @minimum 0 */
+  minOrderCents: number;
+  audience: CampaignAudience;
+  reactivationDays: number;
+  target: CampaignTarget;
+  /** @nullable */
+  maxUses: number | null;
+  perCustomerLimit: number;
+  codes: CampaignCode[];
+  activation: CampaignActivation;
+  /** F4: o custo previsto do motoboy ainda é a tabela provisória do seed; a tela diz "custo previsto: tabela provisória" */
+  courierCostProvisional: boolean;
+  createdAt: string;
+  /** @nullable */
+  activatedAt: string | null;
+});
+
+export interface CampaignSimulationRequest {
+  fundingSource: CampaignFunding;
+  /**
+     * @minimum 1
+     * @maximum 99
+     */
+  storeSharePct?: number;
+  kind: CampaignDiscountKind;
+  /** @minimum 0 */
+  value?: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  minOrderCents?: number;
+  target?: CampaignTarget;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  budgetTotalCents?: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  budgetDailyCents?: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  maxUses?: number | null;
+  /**
+     * Pedido de referência; sem ele vale o mínimo necessário ou R$ 80,00
+     * @minimum 1000
+     * @maximum 1000000
+     */
+  referenceSubtotalCents?: number;
+}
+
+export interface SimulationBand {
+  /** `pickup` ou `tier-<n>` na ordem da tabela de entrega */
+  id: string;
+  /** "Retirada", "Até 2 km", "2 a 4 km"... */
+  label: string;
+  /** @nullable */
+  fromM: number | null;
+  /** @nullable */
+  toM: number | null;
+  pickup: boolean;
+}
+
+export interface SimulationRow {
+  band: SimulationBand;
+  /** @minimum 0 */
+  deliveryFeeCents: number;
+  /**
+     * Custo previsto do motoboy da faixa (retirada: 0)
+     * @minimum 0
+     */
+  courierCostCents: number;
+  /** @minimum 0 */
+  commissionCents: number;
+  /** @minimum 0 */
+  serviceFeeCents: number;
+  /** RN-C3: comissão + taxa de serviço + taxa de entrega - custo previsto do motoboy; PODE ser negativa (seed) */
+  marginCents: number;
+  /** @minimum 0 */
+  discountGrossCents: number;
+  /** @minimum 0 */
+  discountStoreCents: number;
+  /** @minimum 0 */
+  discountWebagCents: number;
+  /** Quanto sobra no pedido para a Webag depois do desconto dela (margem - desconto Webag); negativo = prejuízo */
+  remainingCents: number;
+  /** `remainingCents < 0`: a tela escreve "Prejuízo de R$ X" (nunca só cor) */
+  loss: boolean;
+  /**
+     * Só `self_funded`: subtotal mínimo para o desconto valer inteiro; nulo = não se aplica nesta faixa (margem <= 0)
+     * @nullable
+     */
+  minOrderNeededCents: number | null;
+  applicable: boolean;
+}
+
+export type CampaignSimulationCourierCostSource = typeof CampaignSimulationCourierCostSource[keyof typeof CampaignSimulationCourierCostSource];
+
+
+export const CampaignSimulationCourierCostSource = {
+  delivery_fee_table: 'delivery_fee_table',
+  provisional: 'provisional',
+} as const;
+
+/**
+ * Pior caso por pedido (teto do percentual): o custo de um percentual varia com o ticket (CU-2, WB-340 C12)
+ */
+export type CampaignSimulationWorstCase = {
+  discountWebagCents: number;
+  band: SimulationBand;
+  /**
+     * Orçamento do dia / pior caso por pedido (arredondado para baixo): "até N pedidos no pior caso"
+     * @nullable
+     */
+  maxOrdersPerDay: number | null;
+  /** @nullable */
+  maxOrdersTotal: number | null;
+};
+
+export interface CampaignGlobalBudget {
+  /**
+     * Parâmetro `cupom_orcamento_mensal_webag_cents`; padrão 0 (F2)
+     * @minimum 0
+     */
+  monthlyBudgetCents: number;
+  /**
+     * Soma do que as campanhas ativas ainda podem gastar
+     * @minimum 0
+     */
+  committedCents: number;
+  /** @minimum 0 */
+  spentMonthCents: number;
+  /** Pode ficar negativo se o orçamento foi reduzido depois de ativar campanhas */
+  remainingCents: number;
+  monthStart: string;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  autofinTetoPct: number;
+  /** `false` enquanto o orçamento for R$ 0: só "Loja paga" ativa */
+  webagFundingEnabled: boolean;
+  courierCostProvisional: boolean;
+}
+
+export interface CampaignSimulation {
+  referenceSubtotalCents: number;
+  /** Comissão padrão usada na referência (a real é por loja e categoria) */
+  commissionPct: number;
+  /**
+     * Parâmetro global `autofin_teto_pct` (padrão 50); não existe por campanha
+     * @minimum 0
+     * @maximum 100
+     */
+  autofinTetoPct: number;
+  courierCostSource: CampaignSimulationCourierCostSource;
+  provisional: boolean;
+  rows: SimulationRow[];
+  /** Pior caso por pedido (teto do percentual): o custo de um percentual varia com o ticket (CU-2, WB-340 C12) */
+  worstCase: CampaignSimulationWorstCase;
+  /** @nullable */
+  maxCostCents: number | null;
+  /**
+     * "Com R$ 800,00 dá para cerca de 100 pedidos com cupom": orçamento / desconto de referência
+     * @nullable
+     */
+  estimatedOrders: number | null;
+  globalBudget: CampaignGlobalBudget;
+  /** Desconto da Webag acima da margem prevista em alguma faixa: só o super admin ativa (C5) */
+  aboveMargin: boolean;
+  blockers: ActivationBlocker[];
+}
+
+export type CampaignEnrollmentState = typeof CampaignEnrollmentState[keyof typeof CampaignEnrollmentState];
+
+
+export const CampaignEnrollmentState = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined',
+  left: 'left',
+  expired: 'expired',
+} as const;
+
+export interface CampaignEnrollment {
+  enrollmentId: string;
+  storeId: string;
+  storeName: string;
+  state: CampaignEnrollmentState;
+  invitedAt: string;
+  expiresAt: string;
+  /** @nullable */
+  respondedAt: string | null;
+  /** @nullable */
+  monthlyCapCents: number | null;
+  /** @minimum 0 */
+  spentThisMonthCents: number;
+  /** A lista do admin NÃO traz o nome de quem aceitou */
+  acceptedByStaff: boolean;
+}
+
+export interface CampaignEnrollmentPage {
+  data: CampaignEnrollment[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface InviteCampaignStoresRequest {
+  /**
+     * @minItems 1
+     * @maxItems 50
+     */
+  storeIds: string[];
+  /**
+     * @minLength 3
+     * @maxLength 200
+     */
+  reason: string;
+}
+
+export type InviteCampaignStoresResultIneligibleItemReason = typeof InviteCampaignStoresResultIneligibleItemReason[keyof typeof InviteCampaignStoresResultIneligibleItemReason];
+
+
+export const InviteCampaignStoresResultIneligibleItemReason = {
+  NOT_APPROVED: 'NOT_APPROVED',
+  NOT_IN_TARGET: 'NOT_IN_TARGET',
+  UNKNOWN_STORE: 'UNKNOWN_STORE',
+} as const;
+
+export type InviteCampaignStoresResultIneligibleItem = {
+  storeId: string;
+  reason: InviteCampaignStoresResultIneligibleItemReason;
+};
+
+export interface InviteCampaignStoresResult {
+  /** @minimum 0 */
+  invited: number;
+  /** @minimum 0 */
+  alreadyInvited: number;
+  ineligible: InviteCampaignStoresResultIneligibleItem[];
+}
+
+export type CampaignReportPeriod = {
+  /** @nullable */
+  from: string | null;
+  /** @nullable */
+  to: string | null;
+};
+
+export type CampaignReportByStoreItem = {
+  storeId: string;
+  storeName: string;
+  orders: number;
+  webagPaidCents: number;
+  storePaidCents: number;
+};
+
+export interface CampaignReport {
+  campaignId: string;
+  state: CampaignState;
+  period: CampaignReportPeriod;
+  /** `atualizado_em` */
+  generatedAt: string;
+  /** `em_cache` */
+  cached: boolean;
+  empty: boolean;
+  /** A soma das reservas confirmadas bate com a dos pedidos pagos e com o razão (WB-345 C5) */
+  reconciled: boolean;
+  /** Custo real da Webag: confirmado menos o devolvido, só pedidos pagos */
+  webagCostCents: number;
+  /**
+     * Devolvido em cancelamentos e estornos, separado (C1)
+     * @minimum 0
+     */
+  returnedCents: number;
+  /** @minimum 0 */
+  ordersPaid: number;
+  /** @minimum 0 */
+  ordersCancelled: number;
+  /** @minimum 0 */
+  gmvCents: number;
+  /** @nullable */
+  ticketWithCouponCents: number | null;
+  /**
+     * Das MESMAS lojas e do mesmo período, sem cupom (C3)
+     * @nullable
+     */
+  ticketWithoutCouponCents: number | null;
+  /** @minimum 0 */
+  newCustomers: number;
+  /** @nullable */
+  costPerNewCustomerCents: number | null;
+  /** @nullable */
+  repeat30dPct: number | null;
+  /**
+     * Preenche 30 dias depois (C3)
+     * @nullable
+     */
+  repeat30dReadyAt: string | null;
+  /** @nullable */
+  contributionMarginCents: number | null;
+  /** Há corrida sem custo de entrega lançado (RN-18, C4) */
+  marginPartial: boolean;
+  budget: CampaignBudget;
+  /** @maxItems 100 */
+  byStore: CampaignReportByStoreItem[];
+}
+
+export type CampaignAlertKind = typeof CampaignAlertKind[keyof typeof CampaignAlertKind];
+
+
+export const CampaignAlertKind = {
+  budget_80: 'budget_80',
+  budget_100: 'budget_100',
+  no_use_30d: 'no_use_30d',
+  suspect_over_20pct: 'suspect_over_20pct',
+  store_concentration_30pct: 'store_concentration_30pct',
+  store_coupon_concentration: 'store_coupon_concentration',
+  report_unreconciled: 'report_unreconciled',
+  activation_blocked: 'activation_blocked',
+} as const;
+
+export type CampaignAlertSeverity = typeof CampaignAlertSeverity[keyof typeof CampaignAlertSeverity];
+
+
+export const CampaignAlertSeverity = {
+  info: 'info',
+  warning: 'warning',
+  critical: 'critical',
+} as const;
+
+/**
+ * `budget_*`: total ou do dia
+ * @nullable
+ */
+export type CampaignAlertScope = typeof CampaignAlertScope[keyof typeof CampaignAlertScope] | null;
+
+
+export const CampaignAlertScope = {
+  total: 'total',
+  day: 'day',
+} as const;
+
+export interface CampaignAlert {
+  id: string;
+  kind: CampaignAlertKind;
+  campaignId: string;
+  campaignName: string;
+  severity: CampaignAlertSeverity;
+  /**
+     * `budget_*`: total ou do dia
+     * @nullable
+     */
+  scope?: CampaignAlertScope;
+  /** @nullable */
+  valueCents?: number | null;
+  /** Texto pt-BR sem dado pessoal */
+  detail: string;
+  createdAt: string;
+}
+
+export interface CampaignAlertPage {
+  data: CampaignAlert[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type CouponSuspectSignal = typeof CouponSuspectSignal[keyof typeof CouponSuspectSignal];
+
+
+export const CouponSuspectSignal = {
+  device_accounts: 'device_accounts',
+  address_accounts: 'address_accounts',
+  payer_accounts: 'payer_accounts',
+  cancellations: 'cancellations',
+  account_velocity: 'account_velocity',
+} as const;
+
+export type CouponSuspectState = typeof CouponSuspectState[keyof typeof CouponSuspectState];
+
+
+export const CouponSuspectState = {
+  open: 'open',
+  released: 'released',
+} as const;
+
+export interface CouponSuspect {
+  id: string;
+  /** Número público do pedido (opaco, sem dado pessoal) */
+  orderNumber: string;
+  campaignId: string;
+  campaignName: string;
+  signal: CouponSuspectSignal;
+  state: CouponSuspectState;
+  detectedAt: string;
+  /** @nullable */
+  releasedAt: string | null;
+}
+
+export interface CouponSuspectPage {
+  data: CouponSuspect[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+/**
+ * Gerado do registro do servidor (teste compara). Os ids de R3 (OK da loja, saída por fonte) e R4 (mapa, sem sinal, ETA) entram com a release.
+ */
+export type MetricId = typeof MetricId[keyof typeof MetricId];
+
+
+export const MetricId = {
+  gmv: 'gmv',
+  gmv_delivered: 'gmv_delivered',
+  orders_paid: 'orders_paid',
+  orders_delivered: 'orders_delivered',
+  avg_ticket: 'avg_ticket',
+  webag_revenue: 'webag_revenue',
+  take_rate: 'take_rate',
+  new_customers: 'new_customers',
+  active_customers: 'active_customers',
+  repeat_30d: 'repeat_30d',
+  cancellations_rate: 'cancellations_rate',
+  cancellations_count: 'cancellations_count',
+  accept_time: 'accept_time',
+  delivered_in_window_pct: 'delivered_in_window_pct',
+  pay_to_delivery_time: 'pay_to_delivery_time',
+  courier_cost_per_delivery: 'courier_cost_per_delivery',
+  active_stores: 'active_stores',
+  coupon_uses: 'coupon_uses',
+  discount_total: 'discount_total',
+  discount_webag: 'discount_webag',
+  cost_per_new_customer: 'cost_per_new_customer',
+  sessions: 'sessions',
+  store_visits: 'store_visits',
+  product_visits: 'product_visits',
+  bag_adds: 'bag_adds',
+  conversion: 'conversion',
+} as const;
+
+/**
+ * Lista fechada. NÃO existe cliente, motoboy, endereço nem bairro (C-DSH-04).
+ */
+export type DimensionId = typeof DimensionId[keyof typeof DimensionId];
+
+
+export const DimensionId = {
+  time: 'time',
+  city: 'city',
+  store: 'store',
+  category: 'category',
+  mode: 'mode',
+  payment_method: 'payment_method',
+  campaign: 'campaign',
+  distance_band: 'distance_band',
+  origin: 'origin',
+} as const;
+
+/**
+ * `general`: os 4 perfis; `operational`: super admin, operação e financeiro; `financial` (receita, take rate, custo de logística, custo e desconto da Webag): super admin e financeiro
+ */
+export type MetricSensitivity = typeof MetricSensitivity[keyof typeof MetricSensitivity];
+
+
+export const MetricSensitivity = {
+  general: 'general',
+  operational: 'operational',
+  financial: 'financial',
+} as const;
+
+export type MetricDefinitionUnit = typeof MetricDefinitionUnit[keyof typeof MetricDefinitionUnit];
+
+
+export const MetricDefinitionUnit = {
+  money_cents: 'money_cents',
+  count: 'count',
+  percent: 'percent',
+  seconds: 'seconds',
+} as const;
+
+/**
+ * Cancelamento subindo é ruim: a cor da variação segue a polaridade, sempre com a palavra Subiu ou Caiu
+ */
+export type MetricDefinitionPolarity = typeof MetricDefinitionPolarity[keyof typeof MetricDefinitionPolarity];
+
+
+export const MetricDefinitionPolarity = {
+  up_good: 'up_good',
+  down_good: 'down_good',
+  neutral: 'neutral',
+} as const;
+
+/**
+ * `quantile`: mediana e p90 por histograma fixo (aproximação documentada, `MetricResult.approximate`); `distinct`: só períodos pré-calculados
+ */
+export type MetricDefinitionAggregation = typeof MetricDefinitionAggregation[keyof typeof MetricDefinitionAggregation];
+
+
+export const MetricDefinitionAggregation = {
+  additive: 'additive',
+  ratio: 'ratio',
+  quantile: 'quantile',
+  distinct: 'distinct',
+} as const;
+
+export type MetricDefinitionChartTypesItem = typeof MetricDefinitionChartTypesItem[keyof typeof MetricDefinitionChartTypesItem];
+
+
+export const MetricDefinitionChartTypesItem = {
+  number: 'number',
+  line: 'line',
+  bar: 'bar',
+  stacked_bar: 'stacked_bar',
+  donut: 'donut',
+  table: 'table',
+} as const;
+
+export type MetricDefinitionMinSampleKind = typeof MetricDefinitionMinSampleKind[keyof typeof MetricDefinitionMinSampleKind];
+
+
+export const MetricDefinitionMinSampleKind = {
+  rate: 'rate',
+  quantile: 'quantile',
+  access: 'access',
+  none: 'none',
+} as const;
+
+export type MetricDefinitionMinSample = {
+  kind: MetricDefinitionMinSampleKind;
+  /** 20 para taxa, ticket e comparação; 5 para mediana e p90 (DEC-108); 5 sessões nas métricas de acesso */
+  n: number;
+};
+
+/**
+ * `requires_flag`: métricas de acesso até `coleta_eventos` ligar
+ */
+export type MetricDefinitionAvailability = typeof MetricDefinitionAvailability[keyof typeof MetricDefinitionAvailability];
+
+
+export const MetricDefinitionAvailability = {
+  available: 'available',
+  requires_flag: 'requires_flag',
+} as const;
+
+export interface MetricDefinition {
+  id: MetricId;
+  name: string;
+  /** Definição em UMA frase (RN-15), igual em toda tela */
+  definition: string;
+  sensitivity: MetricSensitivity;
+  unit: MetricDefinitionUnit;
+  /** Cancelamento subindo é ruim: a cor da variação segue a polaridade, sempre com a palavra Subiu ou Caiu */
+  polarity: MetricDefinitionPolarity;
+  /** `quantile`: mediana e p90 por histograma fixo (aproximação documentada, `MetricResult.approximate`); `distinct`: só períodos pré-calculados */
+  aggregation: MetricDefinitionAggregation;
+  /** Compatíveis (matriz do PRD). `time` aceita dia, semana ou mês; recompra só `time` mensal e `city` */
+  dimensions: DimensionId[];
+  chartTypes: MetricDefinitionChartTypesItem[];
+  minSample: MetricDefinitionMinSample;
+  /** `requires_flag`: métricas de acesso até `coleta_eventos` ligar */
+  availability: MetricDefinitionAvailability;
+}
+
+export type DimensionDefinitionGranularitiesItem = typeof DimensionDefinitionGranularitiesItem[keyof typeof DimensionDefinitionGranularitiesItem];
+
+
+export const DimensionDefinitionGranularitiesItem = {
+  day: 'day',
+  week: 'week',
+  month: 'month',
+} as const;
+
+export interface DimensionDefinition {
+  id: DimensionId;
+  name: string;
+  /** Só `time`; vazio nas demais */
+  granularities: DimensionDefinitionGranularitiesItem[];
+}
+
+export interface DashboardLimits {
+  maxPeriodDays: number;
+  maxDimensions: number;
+  maxFilters: number;
+  maxPoints: number;
+  maxCategories: number;
+  maxWidgetsPerDashboard: number;
+  maxDashboardsPerUser: number;
+  queriesPerMinute: number;
+  concurrentQueries: number;
+  timeoutSeconds: number;
+  cacheSeconds: number;
+  lowSampleRate: number;
+  lowSampleQuantile: number;
+}
+
+export interface DashboardCatalog {
+  metrics: MetricDefinition[];
+  dimensions: DimensionDefinition[];
+  limits: DashboardLimits;
+  /** Última atualização dos agregados (`atualizado_em`) */
+  generatedAt: string;
+}
+
+export type MetricPeriodPreset = typeof MetricPeriodPreset[keyof typeof MetricPeriodPreset];
+
+
+export const MetricPeriodPreset = {
+  today: 'today',
+  last_7d: 'last_7d',
+  last_28d: 'last_28d',
+  last_30d: 'last_30d',
+  last_90d: 'last_90d',
+  this_month: 'this_month',
+  last_month: 'last_month',
+} as const;
+
+/**
+ * Exatamente uma das formas: `preset`, ou `from` e `to` (datas em America/Sao_Paulo, no máximo 400 dias)
+ */
+export interface MetricPeriod {
+  preset?: MetricPeriodPreset;
+  from?: string;
+  to?: string;
+}
+
+export type MetricFilterOp = typeof MetricFilterOp[keyof typeof MetricFilterOp];
+
+
+export const MetricFilterOp = {
+  eq: 'eq',
+  in: 'in',
+} as const;
+
+export interface MetricFilter {
+  dimensionId: DimensionId;
+  op: MetricFilterOp;
+  /**
+     * @minItems 1
+     * @maxItems 50
+     * @items.maxLength 64
+     */
+  values: string[];
+}
+
+/**
+ * Só com a dimensão `time`
+ */
+export type MetricQueryGranularity = typeof MetricQueryGranularity[keyof typeof MetricQueryGranularity];
+
+
+export const MetricQueryGranularity = {
+  day: 'day',
+  week: 'week',
+  month: 'month',
+} as const;
+
+export interface MetricQuery {
+  metricId: MetricId;
+  /** @maxItems 2 */
+  dimensionIds?: DimensionId[];
+  /** @maxItems 5 */
+  filters?: MetricFilter[];
+  period: MetricPeriod;
+  /** Só com a dimensão `time` */
+  granularity?: MetricQueryGranularity;
+  /** Compara com o período anterior de mesmo tamanho (linha tracejada e variação) */
+  compare?: boolean;
+}
+
+/**
+ * `suppressed: true` (acesso com menos de 5 sessões): `value` e `n` nulos. `lowSample: true` (DEC-108): a tarja "Poucos dados" e `variationPct` nulo. `n` é o tamanho da amostra (pedidos ou sessões); nunca identifica ninguém.
+ */
+export interface MetricCell {
+  /**
+     * Na unidade da métrica (`money_cents`: centavos inteiros; `percent`: 0 a 100 com 1 casa; `seconds`)
+     * @nullable
+     */
+  value: number | null;
+  /** @nullable */
+  n: number | null;
+  lowSample: boolean;
+  suppressed: boolean;
+  /**
+     * Variação sobre o período anterior; nula em baixa amostra ou sem comparação
+     * @nullable
+     */
+  variationPct: number | null;
+}
+
+/**
+ * Uma entrada por dimensão pedida (chave = `DimensionId`)
+ */
+export type MetricRowDimensions = {[key: string]: {
+  /** @nullable */
+  key: string | null;
+  label: string;
+}};
+
+export interface MetricRow {
+  /** Uma entrada por dimensão pedida (chave = `DimensionId`) */
+  dimensions: MetricRowDimensions;
+  /** Linha "Outros" (além das 10 maiores categorias) */
+  isOther: boolean;
+  cell: MetricCell;
+  previous: MetricCell | null;
+}
+
+export type MetricResultUnit = typeof MetricResultUnit[keyof typeof MetricResultUnit];
+
+
+export const MetricResultUnit = {
+  money_cents: 'money_cents',
+  count: 'count',
+  percent: 'percent',
+  seconds: 'seconds',
+} as const;
+
+export type MetricResultPeriod = {
+  from: string;
+  to: string;
+};
+
+/**
+ * @nullable
+ */
+export type MetricResultPreviousPeriod = {
+  from?: string;
+  to?: string;
+} | null;
+
+/**
+ * @nullable
+ */
+export type MetricResultGranularity = typeof MetricResultGranularity[keyof typeof MetricResultGranularity] | null;
+
+
+export const MetricResultGranularity = {
+  day: 'day',
+  week: 'week',
+  month: 'month',
+} as const;
+
+export interface MetricResult {
+  metricId: MetricId;
+  unit: MetricResultUnit;
+  period: MetricResultPeriod;
+  /** @nullable */
+  previousPeriod: MetricResultPreviousPeriod;
+  /** @nullable */
+  granularity: MetricResultGranularity;
+  dimensionIds: DimensionId[];
+  /** @maxItems 5000 */
+  rows: MetricRow[];
+  /** Mediana e p90 saem de histograma de faixas fixas: aproximação, dita na tela */
+  approximate: boolean;
+  /** `atualizado_em`: última atualização dos agregados (a tela diz "Atualizado às HH:MM" e avisa defasagem) */
+  generatedAt: string;
+  /** `em_cache` */
+  cached: boolean;
+}
+
+export type DashboardWidgetChartType = typeof DashboardWidgetChartType[keyof typeof DashboardWidgetChartType];
+
+
+export const DashboardWidgetChartType = {
+  number: 'number',
+  line: 'line',
+  bar: 'bar',
+  stacked_bar: 'stacked_bar',
+  donut: 'donut',
+  table: 'table',
+} as const;
+
+export interface DashboardWidget {
+  id: string;
+  /** `true`: a métrica exige uma sensibilidade que o perfil não tem; o widget NÃO é consultado (WB-357 C8) e `queryDashboardMetric` responderia 403 `METRIC_FORBIDDEN` */
+  blocked: boolean;
+  /**
+     * @minimum 0
+     * @maximum 11
+     */
+  position: number;
+  /**
+     * Texto puro (nunca HTML); escapado no CSV (C-DSH-06)
+     * @maxLength 80
+     */
+  title: string;
+  metricId: MetricId;
+  /** @maxItems 2 */
+  dimensionIds: DimensionId[];
+  chartType: DashboardWidgetChartType;
+  /** @maxItems 5 */
+  filters: MetricFilter[];
+  period: MetricPeriod;
+  compare: boolean;
+}
+
+export type DashboardKind = typeof DashboardKind[keyof typeof DashboardKind];
+
+
+export const DashboardKind = {
+  preset: 'preset',
+  user: 'user',
+} as const;
+
+/**
+ * @nullable
+ */
+export type DashboardPresetKey = typeof DashboardPresetKey[keyof typeof DashboardPresetKey] | null;
+
+
+export const DashboardPresetKey = {
+  overview: 'overview',
+  sales: 'sales',
+  stores: 'stores',
+  delivery: 'delivery',
+  coupons: 'coupons',
+  access: 'access',
+} as const;
+
+export interface Dashboard {
+  id: string;
+  kind: DashboardKind;
+  /** @nullable */
+  presetKey: DashboardPresetKey;
+  /** @maxLength 80 */
+  name: string;
+  /** Falso nos prontos; a edição de painel próprio é do construtor (R3) */
+  editable: boolean;
+  /**
+     * Quantos widgets estão `blocked` para este perfil (a tela diz "Alguns gráficos não aparecem para o seu perfil")
+     * @minimum 0
+     */
+  blockedWidgets: number;
+  /** @maxItems 12 */
+  widgets: DashboardWidget[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DashboardPage {
+  data: Dashboard[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface DuplicateDashboardRequest {
+  /**
+     * Padrão: o nome do original com " (cópia)"
+     * @minLength 1
+     * @maxLength 80
+     */
+  name?: string;
+}
+
+export type AnalyticsFunnelStageStage = typeof AnalyticsFunnelStageStage[keyof typeof AnalyticsFunnelStageStage];
+
+
+export const AnalyticsFunnelStageStage = {
+  store_visit: 'store_visit',
+  product_open: 'product_open',
+  bag: 'bag',
+  checkout: 'checkout',
+  order_paid: 'order_paid',
+} as const;
+
+export interface AnalyticsFunnelStage {
+  stage: AnalyticsFunnelStageStage;
+  sessions: AnalyticsCell;
+  /**
+     * Percentual sobre a etapa anterior; nulo se alguma das duas células foi suprimida
+     * @nullable
+     */
+  conversionFromPrevious: number | null;
+}
+
+export type AnalyticsFunnelPeriod = {
+  from: string;
+  to: string;
+};
+
+export interface AnalyticsFunnel {
+  period: AnalyticsFunnelPeriod;
+  generatedAt: string;
+  cached: boolean;
+  empty: boolean;
+  stages: AnalyticsFunnelStage[];
+  profileOnly: AnalyticsCell;
+}
+
+export type RecordAnalyticsInterestRequestAnswer = typeof RecordAnalyticsInterestRequestAnswer[keyof typeof RecordAnalyticsInterestRequestAnswer];
+
+
+export const RecordAnalyticsInterestRequestAnswer = {
+  clicked: 'clicked',
+  answered: 'answered',
+} as const;
+
+/**
+ * Obrigatória com `answered`. Faixas de EXEMPLO (HIP-A1), não preço decidido
+ */
+export type RecordAnalyticsInterestRequestPriceBand = typeof RecordAnalyticsInterestRequestPriceBand[keyof typeof RecordAnalyticsInterestRequestPriceBand];
+
+
+export const RecordAnalyticsInterestRequestPriceBand = {
+  up_to_19: 'up_to_19',
+  '20_to_39': '20_to_39',
+  '40_to_79': '40_to_79',
+  '80_plus': '80_plus',
+  would_not_pay: 'would_not_pay',
+} as const;
+
+export interface RecordAnalyticsInterestRequest {
+  answer: RecordAnalyticsInterestRequestAnswer;
+  /** Obrigatória com `answered`. Faixas de EXEMPLO (HIP-A1), não preço decidido */
+  priceBand?: RecordAnalyticsInterestRequestPriceBand;
+  /**
+     * Texto puro opcional (WB-367 C5), associado à loja e não a pessoa, sem HTML, escapado no CSV e fora de todo evento de analytics; a tela pede "Não escreva dados de clientes"
+     * @maxLength 200
+     */
+  note?: string;
+}
+
+export type AnalyticsInterestReportBands = {
+  up_to_19: number;
+  '20_to_39': number;
+  '40_to_79': number;
+  '80_plus': number;
+  would_not_pay: number;
+};
+
+export type AnalyticsInterestReportNotesItem = {
+  /** @maxLength 200 */
+  text: string;
+  at: string;
+};
+
+export interface AnalyticsInterestReport {
+  /**
+     * Lojas que tocaram em "Quero testar"
+     * @minimum 0
+     */
+  clicked: number;
+  /** @minimum 0 */
+  answered: number;
+  bands: AnalyticsInterestReportBands;
+  /** @maxItems 50 */
+  notes: AnalyticsInterestReportNotesItem[];
+}
+
+export type BarcodeLookupInStore = {
+  productId: string;
+  /** @nullable */
+  variantId: string | null;
+  name: string;
+} | null;
+
+export type BarcodeLookupReference = {
+  name: string;
+  /** @nullable */
+  brand: string | null;
+  /** @nullable */
+  categoryId: string | null;
+} | null;
+
+export interface BarcodeLookup {
+  barcode: string;
+  valid: true;
+  inStore: BarcodeLookupInStore;
+  reference: BarcodeLookupReference;
+}
+
+/**
+ * @nullable
+ */
+export type PromotionEligibilityReasonCode = typeof PromotionEligibilityReasonCode[keyof typeof PromotionEligibilityReasonCode] | null;
+
+
+export const PromotionEligibilityReasonCode = {
+  NO_REFERENCE_HISTORY: 'NO_REFERENCE_HISTORY',
+  PRICE_CHANGED_RECENTLY: 'PRICE_CHANGED_RECENTLY',
+  PROMOTION_COVERED_PERIOD: 'PROMOTION_COVERED_PERIOD',
+} as const;
+
+export interface PromotionEligibility {
+  eligible: boolean;
+  /** @nullable */
+  reasonCode: PromotionEligibilityReasonCode;
+  /**
+     * "Seu desconto só aparece depois de 30 dias de preço anterior."
+     * @nullable
+     */
+  message: string | null;
+  /**
+     * O preço "de" que seria mostrado
+     * @nullable
+     */
+  referencePriceCents: number | null;
+  /** @nullable */
+  practicedSince: string | null;
+  /** @nullable */
+  eligibleFrom: string | null;
+}
+
+export interface CampaignInviteTerms {
+  /** Versão do texto do aceite (cláusula nos Termos do Lojista, J27) */
+  version: string;
+  /**
+     * SHA-256 do texto, gravado no aceite
+     * @pattern ^[a-f0-9]{64}$
+     */
+  hash: string;
+  /** @maxLength 4000 */
+  text: string;
+}
+
+/**
+ * Pedido de exemplo calculado no servidor com a comissão da PRÓPRIA loja: "você recebe R$ 79,78; sem o cupom, R$ 83,93"
+ */
+export interface CampaignInviteExample {
+  orderSubtotalCents: number;
+  discountCents: number;
+  /** Quanto o desconto custa à loja por pedido */
+  storeShareCents: number;
+  youReceiveWithCents: number;
+  youReceiveWithoutCents: number;
+}
+
+export type CampaignInviteState = typeof CampaignInviteState[keyof typeof CampaignInviteState];
+
+
+export const CampaignInviteState = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined',
+  left: 'left',
+  expired: 'expired',
+} as const;
+
+export interface CampaignInvite {
+  enrollmentId: string;
+  campaignId: string;
+  name: string;
+  state: CampaignInviteState;
+  kind: CampaignDiscountKind;
+  value: number;
+  /** @nullable */
+  percentCapCents: number | null;
+  minOrderCents: number;
+  audience: CampaignAudience;
+  /** @nullable */
+  startsAt: string | null;
+  /** @nullable */
+  endsAt: string | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  storeSharePct: number;
+  /**
+     * @minimum 0
+     * @maximum 99
+     */
+  webagSharePct: number;
+  example: CampaignInviteExample;
+  terms: CampaignInviteTerms;
+  suggestedMonthlyCapCents: number;
+  /** @nullable */
+  monthlyCapCents: number | null;
+  /** @minimum 0 */
+  spentThisMonthCents: number;
+  /** 7 dias; sem resposta, expira sem custo e sem aceite tácito */
+  expiresAt: string;
+  /** @nullable */
+  respondedAt: string | null;
+}
+
+export interface CampaignInvitePage {
+  data: CampaignInvite[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface AcceptCampaignInviteRequest {
+  /** @maxLength 40 */
+  termsVersion: string;
+  /** @pattern ^[a-f0-9]{64}$ */
+  termsHash: string;
+  /**
+     * @minimum 100
+     * @maximum 100000000
+     */
+  monthlyCapCents: number;
+  confirm: true;
+}
+
+export type StoreCouponCodeVisibility = typeof StoreCouponCodeVisibility[keyof typeof StoreCouponCodeVisibility];
+
+
+export const StoreCouponCodeVisibility = {
+  public: 'public',
+  private: 'private',
+} as const;
+
+export type StoreCouponKind = typeof StoreCouponKind[keyof typeof StoreCouponKind];
+
+
+export const StoreCouponKind = {
+  percent: 'percent',
+  fixed: 'fixed',
+} as const;
+
+/**
+ * @nullable
+ */
+export type StoreCouponPausedBy = typeof StoreCouponPausedBy[keyof typeof StoreCouponPausedBy] | null;
+
+
+export const StoreCouponPausedBy = {
+  admin: 'admin',
+  merchant: 'merchant',
+  system: 'system',
+} as const;
+
+export interface StoreCoupon {
+  id: string;
+  campaignId: string;
+  code: string;
+  codeVisibility: StoreCouponCodeVisibility;
+  kind: StoreCouponKind;
+  value: number;
+  /** @nullable */
+  percentCapCents: number | null;
+  minOrderCents: number;
+  startsAt: string;
+  endsAt: string;
+  /** @nullable */
+  maxUses: number | null;
+  perCustomerLimit: number;
+  monthlyCapCents: number;
+  /** @minimum 0 */
+  spentThisMonthCents: number;
+  /** @minimum 0 */
+  uses: number;
+  state: CampaignState;
+  /** @nullable */
+  pausedBy: StoreCouponPausedBy;
+  /** @minimum 1 */
+  version: number;
+}
+
+export interface StoreCouponPage {
+  data: StoreCoupon[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export type StoreCouponCreateKind = typeof StoreCouponCreateKind[keyof typeof StoreCouponCreateKind];
+
+
+export const StoreCouponCreateKind = {
+  percent: 'percent',
+  fixed: 'fixed',
+} as const;
+
+export type StoreCouponCreateCodeVisibility = typeof StoreCouponCreateCodeVisibility[keyof typeof StoreCouponCreateCodeVisibility];
+
+
+export const StoreCouponCreateCodeVisibility = {
+  public: 'public',
+  private: 'private',
+} as const;
+
+/**
+ * `maxUses` é OBRIGATÓRIO (R6: o CHECK `campaigns_limit_required` do banco exige limite de usos ou orçamento da Webag, e o cupom da loja não tem orçamento da Webag; sem o campo o `INSERT` daria 23514 e 500). Sem `storeId`, `fundingSource`, `storeSharePct`, `campaignId` nem desconto da Webag: a loja vem da rota e o resto é implícito (loja paga 100%).
+ */
+export interface StoreCouponCreate {
+  kind: StoreCouponCreateKind;
+  /**
+     * Percentual (1 a `cupom_loja_pct_max`) ou centavos
+     * @minimum 1
+     */
+  value: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  minOrderCents?: number;
+  startsAt: string;
+  endsAt: string;
+  /**
+     * Usos totais; obrigatório (R6)
+     * @minimum 1
+     */
+  maxUses: number;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  perCustomerLimit?: number;
+  /**
+     * Obrigatório (WB-346 C1)
+     * @minimum 100
+     * @maximum 100000000
+     */
+  monthlyCapCents: number;
+  /**
+     * @minLength 4
+     * @maxLength 20
+     * @nullable
+     * @pattern ^[A-Z0-9]+$
+     */
+  code?: string | null;
+  codeVisibility?: StoreCouponCreateCodeVisibility;
+}
+
+export interface StoreCouponPatch {
+  /** @minimum 1 */
+  expectedVersion: number;
+  active?: boolean;
+  /** Encerra (não reabre) */
+  end?: boolean;
+  /** @minimum 1 */
+  value?: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  minOrderCents?: number;
+  endsAt?: string;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  maxUses?: number | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  perCustomerLimit?: number;
+  /**
+     * @minimum 100
+     * @maximum 100000000
+     */
+  monthlyCapCents?: number;
+}
+
+export type StoreCouponPreviewRequestKind = typeof StoreCouponPreviewRequestKind[keyof typeof StoreCouponPreviewRequestKind];
+
+
+export const StoreCouponPreviewRequestKind = {
+  percent: 'percent',
+  fixed: 'fixed',
+} as const;
+
+export interface StoreCouponPreviewRequest {
+  kind: StoreCouponPreviewRequestKind;
+  /** @minimum 1 */
+  value: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  percentCapCents?: number | null;
+  /**
+     * @minimum 1000
+     * @maximum 1000000
+     */
+  orderSubtotalCents?: number;
+}
+
+export interface StoreCouponPreview {
+  orderSubtotalCents: number;
+  discountCents: number;
+  /** "Você recebe R$ 60,49" */
+  youReceiveWithCents: number;
+  /** "sem o cupom: R$ 67,21" */
+  youReceiveWithoutCents: number;
+  /** `cupom_loja_pct_max` vigente */
+  maxPct: number;
+  /**
+     * Só valor fixo: pedido mínimo exigido (valor / (teto/100), para cima ao centavo)
+     * @nullable
+     */
+  requiredMinOrderCents: number | null;
+}
+
+export type CouponProblem = Problem & {
+  shortfall?: CouponShortfall;
+};
+
+export type CouponOfferRestrictionsItem = typeof CouponOfferRestrictionsItem[keyof typeof CouponOfferRestrictionsItem];
+
+
+export const CouponOfferRestrictionsItem = {
+  first_purchase: 'first_purchase',
+  reactivation: 'reactivation',
+  this_store: 'this_store',
+  this_city: 'this_city',
+  this_category: 'this_category',
+  min_order: 'min_order',
+} as const;
+
+export interface CouponOffer {
+  /** Id opaco da campanha, para os eventos do app (`coupon_shortfall_*`); só de cupom público */
+  campaignId?: string;
+  /** Só cupom público */
+  code: string;
+  kind: CampaignDiscountKind;
+  /** @nullable */
+  valueCents: number | null;
+  /** @nullable */
+  percent: number | null;
+  /**
+     * O cartão diz "até R$ N"
+     * @nullable
+     */
+  percentCapCents: number | null;
+  minOrderCents: number;
+  /** O dia final vale até 23:59 em America/Sao_Paulo */
+  validUntil: string;
+  origin: DiscountOrigin;
+  restrictions: CouponOfferRestrictionsItem[];
+  applicable: boolean;
+  shortfall: CouponShortfall | null;
+  /** @nullable */
+  estimatedDiscountCents: number | null;
+}
+
+export interface CouponOfferList {
+  /** @maxItems 20 */
+  data: CouponOffer[];
+  /** @nullable */
+  nextCursor: null;
 }
 
 /**
@@ -9661,6 +12922,7 @@ export type ListAdminOrdersPaymentMethod = typeof ListAdminOrdersPaymentMethod[k
 export const ListAdminOrdersPaymentMethod = {
   pix: 'pix',
   card: 'card',
+  on_delivery: 'on_delivery',
 } as const;
 
 export type ListPaymentAlertsParams = {
@@ -9994,6 +13256,31 @@ export type SearchStoresParams = {
   q?: string;
   categoryId?: string;
   /**
+   * v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.
+   * @minItems 1
+   * @maxItems 20
+   */
+  categoryIds?: string[];
+  /**
+   * v1.2: só loja com produto visível a partir deste preço vigente. Preço e desconto valem para o MESMO produto (e para as categorias pedidas).
+   * @minimum 0
+   * @maximum 9999999
+   */
+  minPriceCents?: number;
+  /**
+   * @minimum 0
+   * @maximum 9999999
+   */
+  maxPriceCents?: number;
+  /** v1.2: só loja com promoção vigente */
+  promoOnly?: SearchStoresPromoOnly;
+  /**
+   * v1.2: só loja com produto com ao menos este desconto em %
+   * @minimum 1
+   * @maximum 90
+   */
+  minDiscountPct?: number;
+  /**
    * @minimum 0.5
    * @maximum 50
    */
@@ -10005,6 +13292,8 @@ export type SearchStoresParams = {
    */
   minRating?: number;
   acceptsExchange?: SearchStoresAcceptsExchange;
+  /** v1.2: só lojas abertas agora */
+  openNow?: SearchStoresOpenNow;
   sort?: SearchStoresSort;
   /**
    * Cursor opaco devolvido em `nextCursor`
@@ -10018,6 +13307,13 @@ export type SearchStoresParams = {
    */
   limit?: LimitParameter;
 };
+
+export type SearchStoresPromoOnly = typeof SearchStoresPromoOnly[keyof typeof SearchStoresPromoOnly];
+
+
+export const SearchStoresPromoOnly = {
+  true: 'true',
+} as const;
 
 export type SearchStoresFreeShipping = typeof SearchStoresFreeShipping[keyof typeof SearchStoresFreeShipping];
 
@@ -10033,6 +13329,13 @@ export const SearchStoresAcceptsExchange = {
   true: 'true',
 } as const;
 
+export type SearchStoresOpenNow = typeof SearchStoresOpenNow[keyof typeof SearchStoresOpenNow];
+
+
+export const SearchStoresOpenNow = {
+  true: 'true',
+} as const;
+
 export type SearchStoresSort = typeof SearchStoresSort[keyof typeof SearchStoresSort];
 
 
@@ -10042,6 +13345,7 @@ export const SearchStoresSort = {
   rating: 'rating',
   fee: 'fee',
   eta: 'eta',
+  discount: 'discount',
 } as const;
 
 export type SearchProductsParams = {
@@ -10060,6 +13364,12 @@ export type SearchProductsParams = {
   /** @maxLength 80 */
   q?: string;
   categoryId?: string;
+  /**
+   * v1.2: várias categorias (em OU, até 20), com as filhas. Soma-se a `categoryId`.
+   * @minItems 1
+   * @maxItems 20
+   */
+  categoryIds?: string[];
   /**
    * @minimum 0
    * @maximum 9999999
@@ -10082,6 +13392,16 @@ export type SearchProductsParams = {
    */
   minRating?: number;
   acceptsExchange?: SearchProductsAcceptsExchange;
+  /** v1.2: só promoção vigente */
+  promoOnly?: SearchProductsPromoOnly;
+  /**
+   * v1.2: desconto mínimo em % sobre o preço vigente (implica `promoOnly`)
+   * @minimum 1
+   * @maximum 90
+   */
+  minDiscountPct?: number;
+  /** v1.2: só lojas abertas agora */
+  openNow?: SearchProductsOpenNow;
   sort?: SearchProductsSort;
   /**
    * Cursor opaco devolvido em `nextCursor`
@@ -10107,6 +13427,20 @@ export type SearchProductsAcceptsExchange = typeof SearchProductsAcceptsExchange
 
 
 export const SearchProductsAcceptsExchange = {
+  true: 'true',
+} as const;
+
+export type SearchProductsPromoOnly = typeof SearchProductsPromoOnly[keyof typeof SearchProductsPromoOnly];
+
+
+export const SearchProductsPromoOnly = {
+  true: 'true',
+} as const;
+
+export type SearchProductsOpenNow = typeof SearchProductsOpenNow[keyof typeof SearchProductsOpenNow];
+
+
+export const SearchProductsOpenNow = {
   true: 'true',
 } as const;
 
@@ -10208,6 +13542,17 @@ export type ListBrowseProductReviewsParams = {
 
 export type ListFavoritesParams = {
   kind?: ListFavoritesKind;
+  /**
+   * v1.2: com `lng`, a loja favorita vem com distância e entrega para este ponto (os dois ou nenhum)
+   * @minimum -90
+   * @maximum 90
+   */
+  lat?: number;
+  /**
+   * @minimum -180
+   * @maximum 180
+   */
+  lng?: number;
   /**
    * Cursor opaco devolvido em `nextCursor`
    * @maxLength 200
@@ -10506,20 +13851,42 @@ export type GetStoreSalesParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreSalesSettlement;
 };
+
+export type GetStoreSalesSettlement = typeof GetStoreSalesSettlement[keyof typeof GetStoreSalesSettlement];
+
+
+export const GetStoreSalesSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreFinanceSummaryParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Escolhe o bloco `sales`; `simulated` é sempre o teste e `commission`/`net` sempre o real. Sem o parâmetro, o do modo de pagamento de agora. */
+  settlement?: GetStoreFinanceSummarySettlement;
 };
+
+export type GetStoreFinanceSummarySettlement = typeof GetStoreFinanceSummarySettlement[keyof typeof GetStoreFinanceSummarySettlement];
+
+
+export const GetStoreFinanceSummarySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreStatementParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada. */
+  settlement?: GetStoreStatementSettlement;
   /**
    * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
    * @minimum 1
@@ -10530,12 +13897,30 @@ export type GetStoreStatementParams = {
   cursor?: string;
 };
 
+export type GetStoreStatementSettlement = typeof GetStoreStatementSettlement[keyof typeof GetStoreStatementSettlement];
+
+
+export const GetStoreStatementSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type GetStoreStatementCsvParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. Período de no máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, as duas, cada linha marcada. */
+  settlement?: GetStoreStatementCsvSettlement;
 };
+
+export type GetStoreStatementCsvSettlement = typeof GetStoreStatementCsvSettlement[keyof typeof GetStoreStatementCsvSettlement];
+
+
+export const GetStoreStatementCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type DownloadDataExport200 = { [key: string]: unknown };
 
@@ -10570,12 +13955,24 @@ export type GetStoreSalesDailyParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreSalesDailySettlement;
 };
+
+export type GetStoreSalesDailySettlement = typeof GetStoreSalesDailySettlement[keyof typeof GetStoreSalesDailySettlement];
+
+
+export const GetStoreSalesDailySettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreTopProductsParams = {
   from: string;
   /** No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetStoreTopProductsSettlement;
   /**
    * @minimum 1
    * @maximum 20
@@ -10583,10 +13980,26 @@ export type GetStoreTopProductsParams = {
   limit?: number;
 };
 
+export type GetStoreTopProductsSettlement = typeof GetStoreTopProductsSettlement[keyof typeof GetStoreTopProductsSettlement];
+
+
+export const GetStoreTopProductsSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type GetStoreTopProducts200Period = {
   from?: string;
   to?: string;
 };
+
+export type GetStoreTopProducts200Settlement = typeof GetStoreTopProducts200Settlement[keyof typeof GetStoreTopProducts200Settlement];
+
+
+export const GetStoreTopProducts200Settlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type GetStoreTopProducts200DataItem = {
   productId: string;
@@ -10598,6 +14011,7 @@ export type GetStoreTopProducts200DataItem = {
 
 export type GetStoreTopProducts200 = {
   period: GetStoreTopProducts200Period;
+  settlement?: GetStoreTopProducts200Settlement;
   data: GetStoreTopProducts200DataItem[];
 };
 
@@ -10799,18 +14213,30 @@ export type GetOperationsReportParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: GetOperationsReportSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
   /** Pedidos com item da categoria (ou de uma filha) */
   categoryId?: string;
 };
+
+export type GetOperationsReportSettlement = typeof GetOperationsReportSettlement[keyof typeof GetOperationsReportSettlement];
+
+
+export const GetOperationsReportSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ExportOperationsReportCsvParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportOperationsReportCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -10818,11 +14244,21 @@ export type ExportOperationsReportCsvParams = {
   categoryId?: string;
 };
 
+export type ExportOperationsReportCsvSettlement = typeof ExportOperationsReportCsvSettlement[keyof typeof ExportOperationsReportCsvSettlement];
+
+
+export const ExportOperationsReportCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ListReportOrdersParams = {
   /** Dia inicial (Brasília), inclusivo. */
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ListReportOrdersSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -10836,6 +14272,14 @@ export type ListReportOrdersParams = {
   limit?: number;
   cursor?: string;
 };
+
+export type ListReportOrdersSettlement = typeof ListReportOrdersSettlement[keyof typeof ListReportOrdersSettlement];
+
+
+export const ListReportOrdersSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ListReportOrdersStatus = typeof ListReportOrdersStatus[keyof typeof ListReportOrdersStatus];
 
@@ -10857,6 +14301,8 @@ export type ExportReportOrdersCsvParams = {
   from: string;
   /** Dia final (Brasília), inclusivo. No máximo 366 dias. */
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportReportOrdersCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
@@ -10865,13 +14311,31 @@ export type ExportReportOrdersCsvParams = {
   status?: string;
 };
 
+export type ExportReportOrdersCsvSettlement = typeof ExportReportOrdersCsvSettlement[keyof typeof ExportReportOrdersCsvSettlement];
+
+
+export const ExportReportOrdersCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
+
 export type ExportFinanceRevenueCsvParams = {
   from: string;
   to: string;
+  /** DEC-161: `direct` = vendas do teste (sem pagamento no app); `in_app` = reais. Sem o parâmetro, o do modo de pagamento de agora; nunca somadas. */
+  settlement?: ExportFinanceRevenueCsvSettlement;
   /** Cidade da loja */
   cityId?: string;
   storeId?: string;
 };
+
+export type ExportFinanceRevenueCsvSettlement = typeof ExportFinanceRevenueCsvSettlement[keyof typeof ExportFinanceRevenueCsvSettlement];
+
+
+export const ExportFinanceRevenueCsvSettlement = {
+  in_app: 'in_app',
+  direct: 'direct',
+} as const;
 
 export type ExportFinanceRefundsCsvParams = {
   from: string;
@@ -10943,6 +14407,7 @@ export const ListMyReports200DataItemTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ListMyReports200DataItem = {
@@ -10974,6 +14439,7 @@ export const ListContentReportsTargetType = {
   review: 'review',
   product: 'product',
   store: 'store',
+  store_notice: 'store_notice',
 } as const;
 
 export type ListContentReportsStatus = typeof ListContentReportsStatus[keyof typeof ListContentReportsStatus];
@@ -11230,6 +14696,347 @@ export const GetAdminAnalyticsAccessGroupBy = {
   origin: 'origin',
 } as const;
 
+export type ListCampaignsParams = {
+  state?: CampaignState;
+  fundingSource?: CampaignFunding;
+  owner?: ListCampaignsOwner;
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListCampaignsOwner = typeof ListCampaignsOwner[keyof typeof ListCampaignsOwner];
+
+
+export const ListCampaignsOwner = {
+  webag: 'webag',
+  store: 'store',
+} as const;
+
+export type ListCampaignStoresParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListCampaignAlertsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListCouponSuspectsParams = {
+  state?: ListCouponSuspectsState;
+  campaignId?: string;
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListCouponSuspectsState = typeof ListCouponSuspectsState[keyof typeof ListCouponSuspectsState];
+
+
+export const ListCouponSuspectsState = {
+  open: 'open',
+  released: 'released',
+} as const;
+
+export type ListDashboardsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type GetAdminAnalyticsFunnelParams = {
+  days?: GetAdminAnalyticsFunnelDays;
+  cityId?: string;
+  storeId?: string;
+};
+
+export type GetAdminAnalyticsFunnelDays = typeof GetAdminAnalyticsFunnelDays[keyof typeof GetAdminAnalyticsFunnelDays];
+
+
+export const GetAdminAnalyticsFunnelDays = {
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+  NUMBER_90: 90,
+} as const;
+
+export type GetPromotionEligibilityParams = {
+  /** Variação com preço próprio; sem ela vale o preço base do produto */
+  variantId?: string;
+};
+
+export type ListStoreCampaignInvitesParams = {
+  state?: ListStoreCampaignInvitesState;
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreCampaignInvitesState = typeof ListStoreCampaignInvitesState[keyof typeof ListStoreCampaignInvitesState];
+
+
+export const ListStoreCampaignInvitesState = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined',
+  left: 'left',
+  expired: 'expired',
+} as const;
+
+export type ListStoreCouponsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListCartCouponOffersParams = {
+  /** Como o cliente quer receber; define frete e bloqueios do resumo */
+  mode?: CartModeParameter;
+  /** Endereço de entrega (de `/v1/me/addresses`); sem ele vale o padrão da conta. Endereço de outra conta responde 404 */
+  addressId?: CartAddressIdParameter;
+};
+
+export type GetAppVersionParams = {
+  platform: GetAppVersionPlatform;
+  /** @maxLength 20 */
+  version?: string;
+};
+
+export type GetAppVersionPlatform = typeof GetAppVersionPlatform[keyof typeof GetAppVersionPlatform];
+
+
+export const GetAppVersionPlatform = {
+  android: 'android',
+  ios: 'ios',
+} as const;
+
+export type ListBlockedCustomersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListUnblockedCustomersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type GetAdminCommissionReportParams = {
+  from: string;
+  to: string;
+  storeId?: string;
+};
+
+export type RequestNoShowReviewBody = {
+  /** @maxLength 300 */
+  message?: string;
+};
+
+export type ListTestGuestsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type RemoveStoreNoticeBodyReasonCode = typeof RemoveStoreNoticeBodyReasonCode[keyof typeof RemoveStoreNoticeBodyReasonCode];
+
+
+export const RemoveStoreNoticeBodyReasonCode = {
+  offense: 'offense',
+  personal_data: 'personal_data',
+  illegal: 'illegal',
+  spam: 'spam',
+} as const;
+
+export type RemoveStoreNoticeBody = {
+  reasonCode: RemoveStoreNoticeBodyReasonCode;
+  /** @maxLength 150 */
+  note?: string;
+  disableSends?: boolean;
+};
+
+export type ListMyStoreFollowsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreFollowersParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreNoticesParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type ListStoreNoticeSettingsParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type UpdateStoreNoticeSettingsBody = {
+  enabled?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perDay?: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perWeek?: number;
+  /**
+     * @minimum 0
+     * @maximum 999
+     */
+  perMonth?: number;
+};
+
+export type ListPromoPagesParams = {
+  /**
+   * Cursor opaco devolvido em `nextCursor`
+   * @maxLength 200
+   */
+  cursor?: CursorParameter;
+  /**
+   * Itens por página (padrão 20, máximo 50). Fora de 1 a 50 ou não numérico: 400 VALIDATION_FAILED (BUG-027)
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: LimitParameter;
+};
+
+export type GetTestSummaryReportParams = {
+  from: string;
+  to: string;
+};
+
+export type ExportTestSummaryReportParams = {
+  from: string;
+  to: string;
+};
+
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
@@ -11340,6 +15147,11 @@ export type registerResponse400 = {
   status: 400
 }
 
+export type registerResponse403 = {
+  data: Problem
+  status: 403
+}
+
 export type registerResponse409 = {
   data: ConflictResponse
   status: 409
@@ -11358,7 +15170,7 @@ export type registerResponse429 = {
 export type registerResponseSuccess = (registerResponse201) & {
   headers: Headers;
 };
-export type registerResponseError = (registerResponse400 | registerResponse409 | registerResponse422 | registerResponse429) & {
+export type registerResponseError = (registerResponse400 | registerResponse403 | registerResponse409 | registerResponse422 | registerResponse429) & {
   headers: Headers;
 };
 
@@ -11670,7 +15482,7 @@ export const getVerifyEmailUrl = () => {
 }
 
 /**
- * Código com validade de 10 min, 5 tentativas e uso único. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`.
+ * Código com validade de 10 min, 5 tentativas e uso único. Vale só para o endereço para onde foi enviado. Erros 400: `CODE_INVALID`, `CODE_EXPIRED`. No teste fechado, é aqui que o convite do e-mail fica reservado para a conta (SEC-241).
  * @summary Confirmar o e-mail com o código de 6 dígitos
  */
 export const verifyEmail = async (verifyEmailRequest: VerifyEmailRequest, options?: Parameters<typeof apiFetch>[1]): Promise<verifyEmailResponse> => {
@@ -11756,7 +15568,7 @@ export type correctEmailResponse401 = {
 }
 
 export type correctEmailResponse403 = {
-  data: ForbiddenResponse
+  data: Problem
   status: 403
 }
 
@@ -11788,7 +15600,7 @@ export const getCorrectEmailUrl = () => {
 }
 
 /**
- * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo.
+ * Exige a senha. Os limites de envio (60 s entre envios, 5 por hora) valem ANTES de gravar: um 429 não muda o e-mail nem invalida o código anterior. Passando, o código anterior deixa de valer e o novo e-mail recebe um código novo. O convite do teste fechado preso ao endereço antigo é solto (SEC-241). No teste fechado, o endereço novo precisa de convite livre, como no cadastro: senão 403 `NOT_INVITED` e nada muda (SEC-245).
  * @summary Corrigir o e-mail ainda não confirmado
  */
 export const correctEmail = async (correctEmailRequest: CorrectEmailRequest, options?: Parameters<typeof apiFetch>[1]): Promise<correctEmailResponse> => {
@@ -14027,10 +17839,15 @@ export type setFeatureFlagResponse404 = {
   status: 404
 }
 
+export type setFeatureFlagResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
 export type setFeatureFlagResponseSuccess = (setFeatureFlagResponse200) & {
   headers: Headers;
 };
-export type setFeatureFlagResponseError = (setFeatureFlagResponse400 | setFeatureFlagResponse401 | setFeatureFlagResponse403 | setFeatureFlagResponse404) & {
+export type setFeatureFlagResponseError = (setFeatureFlagResponse400 | setFeatureFlagResponse401 | setFeatureFlagResponse403 | setFeatureFlagResponse404 | setFeatureFlagResponse409) & {
   headers: Headers;
 };
 
@@ -17777,7 +21594,7 @@ export const getCreateUploadUrl = () => {
 }
 
 /**
- * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
+ * A chave do objeto é gerada pelo servidor; a policy fixa `Content-Type` e `content-length-range` (até `upload_max_mb`, 5 MB). Logo e capa: JPG/PNG/WebP; documento de loja também PDF. Exige membro da loja com a permissão da finalidade (documento, logo e capa: `settings`; foto de produto: `catalog`); quem não é da loja recebe 404. `store_notice` (v1.2, imagem da novidade: JPG/PNG/WebP até 5 MB, só o dono, re-codificada sem EXIF). `banner` (imagem 2:1 da home): sem `storeId`, só admin com `banners:write` e MFA concluído. **v1.1 R1:** admin com `store-catalog:write` (super admin e operação) também pede `product_image` com o `storeId` da loja que está ajustando (WB-353 C8); o upload fica de dono = admin e o envio é auditado. Foto de produto aceita só JPEG, PNG ou WebP (sem SVG e sem HEIC; o app converte no aparelho), até 5 MB e 40 MP, sem animação, assinatura dos bytes conferida (C-CAD-01).
  * @summary Pedir um upload (POST pré-assinado)
  */
 export const createUpload = async (uploadCreateRequest: UploadCreateRequest, options?: Parameters<typeof apiFetch>[1]): Promise<createUploadResponse> => {
@@ -19762,6 +23579,11 @@ export type acceptStoreInvitationResponse401 = {
   status: 401
 }
 
+export type acceptStoreInvitationResponse403 = {
+  data: void
+  status: 403
+}
+
 export type acceptStoreInvitationResponse410 = {
   data: GoneResponse
   status: 410
@@ -19780,7 +23602,7 @@ export type acceptStoreInvitationResponse429 = {
 export type acceptStoreInvitationResponseSuccess = (acceptStoreInvitationResponse200) & {
   headers: Headers;
 };
-export type acceptStoreInvitationResponseError = (acceptStoreInvitationResponse400 | acceptStoreInvitationResponse401 | acceptStoreInvitationResponse410 | acceptStoreInvitationResponse422 | acceptStoreInvitationResponse429) & {
+export type acceptStoreInvitationResponseError = (acceptStoreInvitationResponse400 | acceptStoreInvitationResponse401 | acceptStoreInvitationResponse403 | acceptStoreInvitationResponse410 | acceptStoreInvitationResponse422 | acceptStoreInvitationResponse429) & {
   headers: Headers;
 };
 
@@ -20036,7 +23858,7 @@ export const getApproveStoreUrl = (storeId: string,) => {
 }
 
 /**
- * Permissão `stores:decide`. De "em análise" para "aprovada". 409 `STORE_ALREADY_DECIDED` ("Já decidida por [nome]") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`).
+ * Permissão `stores:decide`. De "em análise" para "aprovada". 409 `STORE_ALREADY_DECIDED` ("Já decidida por [nome]") se outro admin decidiu antes. SEC-188: 409 `DOCUMENTS_NOT_REVIEWED` se QUEM APROVA não abriu (`POST .../documents/{documentId}/access`, auditado como `store.document_view`) cada documento obrigatório vigente da loja; `errors[].field` = `documents.<kind>` do que falta. Documento reenviado é outro documento e exige nova abertura. A tentativa bloqueada é auditada (`store.approve_blocked`). v1.2: 409 `STORE_LOCATION_MISSING` sem coordenada (informe em `PUT /v1/admin/stores/{storeId}/location`).
  * @summary Aprovar a loja
  */
 export const approveStore = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<approveStoreResponse> => {
@@ -22726,6 +26548,60 @@ export const deleteBanner = async (bannerId: string, options?: Parameters<typeof
 
 
 
+export type duplicateBannerResponse201 = {
+  data: Banner
+  status: 201
+}
+
+export type duplicateBannerResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type duplicateBannerResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type duplicateBannerResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type duplicateBannerResponseSuccess = (duplicateBannerResponse201) & {
+  headers: Headers;
+};
+export type duplicateBannerResponseError = (duplicateBannerResponse401 | duplicateBannerResponse403 | duplicateBannerResponse404) & {
+  headers: Headers;
+};
+
+export type duplicateBannerResponse = (duplicateBannerResponseSuccess | duplicateBannerResponseError)
+
+export const getDuplicateBannerUrl = (bannerId: string,) => {
+
+
+
+
+  return `/v1/admin/banners/${bannerId}/duplicate`
+}
+
+/**
+ * Permissão de admin: `banners:write`. Cria uma cópia com a mesma imagem, destino, período e ordem, título com "(cópia)" e DESATIVADA (ative pelo PATCH). Auditado.
+ * @summary Duplicar banner sem reenviar a imagem (admin)
+ */
+export const duplicateBanner = async (bannerId: string, options?: Parameters<typeof apiFetch>[1]): Promise<duplicateBannerResponse> => {
+
+  return apiFetch<duplicateBannerResponse>(getDuplicateBannerUrl(bannerId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type getHomeResponse200 = {
   data: Home
   status: 200
@@ -22822,7 +26698,7 @@ export const getSearchStoresUrl = (params: SearchStoresParams,) => {
 }
 
 /**
- * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa). Paginação por cursor opaco. Limite de 90 req/min por IP.
+ * Sem `q`, lista todas as lojas alcançáveis (serve à tela 'ver todas' e à categoria). `q` ignora acento e caixa, tolera 1 erro de digitação a partir de 4 letras, mínimo de 2 letras (400 abaixo disso). Filtros combinam em E. `freeShipping`: taxa R$ 0 nesse endereço. `minRating` só considera lojas com média pública (3+ avaliações). `categoryId` inclui as filhas. Ordenação: `relevance` (abertas primeiro, relevância do nome, distância), `distance`, `rating`, `fee` (menor taxa), `discount` (v1.2: maior desconto vigente primeiro). Com filtro de preço/desconto ou `sort=discount`, cada loja traz `maxDiscountPct`. `minPriceCents` acima de `maxPriceCents`: 400. Paginação por cursor opaco. Limite de 90 req/min por IP.
  * @summary Buscar lojas que entregam na posição (público)
  */
 export const searchStores = async (params: SearchStoresParams, options?: Parameters<typeof apiFetch>[1]): Promise<searchStoresResponse> => {
@@ -23958,7 +27834,7 @@ export type applyCartCouponResponse404 = {
 }
 
 export type applyCartCouponResponse422 = {
-  data: UnprocessableResponse
+  data: CouponProblem
   status: 422
 }
 
@@ -23992,7 +27868,7 @@ export const getApplyCartCouponUrl = (params?: ApplyCartCouponParams,) => {
 }
 
 /**
- * Substitui o cupom anterior (não cumulativo). Recusa com 422 e `code` específico, sem mudar a sacola: `COUPON_NOT_FOUND`, `COUPON_NOT_STARTED`, `COUPON_EXPIRED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED`, `COUPON_MIN_ORDER`, `COUPON_OTHER_STORE`, `COUPON_FIRST_PURCHASE_ONLY`, `COUPON_EMAIL_UNVERIFIED` (cupom da plataforma e de primeira compra exigem e-mail confirmado), `COUPON_NOT_ALLOWED` (membro da loja na própria loja); `CART_EMPTY` sem itens. O texto em pt-BR vem em `detail`. Cupom que zeraria o total cobra o mínimo (`minimumTotalApplied`); cupom da plataforma é limitado à comissão (`platformDiscountCapped`). Limite de 30 tentativas por hora por IP.
+ * Substitui o cupom anterior (não cumulativo). Recusa com 422 e `code` específico, sem mudar a sacola: `COUPON_NOT_FOUND`, `COUPON_NOT_STARTED`, `COUPON_EXPIRED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED`, `COUPON_MIN_ORDER`, `COUPON_OTHER_STORE`, `COUPON_FIRST_PURCHASE_ONLY`, `COUPON_EMAIL_UNVERIFIED` (cupom da plataforma e de primeira compra exigem e-mail confirmado), `COUPON_NOT_ALLOWED` (membro da loja na própria loja); `CART_EMPTY` sem itens. O texto em pt-BR vem em `detail`. Cupom que zeraria o total cobra o mínimo (`minimumTotalApplied`); cupom da plataforma é limitado à comissão (`platformDiscountCapped`). Limite de 30 tentativas por hora por IP. **v1.1 R2 (ADR-019 D5):** o corpo só aceita `code` (até 32 caracteres, letras, números e hífen; C-CUP-01): qualquer outro campo (`discountCents`, fonte de custo, `campaignId`, `storeSharePct`) é 422 `FIELD_NOT_EDITABLE`, e o total é sempre o do servidor. Códigos novos de 422 (a sacola não muda): `COUPON_SHORTFALL` ("Faltam R$ X": `Cart.coupon.shortfall` também vem na leitura; o total não muda), `COUPON_UNAVAILABLE` (margem do pedido <= 0: "Cupom não disponível para este pedido"), `COUPON_EXHAUSTED_TODAY` ("Cupom esgotado hoje": o pedido segue sem cupom se o cliente confirmar), `COUPON_NOT_APPLICABLE` (qualquer sinal do antifraude: CPF de outra conta, aparelho, endereço, velocidade ou suspeito aberto; texto neutro "Não foi possível aplicar este cupom a este pedido" com "Falar com o suporte", e o cliente NUNCA vê qual identificador casou, RN-C11). `COUPON_NOT_FOUND` cobre também código de campanha segmentada, privada, de outro público ou de loja sem aceite: o MESMO texto "Cupom inválido" (C-CUP-06); `COUPON_FIRST_PURCHASE_ONLY` ("Cupom válido só na primeira compra") só para a conta com pedido pago anterior. O celular do perfil NÃO é critério (DEC-103 D-01); o e-mail confirmado é (`COUPON_EMAIL_UNVERIFIED`). Tentativas: 10 por hora por conta, 30 por hora por IP e 10 por hora por aparelho (`X-Device-Id`); a seguinte é 429 `COUPON_RATE_LIMITED` com `Retry-After` de 1 hora e texto neutro. A aplicação NÃO reserva orçamento: a reserva é atômica na criação do pedido (`createOrder`).
  * @summary Aplicar ou trocar o cupom (WB-022)
  */
 export const applyCartCoupon = async (applyCouponRequest: ApplyCouponRequest,
@@ -24781,19 +28657,19 @@ export const getCancelOrderByStoreUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente.
+ * Permissão da loja: `orders` (dono ou funcionário com a permissão); não-membro recebe 404 (SEC-020). Só pedidos já PAGOS. De `accepted`, `in_preparation` ou `ready_for_pickup` (depois de `ready_for_collection` só o admin cancela). Motivo obrigatório; estorno total, estoque devolvido; conta no índice de cancelamento da loja. Idempotente. v1.2 (`deliveryBy: store`): também de `out_for_delivery`; `customerAbsent: true` registra que não havia ninguém para receber (conta para o bloqueio do cliente, não para o índice da loja); 409 `CUSTOMER_ABSENT_NOT_APPLICABLE` fora desse caso ou se o cliente avisou que não recebeu; 409 `CUSTOMER_ABSENT_TOO_EARLY` (com `availableAt`) antes de `cliente_ausente_espera_min` (padrão 10) depois de "saiu para entrega". O cliente é avisado e pode pedir revisão. Em `direct` não há estorno.
  * @summary Loja cancela depois do aceite (RN-08)
  */
 export const cancelOrderByStore = async (storeId: string,
     orderId: string,
-    reasonRequest: ReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<cancelOrderByStoreResponse> => {
+    storeCancelOrderRequest: StoreCancelOrderRequest, options?: Parameters<typeof apiFetch>[1]): Promise<cancelOrderByStoreResponse> => {
 
   return apiFetch<cancelOrderByStoreResponse>(getCancelOrderByStoreUrl(storeId,orderId),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(reasonRequest)
+    body: JSON.stringify(storeCancelOrderRequest)
   }
 );}
 
@@ -24819,6 +28695,11 @@ export type createOrderResponse401 = {
   status: 401
 }
 
+export type createOrderResponse403 = {
+  data: Problem
+  status: 403
+}
+
 export type createOrderResponse404 = {
   data: NotFoundResponse
   status: 404
@@ -24830,7 +28711,7 @@ export type createOrderResponse409 = {
 }
 
 export type createOrderResponse422 = {
-  data: UnprocessableResponse
+  data: CheckoutRuleProblem
   status: 422
 }
 
@@ -24847,7 +28728,7 @@ export type createOrderResponse503 = {
 export type createOrderResponseSuccess = (createOrderResponse200 | createOrderResponse201) & {
   headers: Headers;
 };
-export type createOrderResponseError = (createOrderResponse400 | createOrderResponse401 | createOrderResponse404 | createOrderResponse409 | createOrderResponse422 | createOrderResponse429 | createOrderResponse503) & {
+export type createOrderResponseError = (createOrderResponse400 | createOrderResponse401 | createOrderResponse403 | createOrderResponse404 | createOrderResponse409 | createOrderResponse422 | createOrderResponse429 | createOrderResponse503) & {
   headers: Headers;
 };
 
@@ -24870,9 +28751,15 @@ export const getCreateOrderUrl = () => {
  *
  * **Pagamento:** PIX devolve `payment.pix` (copia e cola, QR e validade). Cartão exige `card.token` gerado pelo checkout/Brick do Mercado Pago no aparelho; o servidor nunca recebe nem guarda número de cartão. O status só muda por webhook assinado do provedor (não há rota para 'confirmar' pagamento). O estado inicial é `awaiting_payment`; vira `received` quando o pagamento é aprovado.
  *
- * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`. **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE`: nada foi cobrado e nenhum pedido ficou aberto.
+ * **Erros 409:** `CART_CHANGED`, `ETA_CHANGED` (WB-261: com `eta {fromAt,toAt}`, a faixa nova; só quando o fim piorou em relação a `acceptedEtaToAt`), `STORE_CLOSED` (com `opensAt`), `STOCK_CONFLICT` (a última unidade foi de outro cliente: 'Acabou o estoque de X'), `IDEMPOTENCY_KEY_REUSED`, `PAYMENT_UNAVAILABLE` (forma de pagamento que o modo atual não aceita) e, v1.2 em `on_delivery`, `OPEN_ORDER_LIMIT` (teto `pedidos_abertos_sem_pagamento_max` por conta, endereço ou aparelho; `orderId` é o pedido aberto do próprio cliente, quando há). **422:** `EMPTY_CART`, `ITEM_UNAVAILABLE`, `BELOW_MINIMUM`, `OUT_OF_RANGE`, `LOGISTICS_CLOSED` (BUG-016/021: fora do horário da logística, pausada ou com o FIM da faixa de chegada depois do fechamento, RN-19 item 2; só retirada), `ADDRESS_REQUIRED`, `PICKUP_UNAVAILABLE`, `ABOVE_MAX_ORDER`, `NEW_STORE_LIMIT` (loja nova: pedido acima do teto, WB-225), `EMAIL_UNVERIFIED` (se a flag `confirmacao_email_bloqueia_compra` estiver ligada), `PAYER_DOCUMENT_REQUIRED`, `PAYMENT_DECLINED` (cartão recusado: o pedido fica `expired` e o estoque volta), `DELIVERY_UNAVAILABLE` e, v1.2 em `on_delivery`, `DIRECT_ORDER_LIMIT` (total acima de `pedido_sem_pagamento_max_cents`) e `ORDERS_BLOCKED` (faltas repetidas NESTA loja, SEC-235; `orderId` é o pedido em que o cliente pede a revisão). **429** `TOO_MANY_PENDING_ORDERS` (2 pedidos aguardando pagamento por conta) e `TOO_MANY_PIX_ORDERS` (5 PIX por hora; SEC-131) e, v1.2 em `on_delivery`, `DAILY_ORDER_LIMIT` (`pedidos_sem_pagamento_dia_max` por conta em 24 h, DEC-162), com `Retry-After`. **503** `PAYMENT_PROVIDER_UNAVAILABLE` ou `SERVICE_BUSY` (v1.1 R2): nada foi cobrado e nenhum pedido ficou aberto.
  *
  * SEC-170: cupom de primeira compra é reconferido ao criar o pedido, sob a trava do cupom, com CEP + número (sem complemento), telefone, aparelho, `payerDocument` (guardado só como HMAC) e pedidos ainda não pagos de outras contas: 422 `COUPON_FIRST_PURCHASE_ONLY`.
+ *
+ * **v1.1 R2 (ADR-019 D4, D6, D7):** a primeira compra passa a ser travada POR IDENTIFICADOR (HMAC de conta, aparelho, endereço normalizado e documento do pagador, `pg_advisory_xact_lock` em ordem fixa), valendo ENTRE campanhas; o celular não é identificador. Com cupom de campanha, o desconto é composto no servidor (`desconto_loja` + `desconto_webag`, RN-C2) e o **orçamento é reservado na MESMA transação do pedido**, sob a trava da linha da campanha (e da adesão da loja quando há parte da loja): orçamento total, do dia (America/Sao_Paulo), usos, teto mensal da loja, estado `active` e aceite são reconferidos ali, sem confiar na cotação nem no cache (C-CUP-02, C-CUP-10). Campanha pausada entre a cotação e o pedido (C-CUP-10): o pedido NUNCA sai com o cupom; como o total muda e `expectedTotalCents` é obrigatório, a criação responde 409 `CART_CHANGED` com `DISCOUNT_CHANGED` (nada reservado, nada cobrado) e o pedido sem cupom só nasce depois de o cliente ver o total novo. Sem saldo de orçamento, de usos ou do teto da loja: o mesmo 409 `CART_CHANGED` com `DISCOUNT_CHANGED`. O corpo continua sem desconto, fonte ou campanha (422 `FIELD_NOT_EDITABLE`). A reserva vira gasto ao pagamento aprovado e volta ao expirar, cancelar ou estornar (parcial: proporcional, RN-08), uma única vez.
+ *
+ * **Ordem global de travas (R2, B1, ADR-019 D4):** a MESMA ordem vale para criar, fechar (expirar, cancelar, recusar, estornar) e confirmar o pagamento: linha do pedido (quando existe) -> advisory por HMAC -> estoque por id -> campanha -> adesão da loja -> linhas de dia e mês -> reserva e diário. Na criação a trava da campanha vem DEPOIS de reservar o estoque e de gravar o pedido (a posse dela é curta). O desconto final é recalculado DENTRO da transação, depois da trava, com a função pura (tetos RN-09 e do autofinanciado, total mínimo) e comparado com `expectedTotalCents`: diferença = 409 `CART_CHANGED` com `DISCOUNT_CHANGED` (R11). `lock_timeout` de 3 s: `55P03` vira **503 `SERVICE_BUSY` com `Retry-After`** (nada reservado, nada cobrado).
+ *
+ * **Antifraude (R2, SEC-225, SEC-226, SEC-228):** o endereço é CEP + número normalizados, **sem o complemento** (complemento diferente na mesma casa não vira outro identificador); o aparelho são TODOS os `device_id` das sessões da conta nos últimos 30 dias, mais o do cabeçalho `X-Device-Id`; a conta tem identificador próprio por **e-mail normalizado** (minúsculo; Gmail/Googlemail sem pontos e sem `+tag`; demais provedores sem `+tag`), além do id. O pedido PAGO antes da R2 não tem registro de antifraude: a checagem de primeira compra do v1.0 (conta, telefone, aparelho, endereço e documento sobre os pedidos pagos) continua valendo como conferência adicional por 12 meses depois do deploy da R2.2. `payerDocument` é o CPF DIGITADO no app (fraco: o provedor não o devolve de forma confiável no Pix `[HIPÓTESE: confirmar no Mercado Pago]`); a trava dele é só uma barreira, e o orçamento segue o controle principal. Pedido com cupom que expira sem pagamento CONTA como sinal (3 cancelamentos ou expirações em 7 dias: o 4º pedido sai sem cupom) e no máximo 1 reserva viva (`reserved`) por aparelho em cada campanha.
  * @summary Criar o pedido a partir da sacola e iniciar o pagamento (WB-023, WB-024, WB-025)
  */
 export const createOrder = async (createOrderRequest: CreateOrderRequest, options?: Parameters<typeof apiFetch>[1]): Promise<createOrderResponse> => {
@@ -25435,7 +29322,7 @@ export type createExchangeResponse409 = {
 }
 
 export type createExchangeResponse422 = {
-  data: UnprocessableResponse
+  data: Problem
   status: 422
 }
 
@@ -25462,7 +29349,7 @@ export const getCreateExchangeUrl = (orderId: string,) => {
 }
 
 /**
- * Exige `Idempotency-Key`. Um pedido de troca = um item de pedido ENTREGUE. Fotos: `photoIds` de uploads com finalidade `exchange_photo` (1 a 5 em defeito). Arrependimento nasce aprovado na hora (a loja é avisada) e é sempre reembolso (item e taxa de entrega paga); defeito e tamanho/cor esperam a loja por `troca_resposta_h` (24 h) e, sem resposta, o sistema aprova. Tamanho/cor: 1 troca por pedido; a taxa de coleta só é cobrada DEPOIS da aprovação (`awaiting_fee`) e só na coleta em casa. A reserva do tamanho novo nasce na aprovação. Erros: 422 `EXCHANGE_*` (ver exchange-options), 409 `EXCHANGE_NO_STOCK`.
+ * Exige `Idempotency-Key`. Um pedido de troca = um item de pedido ENTREGUE. Fotos: `photoIds` de uploads com finalidade `exchange_photo` (1 a 5 em defeito). Arrependimento nasce aprovado na hora (a loja é avisada) e é sempre reembolso (item e taxa de entrega paga); defeito e tamanho/cor esperam a loja por `troca_resposta_h` (24 h) e, sem resposta, o sistema aprova. Tamanho/cor: 1 troca por pedido; a taxa de coleta só é cobrada DEPOIS da aprovação (`awaiting_fee`) e só na coleta em casa. A reserva do tamanho novo nasce na aprovação. Erros: 422 `EXCHANGE_*` (ver exchange-options) e `PICKUP_NOT_AVAILABLE` (coleta em casa em pedido sem pagamento no app ou de retirada: o cliente leva o item à loja), 409 `EXCHANGE_NO_STOCK`.
  * @summary Pedir troca ou devolução de um item (WB-170, WB-178)
  */
 export const createExchange = async (orderId: string,
@@ -26743,7 +30630,7 @@ export const getGetStoreStatementUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja `finance`. Um registro por pedido pago do período, do mais recente ao mais antigo, com vendas, comissão, tarifa do provedor, estornos, líquido e situação. Paginado por cursor.
+ * Permissão da loja `finance`. Um registro por pedido pago do período, do mais recente ao mais antigo, com vendas, comissão, tarifa do provedor, estornos, líquido e situação. Paginado por cursor. No modo direto (`settlement: direct`), o pedido que não está `delivered` (aberto, recusado ou cancelado) vem com vendas, entrega, estornos, comissão e líquido 0 (RN-T04): a tela diz "ainda não conta" (aberto) ou "não conta" (recusado ou cancelado) por `orderStatus`.
  * @summary Extrato por pedido (WB-077)
  */
 export const getStoreStatement = async (storeId: string,
@@ -26816,7 +30703,7 @@ export const getGetStoreStatementCsvUrl = (storeId: string,
 }
 
 /**
- * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
+ * Permissão da loja `finance`. UTF-8 com BOM, separador `;`, valores em reais com vírgula; até 5.000 pedidos mais recentes do período. Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. Colunas: pedido, pago_em, status_pedido, vendas, comissao, taxa_provedor, estornos, liquido, situacao, comissao_tipo, entrega. Em linha `simulada` (teste), `vendas + entrega - estornos - comissao = liquido`, pedido que não está entregue sai com `vendas`, `entrega`, `estornos`, `comissao` e `liquido` 0,00 e `situacao` é `ainda não conta` (aberto), `não conta` (recusado ou cancelado) ou `sem repasse (simulado)` (entregue); `pago_em` é a data de recebimento. Em linha `real` a taxa de entrega é da Webag e `entrega` sai 0,00. A exportação é auditada (`store.finance.export`). Limite de 20 por hora.
  * @summary Extrato exportável em CSV (WB-077)
  */
 export const getStoreStatementCsv = async (storeId: string,
@@ -28856,7 +32743,7 @@ export const getCreatePlatformCouponUrl = () => {
 }
 
 /**
- * `coupons:write` (super admin e operação). DT-059/DEC-060: `maxUses` (teto de usos da campanha) é OBRIGATÓRIO em todo cupom da plataforma (400; no PATCH, `maxUses: null` é recusado); SEC-170: com `firstPurchaseOnly` o teto vale também no PATCH. Código 4 a 20 letras/números em maiúsculas, único (409 `COUPON_CODE_TAKEN`). O desconto é cortado na taxa Webag do pedido (`notice`). Alvo por cidade, categoria ou loja ainda não existe no modelo (vale em todas as lojas). Auditado.
+ * `coupons:write` (super admin e operação). DT-059/DEC-060: `maxUses` (teto de usos da campanha) é OBRIGATÓRIO em todo cupom da plataforma (400; no PATCH, `maxUses: null` é recusado); SEC-170: com `firstPurchaseOnly` o teto vale também no PATCH. Código 4 a 20 letras/números em maiúsculas, único (409 `COUPON_CODE_TAKEN`). O desconto é cortado na taxa Webag do pedido (`notice`). Alvo por cidade, categoria ou loja ainda não existe no modelo (vale em todas as lojas). Auditado. **v1.1 R2:** quando o motor de campanhas entra (R2.2) a criação de cupom da plataforma por esta rota passa a responder 409 `USE_CAMPAIGNS` (o cupom da plataforma é uma campanha `webag`, com orçamento e reserva: `createCampaign`); os cupons já existentes seguem pela regra de hoje até serem encerrados e ficam fora do orçamento (ADR-019 D13).
  * @summary Criar cupom da plataforma (custo da Webag)
  */
 export const createPlatformCoupon = async (platformCouponCreate: PlatformCouponCreate, options?: Parameters<typeof apiFetch>[1]): Promise<createPlatformCouponResponse> => {
@@ -29441,7 +33328,7 @@ export const getListReportOrdersUrl = (params: ListReportOrdersParams,) => {
 }
 
 /**
- * Os mesmos filtros do relatório, paginado, mais recentes primeiro; os totais do relatório conferem com esta lista. Sem dado do cliente.
+ * Os mesmos filtros do relatório, paginado, mais recentes primeiro; os totais do relatório conferem com esta lista. No teste (`settlement=direct`), `commission` é a comissão simulada menos as devoluções e só o pedido entregue a tem (aberto, recusado ou cancelado: 0). Sem dado do cliente.
  * @summary Pedidos do filtro (o "Ver os N pedidos")
  */
 export const listReportOrders = async (params: ListReportOrdersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listReportOrdersResponse> => {
@@ -29512,7 +33399,7 @@ export const getExportReportOrdersCsvUrl = (params: ExportReportOrdersCsvParams,
 }
 
 /**
- * Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` (reduza o período ou filtre por loja; o envio por e-mail do link fica para depois). Fórmulas de planilha são neutralizadas.
+ * Colunas: pedido, loja, status, modo, pago_em, entregue_em, subtotal, taxa_entrega, taxa_servico, desconto, total, comissao, comissao_tipo, cancelado_por, motivo, situacao. Linha `simulada` (teste): `pago_em` é a data de recebimento; `comissao` é a simulada menos as devoluções e só o pedido entregue a tem (aberto, recusado ou cancelado: 0,00); `situacao` é `sem repasse (simulado)`, `ainda não conta` ou `não conta`, como no CSV de faturamento; os valores do pedido (subtotal a total) não mudam. Linha `real`: `situacao` vazia. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` (reduza o período ou filtre por loja; o envio por e-mail do link fica para depois). Fórmulas de planilha são neutralizadas.
  * @summary Pedidos do filtro em CSV (até 10.000 linhas; auditado)
  */
 export const exportReportOrdersCsv = async (params: ExportReportOrdersCsvParams, options?: Parameters<typeof apiFetch>[1]): Promise<exportReportOrdersCsvResponse> => {
@@ -29583,7 +33470,7 @@ export const getExportFinanceRevenueCsvUrl = (params: ExportFinanceRevenueCsvPar
 }
 
 /**
- * Uma linha por pedido PAGO no período (data do pagamento). Valores do pedido (snapshot) e do ledger (taxa do provedor, líquido da loja e estornos). Permissão `reports:finance` (financeiro e super admin). Datas em dia de Brasília (inclusivo, até 366 dias). Valores em reais com vírgula; separador `;`; começa com BOM. Colunas: pedido, loja, pago_em, status, bruto, cupom_loja, cupom_plataforma, comissao, taxa_entrega, taxa_servico, application_fee, taxa_provedor, liquido_lojista, estornos, total_pago. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` com `rows` (encontradas) e `maxRows` e a mensagem 'Período grande demais. Reduza o intervalo (máximo 10.000 linhas)'; não há envio por e-mail na 1.0 (DEC-060). Cada exportação é auditada (`report.export`).
+ * Uma linha por pedido PAGO no período (data do pagamento). Valores do pedido (snapshot) e do ledger (taxa do provedor, líquido da loja e estornos). Permissão `reports:finance` (financeiro e super admin). Datas em dia de Brasília (inclusivo, até 366 dias). Valores em reais com vírgula; separador `;`; começa com BOM. Colunas: pedido, loja, pago_em, status, bruto, cupom_loja, cupom_plataforma, comissao, taxa_entrega, taxa_servico, application_fee, taxa_provedor, liquido_lojista, estornos, total_pago, comissao_tipo, situacao. Linha `simulada` (teste): `total_pago` 0,00 (nada foi pago no app), `pago_em` é a data de recebimento, cupons, taxa de serviço, `application_fee` e taxa do provedor 0,00; `bruto` = produtos menos cupom da loja; só o pedido entregue tem valor e vale `bruto + taxa_entrega - estornos - comissao = liquido_lojista`; `situacao` como no CSV do lojista. Linha `real`: `situacao` vazia. Acima de 10.000 linhas: 422 `EXPORT_TOO_LARGE` com `rows` (encontradas) e `maxRows` e a mensagem 'Período grande demais. Reduza o intervalo (máximo 10.000 linhas)'; não há envio por e-mail na 1.0 (DEC-060). Cada exportação é auditada (`report.export`).
  * @summary R1 Receita por pedido em CSV (DT-060)
  */
 export const exportFinanceRevenueCsv = async (params: ExportFinanceRevenueCsvParams, options?: Parameters<typeof apiFetch>[1]): Promise<exportFinanceRevenueCsvResponse> => {
@@ -30592,7 +34479,7 @@ export type getContentReportResponseError = (getContentReportResponse401 | getCo
 
 export type getContentReportResponse = (getContentReportResponseSuccess | getContentReportResponseError)
 
-export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store',
+export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,) => {
 
 
@@ -30604,7 +34491,7 @@ export const getGetContentReportUrl = (targetType: 'review' | 'product' | 'store
 /**
  * @summary Caso: item denunciado e denúncias (denunciante abreviado)
  */
-export const getContentReport = async (targetType: 'review' | 'product' | 'store',
+export const getContentReport = async (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getContentReportResponse> => {
 
   return apiFetch<getContentReportResponse>(getGetContentReportUrl(targetType,targetId),
@@ -30657,7 +34544,7 @@ export type keepReportedContentResponseError = (keepReportedContentResponse400 |
 
 export type keepReportedContentResponse = (keepReportedContentResponseSuccess | keepReportedContentResponseError)
 
-export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'store',
+export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,) => {
 
 
@@ -30670,7 +34557,7 @@ export const getKeepReportedContentUrl = (targetType: 'review' | 'product' | 'st
  * `moderation:write`. 409 `REPORT_ALREADY_HANDLED` se não há denúncia aberta.
  * @summary Manter (encerra as denúncias e avisa os denunciantes por e-mail)
  */
-export const keepReportedContent = async (targetType: 'review' | 'product' | 'store',
+export const keepReportedContent = async (targetType: 'review' | 'product' | 'store' | 'store_notice',
     targetId: string,
     keepReportedContentBody: KeepReportedContentBody, options?: Parameters<typeof apiFetch>[1]): Promise<keepReportedContentResponse> => {
 
@@ -33323,6 +37210,4649 @@ export const getGetAdminAnalyticsAccessUrl = (params: GetAdminAnalyticsAccessPar
 export const getAdminAnalyticsAccess = async (params: GetAdminAnalyticsAccessParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminAnalyticsAccessResponse> => {
 
   return apiFetch<getAdminAnalyticsAccessResponse>(getGetAdminAnalyticsAccessUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listCampaignsResponse200 = {
+  data: CampaignPage
+  status: 200
+}
+
+export type listCampaignsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listCampaignsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCampaignsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCampaignsResponseSuccess = (listCampaignsResponse200) & {
+  headers: Headers;
+};
+export type listCampaignsResponseError = (listCampaignsResponse400 | listCampaignsResponse401 | listCampaignsResponse403) & {
+  headers: Headers;
+};
+
+export type listCampaignsResponse = (listCampaignsResponseSuccess | listCampaignsResponseError)
+
+export const getListCampaignsUrl = (params?: ListCampaignsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/campaigns?${stringifiedParams}` : `/v1/admin/campaigns`
+}
+
+/**
+ * Permissão `coupons:read` (super admin, operação e financeiro; suporte 403). Cartão por campanha: estado, fonte em texto, convites aceitos, gasto total e do dia contra o orçamento (números exatos do servidor, a barra é só o desenho), usos e, se encerrada, o motivo. Inclui campanhas de loja (`owner: store`), sem orçamento da Webag. Mais recentes primeiro, keyset por `(createdAt, id)`. Os alertas ficam em `listCampaignAlerts`.
+ * @summary Listar campanhas com barra de orçamento (WB-340, WB-342 C4, WB-349)
+ */
+export const listCampaigns = async (params?: ListCampaignsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCampaignsResponse> => {
+
+  return apiFetch<listCampaignsResponse>(getListCampaignsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createCampaignResponse201 = {
+  data: Campaign
+  status: 201
+}
+
+export type createCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type createCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createCampaignResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type createCampaignResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createCampaignResponseSuccess = (createCampaignResponse201) & {
+  headers: Headers;
+};
+export type createCampaignResponseError = (createCampaignResponse400 | createCampaignResponse401 | createCampaignResponse403 | createCampaignResponse409 | createCampaignResponse422 | createCampaignResponse429) & {
+  headers: Headers;
+};
+
+export type createCampaignResponse = (createCampaignResponseSuccess | createCampaignResponseError)
+
+export const getCreateCampaignUrl = () => {
+
+
+
+
+  return `/v1/admin/campaigns`
+}
+
+/**
+ * Permissão `coupons:write` (super admin e operação; financeiro 403). Sempre nasce `draft`: criar NÃO ativa nem gasta (C6). Só existem 4 fontes (`webag`, `store`, `split`, `self_funded`) e a porcentagem da loja segue a fonte (RN-C2): webag 0, store 100, split 1 a 99, self_funded 0; frete grátis só com `webag` ou `self_funded` (422 `FREE_SHIPPING_FUNDING_INVALID`: "O frete é da Webag.", C3). **Não existe campo para majorar preço, frete ou taxa** (DEC-088): o corpo é estrito e campo fora da lista é 422 `FIELD_NOT_EDITABLE`. **Percentual com custo da Webag (`webag` ou `split`) exige `percentCapCents`** (o custo varia com o ticket; sem o teto em R$ não salva: 422 `PERCENT_CAP_REQUIRED`, WB-340 C12; CHECK no banco). Código opcional: sem código a campanha não aparece sozinha; código de campanha `segmented` ou `private` é gerado pelo servidor (8 ou mais caracteres aleatórios, C-CUP-06): enviar `code` com `codeVisibility: private` é 422; código público ("vaidade") 4 a 20 letras e números, único (409 `COUPON_CODE_TAKEN`). Campanha de loja (`owner: store`) NÃO nasce aqui, só por `createStoreCoupon` (C-CUP-07). O valor de fonte `store` ou `split` só desconta de lojas com aceite (RN-C5). `reason` (3 a 200) vai ao `audit_log` com antes e depois (C7). `Idempotency-Key` obrigatória.
+ * @summary Criar campanha em rascunho com fonte de custo (WB-340 C2, C3, C6, C7)
+ */
+export const createCampaign = async (campaignCreate: CampaignCreate, options?: Parameters<typeof apiFetch>[1]): Promise<createCampaignResponse> => {
+
+  return apiFetch<createCampaignResponse>(getCreateCampaignUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignCreate)
+  }
+);}
+
+
+
+export type simulateCampaignResponse200 = {
+  data: CampaignSimulation
+  status: 200
+}
+
+export type simulateCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type simulateCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type simulateCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type simulateCampaignResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type simulateCampaignResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type simulateCampaignResponseSuccess = (simulateCampaignResponse200) & {
+  headers: Headers;
+};
+export type simulateCampaignResponseError = (simulateCampaignResponse400 | simulateCampaignResponse401 | simulateCampaignResponse403 | simulateCampaignResponse422 | simulateCampaignResponse429) & {
+  headers: Headers;
+};
+
+export type simulateCampaignResponse = (simulateCampaignResponseSuccess | simulateCampaignResponseError)
+
+export const getSimulateCampaignUrl = () => {
+
+
+
+
+  return `/v1/admin/campaigns/simulate`
+}
+
+/**
+ * Não grava nada; serve ao formulário enquanto o admin digita (a tabela é o centro da tela). Uma linha por faixa da tabela de entrega vigente MAIS a retirada. Para cada faixa: taxa de entrega, **custo previsto do motoboy** (`courierCostCents`, F4: vem de `DeliveryFeeTier.expectedCostCents`; `courierCostSource` diz `delivery_fee_table` ou `provisional` e, enquanto o fundador não cotar, `provisional: true` e a tela mostra "custo previsto: tabela provisória"), comissão no pedido de referência, margem prevista (RN-C3, pode ser negativa), desconto da Webag e da loja, **quanto sobra no pedido** (`remainingCents`; negativo = prejuízo, mostrado em texto) e, no `self_funded`, o **pedido mínimo necessário** (`minOrderNeededCents`; nulo = o cupom não se aplica nesta faixa, margem <= 0). O pedido de referência é o mínimo necessário ou R$ 80,00 (`referenceSubtotalCents`). `worstCase` traz o pior caso por pedido do percentual com teto (CU-2 da spec, WB-340 C12): o teto em R$ do desconto da Webag e "até N pedidos no pior caso" contra o orçamento do dia (`maxOrdersPerDay`) e o total (`maxOrdersTotal`). `globalBudget` mostra o orçamento mensal global da Webag contra o já comprometido (C10, C11). `blockers` repete o que impediria ativar (mesmo formato do `activation` da campanha). Cálculo no servidor com a tabela vigente, centavos inteiros, `round_half_up` (RN-C2).
+ * @summary Simular "quanto isso custa por pedido" por faixa de entrega (WB-340 C1, C2; WB-341 C11)
+ */
+export const simulateCampaign = async (campaignSimulationRequest: CampaignSimulationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<simulateCampaignResponse> => {
+
+  return apiFetch<simulateCampaignResponse>(getSimulateCampaignUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignSimulationRequest)
+  }
+);}
+
+
+
+export type getCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type getCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getCampaignResponseSuccess = (getCampaignResponse200) & {
+  headers: Headers;
+};
+export type getCampaignResponseError = (getCampaignResponse401 | getCampaignResponse403 | getCampaignResponse404) & {
+  headers: Headers;
+};
+
+export type getCampaignResponse = (getCampaignResponseSuccess | getCampaignResponseError)
+
+export const getGetCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}`
+}
+
+/**
+ * `activation` é a caixa "Para ativar" da tela: `blockers` lista o que falta, em texto e com o código estável (a tela nunca esconde o botão sem dizer o motivo). Histórico de alterações (autor, antes, depois, motivo) sai de `GET /v1/admin/audit` com `targetType=campaign`; nenhum dado pessoal aqui.
+ * @summary Detalhe da campanha, orçamento e o que falta para ativar (WB-340 C4, C10)
+ */
+export const getCampaign = async (campaignId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getCampaignResponse> => {
+
+  return apiFetch<getCampaignResponse>(getGetCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type updateCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updateCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type updateCampaignResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type updateCampaignResponseSuccess = (updateCampaignResponse200) & {
+  headers: Headers;
+};
+export type updateCampaignResponseError = (updateCampaignResponse400 | updateCampaignResponse401 | updateCampaignResponse403 | updateCampaignResponse404 | updateCampaignResponse409 | updateCampaignResponse422) & {
+  headers: Headers;
+};
+
+export type updateCampaignResponse = (updateCampaignResponseSuccess | updateCampaignResponseError)
+
+export const getUpdateCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}`
+}
+
+/**
+ * Só em `draft` ou `scheduled`. Campanha `active` ou `paused` NÃO muda de regra (nem orçamento): encerrar e duplicar (ADR-019 D3), para o que o cliente viu e o que a loja aceitou continuarem valendo; tentativa: 409 `CAMPAIGN_IMMUTABLE`. `ended` não reabre (409). Confere `expectedVersion` (409 `CAMPAIGN_VERSION_CONFLICT` com a versão atual). Mesmas validações da criação. **SEC-224: editar uma campanha `scheduled` a DEVOLVE a `draft`** (a resposta traz `state: draft`; zera `activatedBy`, `activatedAt` e `lossRiskAckBy`, soma 1 à `version` e zera os aceites das lojas, a regra mudou): quem ativou (`coupons:activate`, com reautenticação quando há custo da Webag) precisa ativar de novo; a operação (`coupons:write`) nunca muda regra de uma campanha que já tinha sido ativada por outra pessoa e entra no ar sozinha. `reason` obrigatório; antes e depois no `audit_log`. `Idempotency-Key` opcional (R9): a MESMA chave devolve o resultado guardado, em vez de 409 `CAMPAIGN_VERSION_CONFLICT` por uma edição que já deu certo (3G).
+ * @summary Editar rascunho ou campanha agendada (WB-340 C7)
+ */
+export const updateCampaign = async (campaignId: string,
+    campaignPatch: CampaignPatch, options?: Parameters<typeof apiFetch>[1]): Promise<updateCampaignResponse> => {
+
+  return apiFetch<updateCampaignResponse>(getUpdateCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignPatch)
+  }
+);}
+
+
+
+export type activateCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type activateCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type activateCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type activateCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type activateCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type activateCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type activateCampaignResponse422 = {
+  data: ActivationProblem
+  status: 422
+}
+
+export type activateCampaignResponseSuccess = (activateCampaignResponse200) & {
+  headers: Headers;
+};
+export type activateCampaignResponseError = (activateCampaignResponse400 | activateCampaignResponse401 | activateCampaignResponse403 | activateCampaignResponse404 | activateCampaignResponse409 | activateCampaignResponse422) & {
+  headers: Headers;
+};
+
+export type activateCampaignResponse = (activateCampaignResponseSuccess | activateCampaignResponseError)
+
+export const getActivateCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/activate`
+}
+
+/**
+ * Permissão `coupons:activate` (super admin e financeiro; **operação 403**, C8). Com custo da Webag (`desconto_webag > 0`) exige **reautenticação recente** (até 5 min): sem ela 403 `REAUTH_REQUIRED` e o app pede o código do autenticador em `POST /v1/auth/reauth` (a spec do PRD diz 401; o contrato mantém o padrão já usado em todas as rotas sensíveis, ADR-019 pendência PO 3). Reconfere TUDO no servidor, dentro da transação e sob a trava da campanha (nunca confia na simulação): `422 ACTIVATION_BLOCKED` com `blockers` (`BUDGET_REQUIRED` C4; `USAGE_OR_BUDGET_REQUIRED` C6; `MIN_ORDER_TOO_LOW` com `requiredMinOrderCents`, C1; `GLOBAL_BUDGET_ZERO`, C10, texto "Orçamento mensal de cupons da Webag é R$ 0. Defina em Configurações"; `GLOBAL_BUDGET_EXCEEDED` com `missingCents`, C11; `ABOVE_MARGIN_SUPER_ADMIN_ONLY`, C5; `LOSS_RISK_ACK_REQUIRED`; `NO_ACCEPTED_STORE` em fonte `store`/`split` sem nenhuma loja com aceite; `FREE_SHIPPING_DISABLED` com a flag `campanha_frete_gratis` desligada, J22; `STORE_SHARE_DISABLED` em fonte `store` ou `split` com a flag `campanha_parte_da_loja` desligada, J27). Campanha `store` (fonte da loja) não consome orçamento da Webag e não é afetada por C10. "Webag paga" acima da margem prevista só o super admin ativa e exige `acknowledgeLossRisk: true` ("pode gerar prejuízo por pedido"). DEC-137: não existe flag-mestra; cada parecer jurídico liga só a sua função (`campanha_frete_gratis` J22, `campanha_parte_da_loja` J27; o selo "de/por", `selo_de_por` J23); o dinheiro da Webag é contido pelo orçamento mensal global (F2, R$ 0). `startsAt` futuro vira `scheduled`; **a varredura de 1 minuto que liga `scheduled -> active` REPETE as mesmas conferências** (inclusive o orçamento mensal global do mês em que a campanha entra no ar, as flags J22/J27 e o aceite da loja, sob a trava da campanha e do orçamento global): se alguma falhar a campanha continua `scheduled`, abre o alerta `activation_blocked` em `listCampaignAlerts` e nada é gasto (SEC-224, Q1). `reason` obrigatório; `audit_log` com autor, antes e depois. **Blockers adicionais:** `PERCENT_CAP_REQUIRED` também no `self_funded` quando o percentual `p` é maior que `autofin_teto_pct x comissão%` (o desconto cresce mais rápido que a margem e o "Faltam R$ X" nunca se resolve, R12).
+ * @summary Ativar campanha (WB-340 C4, C5, C6, C8, C9, C10, C11)
+ */
+export const activateCampaign = async (campaignId: string,
+    campaignActivateRequest: CampaignActivateRequest, options?: Parameters<typeof apiFetch>[1]): Promise<activateCampaignResponse> => {
+
+  return apiFetch<activateCampaignResponse>(getActivateCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignActivateRequest)
+  }
+);}
+
+
+
+export type pauseCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type pauseCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type pauseCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type pauseCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type pauseCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type pauseCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type pauseCampaignResponseSuccess = (pauseCampaignResponse200) & {
+  headers: Headers;
+};
+export type pauseCampaignResponseError = (pauseCampaignResponse400 | pauseCampaignResponse401 | pauseCampaignResponse403 | pauseCampaignResponse404 | pauseCampaignResponse409) & {
+  headers: Headers;
+};
+
+export type pauseCampaignResponse = (pauseCampaignResponseSuccess | pauseCampaignResponseError)
+
+export const getPauseCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/pause`
+}
+
+/**
+ * Qualquer admin com permissão de cupom pausa (super admin e operação), com motivo. Vale na hora: a criação do pedido reconfere `state = active` SOB A TRAVA da campanha, sem cache (C-CUP-10); a vitrine e a sacola refletem em até 1 minuto. Pedidos já criados mantêm o desconto e as reservas (a pausa não devolve nada). Pausar campanha já pausada é idempotente (200). Campanha de loja pausada pelo admin: `pausedBy: admin` e o lojista é avisado; ele NÃO retoma (409 `PAUSED_BY_ADMIN` em `updateStoreCoupon`).
+ * @summary Pausar na hora (WB-349 C1, C5)
+ */
+export const pauseCampaign = async (campaignId: string,
+    campaignReasonRequest: CampaignReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<pauseCampaignResponse> => {
+
+  return apiFetch<pauseCampaignResponse>(getPauseCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignReasonRequest)
+  }
+);}
+
+
+
+export type resumeCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type resumeCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type resumeCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type resumeCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type resumeCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type resumeCampaignResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type resumeCampaignResponseSuccess = (resumeCampaignResponse200) & {
+  headers: Headers;
+};
+export type resumeCampaignResponseError = (resumeCampaignResponse401 | resumeCampaignResponse403 | resumeCampaignResponse404 | resumeCampaignResponse409 | resumeCampaignResponse422) & {
+  headers: Headers;
+};
+
+export type resumeCampaignResponse = (resumeCampaignResponseSuccess | resumeCampaignResponseError)
+
+export const getResumeCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/resume`
+}
+
+/**
+ * Retomar volta a gastar dinheiro: mesma permissão e mesma reautenticação recente da ativação (403 `REAUTH_REQUIRED`), e as mesmas conferências (`ACTIVATION_BLOCKED`). Só de `paused` (409 `CAMPAIGN_STATE_INVALID`). Validade vencida: 409 `CAMPAIGN_EXPIRED`.
+ * @summary Retomar campanha pausada
+ */
+export const resumeCampaign = async (campaignId: string,
+    campaignActivateRequest: CampaignActivateRequest, options?: Parameters<typeof apiFetch>[1]): Promise<resumeCampaignResponse> => {
+
+  return apiFetch<resumeCampaignResponse>(getResumeCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignActivateRequest)
+  }
+);}
+
+
+
+export type endCampaignResponse200 = {
+  data: Campaign
+  status: 200
+}
+
+export type endCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type endCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type endCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type endCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type endCampaignResponseSuccess = (endCampaignResponse200) & {
+  headers: Headers;
+};
+export type endCampaignResponseError = (endCampaignResponse401 | endCampaignResponse403 | endCampaignResponse404 | endCampaignResponse409) & {
+  headers: Headers;
+};
+
+export type endCampaignResponse = (endCampaignResponseSuccess | endCampaignResponseError)
+
+export const getEndCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/end`
+}
+
+/**
+ * Super admin e financeiro, com reautenticação recente quando há custo da Webag (403 `REAUTH_REQUIRED`). `ended` é terminal: a campanha NÃO reabre; para repetir, `duplicateCampaign`. Reservas em aberto seguem seu curso (pedido criado mantém o desconto). Encerra com `endReason: admin`. Encerrada por orçamento esgotado, usos ou validade é feito pelo servidor (varredura de 1 minuto), sem esta rota. Idempotente.
+ * @summary Encerrar campanha, sem reabrir (WB-349 C2, WB-340 C6)
+ */
+export const endCampaign = async (campaignId: string,
+    campaignReasonRequest: CampaignReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<endCampaignResponse> => {
+
+  return apiFetch<endCampaignResponse>(getEndCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignReasonRequest)
+  }
+);}
+
+
+
+export type duplicateCampaignResponse201 = {
+  data: Campaign
+  status: 201
+}
+
+export type duplicateCampaignResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type duplicateCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type duplicateCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type duplicateCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type duplicateCampaignResponseSuccess = (duplicateCampaignResponse201) & {
+  headers: Headers;
+};
+export type duplicateCampaignResponseError = (duplicateCampaignResponse400 | duplicateCampaignResponse401 | duplicateCampaignResponse403 | duplicateCampaignResponse404) & {
+  headers: Headers;
+};
+
+export type duplicateCampaignResponse = (duplicateCampaignResponseSuccess | duplicateCampaignResponseError)
+
+export const getDuplicateCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/duplicate`
+}
+
+/**
+ * Cria `draft` com as regras (tipo, valor, público, alvo, pedido mínimo, fonte, usos por cliente) e **sem** orçamento, validade nem código, e sem convites ou aceites (DEC-107). Vale para qualquer estado; campanha de loja não duplica pelo admin (404). `Idempotency-Key` obrigatória.
+ * @summary Duplicar como rascunho (WB-349 C6)
+ */
+export const duplicateCampaign = async (campaignId: string,
+    campaignReasonRequest: CampaignReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<duplicateCampaignResponse> => {
+
+  return apiFetch<duplicateCampaignResponse>(getDuplicateCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignReasonRequest)
+  }
+);}
+
+
+
+export type listCampaignStoresResponse200 = {
+  data: CampaignEnrollmentPage
+  status: 200
+}
+
+export type listCampaignStoresResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCampaignStoresResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCampaignStoresResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listCampaignStoresResponseSuccess = (listCampaignStoresResponse200) & {
+  headers: Headers;
+};
+export type listCampaignStoresResponseError = (listCampaignStoresResponse401 | listCampaignStoresResponse403 | listCampaignStoresResponse404) & {
+  headers: Headers;
+};
+
+export type listCampaignStoresResponse = (listCampaignStoresResponseSuccess | listCampaignStoresResponseError)
+
+export const getListCampaignStoresUrl = (campaignId: string,
+    params?: ListCampaignStoresParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/campaigns/${campaignId}/stores?${stringifiedParams}` : `/v1/admin/campaigns/${campaignId}/stores`
+}
+
+/**
+ * "2 de 5 lojas aceitaram". Estados: `pending`, `accepted`, `declined`, `left`, `expired` (7 dias sem resposta, sem aceite tácito, C7). Sem dado pessoal do lojista (só `acceptedByStaff: true`); o aceite (usuário, hora, versão, hash do texto, teto) fica em `campaign_acceptances` e sai na auditoria interna. Paginado.
+ * @summary Lojas convidadas e o estado de cada aceite (WB-343)
+ */
+export const listCampaignStores = async (campaignId: string,
+    params?: ListCampaignStoresParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCampaignStoresResponse> => {
+
+  return apiFetch<listCampaignStoresResponse>(getListCampaignStoresUrl(campaignId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type inviteCampaignStoresResponse200 = {
+  data: InviteCampaignStoresResult
+  status: 200
+}
+
+export type inviteCampaignStoresResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type inviteCampaignStoresResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type inviteCampaignStoresResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type inviteCampaignStoresResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type inviteCampaignStoresResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type inviteCampaignStoresResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type inviteCampaignStoresResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type inviteCampaignStoresResponseSuccess = (inviteCampaignStoresResponse200) & {
+  headers: Headers;
+};
+export type inviteCampaignStoresResponseError = (inviteCampaignStoresResponse400 | inviteCampaignStoresResponse401 | inviteCampaignStoresResponse403 | inviteCampaignStoresResponse404 | inviteCampaignStoresResponse409 | inviteCampaignStoresResponse422 | inviteCampaignStoresResponse429) & {
+  headers: Headers;
+};
+
+export type inviteCampaignStoresResponse = (inviteCampaignStoresResponseSuccess | inviteCampaignStoresResponseError)
+
+export const getInviteCampaignStoresUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/stores`
+}
+
+/**
+ * Só campanha `webag`-owner com fonte `store` ou `split`, em `draft`, `scheduled` ou `active`. Convite por painel e e-mail do lojista (fila de e-mail existente); validade de 7 dias (`campanha_convite_validade_dias`). **O admin só convida; nunca registra aceite em nome da loja** (C-CUP-07): não existe rota de admin que aceite, e o aceite exige membro da loja com permissão `coupons` (`acceptCampaignInvite`). Nunca existe aceite automático nem "padrão para novas campanhas" (RN-C5). Até 50 lojas por chamada e **no máximo 100 lojas convidadas por campanha** (acima: 422 `INVITE_LIMIT_REACHED`; o relatório `byStore` cabe em 100 linhas sem truncar, S3); loja já convidada é ignorada (`alreadyInvited`). **Posse (SEC-227):** as lojas vêm do corpo, mas a campanha vem da rota e tem de ser da Webag (`owner: webag`); loja inexistente ou inativa: 422. `Idempotency-Key` obrigatória.
+ * @summary Convidar lojas para campanha com parte da loja (WB-343 C1, C8)
+ */
+export const inviteCampaignStores = async (campaignId: string,
+    inviteCampaignStoresRequest: InviteCampaignStoresRequest, options?: Parameters<typeof apiFetch>[1]): Promise<inviteCampaignStoresResponse> => {
+
+  return apiFetch<inviteCampaignStoresResponse>(getInviteCampaignStoresUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(inviteCampaignStoresRequest)
+  }
+);}
+
+
+
+export type getCampaignReportResponse200 = {
+  data: CampaignReport
+  status: 200
+}
+
+export type getCampaignReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getCampaignReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getCampaignReportResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getCampaignReportResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getCampaignReportResponseSuccess = (getCampaignReportResponse200) & {
+  headers: Headers;
+};
+export type getCampaignReportResponseError = (getCampaignReportResponse401 | getCampaignReportResponse403 | getCampaignReportResponse404 | getCampaignReportResponse503) & {
+  headers: Headers;
+};
+
+export type getCampaignReportResponse = (getCampaignReportResponseSuccess | getCampaignReportResponseError)
+
+export const getGetCampaignReportUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/report`
+}
+
+/**
+ * **Custo real da Webag** = soma de `desconto_webag` dos pedidos com pagamento aprovado MENOS o devolvido em cancelamento e estorno (RN-C9, C1), com "devolvido em cancelamentos" em campo separado; vem das reservas `confirmed` (`coupon_reservations`) e bate com a soma dos pedidos pagos e com o razão (`reconciled: true|false`, C5; divergência vira alerta). Por loja: quanto a Webag e a loja pagaram (C2). Pedidos, GMV, ticket com cupom e **ticket sem cupom da mesma loja no período**, clientes novos (1º pedido pago com a campanha), custo por cliente novo e recompra em 30 dias (`null` até fechar 30 dias, C3). Margem de contribuição = receita Webag - custo de logística - desconto Webag, `partial: true` quando há corrida sem custo lançado (C4, RN-18). Sem nome, telefone nem endereço: só ids opacos (C8, C-CUP-12). Campanha sem uso: zeros e `empty: true` ("Nenhum pedido ainda", C7). Lê agregados e reservas; não escaneia `orders` inteira (índice por `campaign_id`). Cache de 60 s.
+ * @summary Relatório de custo real da campanha (WB-345)
+ */
+export const getCampaignReport = async (campaignId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getCampaignReportResponse> => {
+
+  return apiFetch<getCampaignReportResponse>(getGetCampaignReportUrl(campaignId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type exportCampaignReportCsvResponse200 = {
+  data: string
+  status: 200
+}
+
+export type exportCampaignReportCsvResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type exportCampaignReportCsvResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type exportCampaignReportCsvResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type exportCampaignReportCsvResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type exportCampaignReportCsvResponseSuccess = (exportCampaignReportCsvResponse200) & {
+  headers: Headers;
+};
+export type exportCampaignReportCsvResponseError = (exportCampaignReportCsvResponse401 | exportCampaignReportCsvResponse403 | exportCampaignReportCsvResponse404 | exportCampaignReportCsvResponse429) & {
+  headers: Headers;
+};
+
+export type exportCampaignReportCsvResponse = (exportCampaignReportCsvResponseSuccess | exportCampaignReportCsvResponseError)
+
+export const getExportCampaignReportCsvUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/admin/campaigns/${campaignId}/report.csv`
+}
+
+/**
+ * Valores em reais com vírgula, separador `;`, UTF-8 com BOM; célula iniciada por `=`, `+`, `-` ou `@` sai com apóstrofo (helper do SEC-156). Uma linha por loja mais a linha de total; sem dado pessoal. Cada exportação é auditada (`campaign.report.export`). Até 10 por minuto por admin (429).
+ * @summary Exportar o relatório em CSV (WB-345 C6, C8)
+ */
+export const exportCampaignReportCsv = async (campaignId: string, options?: Parameters<typeof apiFetch>[1]): Promise<exportCampaignReportCsvResponse> => {
+
+  return apiFetch<exportCampaignReportCsvResponse>(getExportCampaignReportCsvUrl(campaignId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listCampaignAlertsResponse200 = {
+  data: CampaignAlertPage
+  status: 200
+}
+
+export type listCampaignAlertsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCampaignAlertsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCampaignAlertsResponseSuccess = (listCampaignAlertsResponse200) & {
+  headers: Headers;
+};
+export type listCampaignAlertsResponseError = (listCampaignAlertsResponse401 | listCampaignAlertsResponse403) & {
+  headers: Headers;
+};
+
+export type listCampaignAlertsResponse = (listCampaignAlertsResponseSuccess | listCampaignAlertsResponseError)
+
+export const getListCampaignAlertsUrl = (params?: ListCampaignAlertsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/campaign-alerts?${stringifiedParams}` : `/v1/admin/campaign-alerts`
+}
+
+/**
+ * Tipos: `activation_blocked` (campanha agendada cuja hora chegou, mas as conferências da ativação falharam: orçamento global, flags ou aceite da loja; SEC-224), `budget_80` e `budget_100` (total ou do dia), `no_use_30d` (ativa há mais de 30 dias sem uso), `suspect_over_20pct` (mais de 20% dos usos suspeitos nos 7 dias: sugere pausar), `store_concentration_30pct` (uma loja com mais de 30% dos usos de campanha da Webag), `store_coupon_concentration` (3 contas ou menos com mais de 50% dos usos de cupom de loja em 7 dias, evasão de comissão), `report_unreconciled`. Os mesmos alertas entram na caixa `GET /v1/admin/alerts` (catálogo ganha os tipos). Sem dado pessoal. Só os abertos; paginado.
+ * @summary Alertas de campanha no topo da lista (WB-342 C4, WB-349 C3 e C4, WB-344 C7, WB-346 C8)
+ */
+export const listCampaignAlerts = async (params?: ListCampaignAlertsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCampaignAlertsResponse> => {
+
+  return apiFetch<listCampaignAlertsResponse>(getListCampaignAlertsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getCampaignBudgetResponse200 = {
+  data: CampaignGlobalBudget
+  status: 200
+}
+
+export type getCampaignBudgetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getCampaignBudgetResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getCampaignBudgetResponseSuccess = (getCampaignBudgetResponse200) & {
+  headers: Headers;
+};
+export type getCampaignBudgetResponseError = (getCampaignBudgetResponse401 | getCampaignBudgetResponse403) & {
+  headers: Headers;
+};
+
+export type getCampaignBudgetResponse = (getCampaignBudgetResponseSuccess | getCampaignBudgetResponseError)
+
+export const getGetCampaignBudgetUrl = () => {
+
+
+
+
+  return `/v1/admin/campaign-budget`
+}
+
+/**
+ * Mostra o orçamento mensal global (parâmetro `cupom_orcamento_mensal_webag_cents`, padrão **R$ 0**: sem ele só campanha "Loja paga" ativa), o comprometido pelas campanhas ativas (soma dos orçamentos totais restantes), o gasto confirmado no mês (America/Sao_Paulo) e `autofinTetoPct`. Somente leitura. A alteração é do super admin pelas rotas de parâmetros existentes (`parameters:write`, `audit_log` com antes e depois, C9): operação e financeiro recebem 403 lá.
+ * @summary Orçamento mensal global de cupons da Webag (WB-340 C9, C10, C11; DEC-102 F2)
+ */
+export const getCampaignBudget = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getCampaignBudgetResponse> => {
+
+  return apiFetch<getCampaignBudgetResponse>(getGetCampaignBudgetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listCouponSuspectsResponse200 = {
+  data: CouponSuspectPage
+  status: 200
+}
+
+export type listCouponSuspectsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listCouponSuspectsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCouponSuspectsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCouponSuspectsResponseSuccess = (listCouponSuspectsResponse200) & {
+  headers: Headers;
+};
+export type listCouponSuspectsResponseError = (listCouponSuspectsResponse400 | listCouponSuspectsResponse401 | listCouponSuspectsResponse403) & {
+  headers: Headers;
+};
+
+export type listCouponSuspectsResponse = (listCouponSuspectsResponseSuccess | listCouponSuspectsResponseError)
+
+export const getListCouponSuspectsUrl = (params?: ListCouponSuspectsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/coupon-suspects?${stringifiedParams}` : `/v1/admin/coupon-suspects`
+}
+
+/**
+ * Só ids opacos: número do pedido, campanha e o sinal (`device_accounts`: 3 contas no mesmo aparelho em 24 h; `address_accounts`; `payer_accounts`; `cancellations`: 3 cancelamentos com cupom em 7 dias). **Nenhum nome, telefone, e-mail, endereço, CPF ou id de aparelho, nem em claro nem em HMAC** (C-CUP-05, C-CUP-12). NÃO existe "revelar" nesta rota: quem precisa do dado abre a ficha do pedido (`getAdminOrder`, mascarada e auditada, WB-352 C14; DEC-071 cortou o "Revelar" completo), pedido a pedido (ADR-019 pendência Security 1). O próximo pedido da conta fica sem cupom enquanto o sinal estiver `open`. Paginado.
+ * @summary Suspeitos de uso indevido de cupom (WB-344 C6, C12)
+ */
+export const listCouponSuspects = async (params?: ListCouponSuspectsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCouponSuspectsResponse> => {
+
+  return apiFetch<listCouponSuspectsResponse>(getListCouponSuspectsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type releaseCouponSuspectResponse200 = {
+  data: CouponSuspect
+  status: 200
+}
+
+export type releaseCouponSuspectResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type releaseCouponSuspectResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type releaseCouponSuspectResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type releaseCouponSuspectResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type releaseCouponSuspectResponseSuccess = (releaseCouponSuspectResponse200) & {
+  headers: Headers;
+};
+export type releaseCouponSuspectResponseError = (releaseCouponSuspectResponse400 | releaseCouponSuspectResponse401 | releaseCouponSuspectResponse403 | releaseCouponSuspectResponse404) & {
+  headers: Headers;
+};
+
+export type releaseCouponSuspectResponse = (releaseCouponSuspectResponseSuccess | releaseCouponSuspectResponseError)
+
+export const getReleaseCouponSuspectUrl = (suspectId: string,) => {
+
+
+
+
+  return `/v1/admin/coupon-suspects/${suspectId}/release`
+}
+
+/**
+ * A conta volta a poder usar cupom. Motivo obrigatório (3 a 200); `audit_log` com o admin, o sinal e o motivo (sem dado pessoal). Idempotente. Libera o sinal, não apaga o HMAC do antifraude.
+ * @summary Liberar cliente bloqueado por engano (WB-344 C9)
+ */
+export const releaseCouponSuspect = async (suspectId: string,
+    campaignReasonRequest: CampaignReasonRequest, options?: Parameters<typeof apiFetch>[1]): Promise<releaseCouponSuspectResponse> => {
+
+  return apiFetch<releaseCouponSuspectResponse>(getReleaseCouponSuspectUrl(suspectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(campaignReasonRequest)
+  }
+);}
+
+
+
+export type getDashboardCatalogResponse200 = {
+  data: DashboardCatalog
+  status: 200
+}
+
+export type getDashboardCatalogResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getDashboardCatalogResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getDashboardCatalogResponseSuccess = (getDashboardCatalogResponse200) & {
+  headers: Headers;
+};
+export type getDashboardCatalogResponseError = (getDashboardCatalogResponse401 | getDashboardCatalogResponse403) & {
+  headers: Headers;
+};
+
+export type getDashboardCatalogResponse = (getDashboardCatalogResponseSuccess | getDashboardCatalogResponseError)
+
+export const getGetDashboardCatalogUrl = () => {
+
+
+
+
+  return `/v1/admin/dashboard/catalog`
+}
+
+/**
+ * Os 4 perfis chamam; cada um recebe **só as métricas da sua sensibilidade** (`general`: os 4; `operational`: super admin, operação e financeiro; `financial`: super admin e financeiro, ADR-019 D9). Métrica sem permissão não aparece (não vaza que existe, C3). Cada métrica traz a definição em uma frase (RN-15, C1), a unidade, a polaridade (cancelamento subindo é ruim), as dimensões COMPATÍVEIS (a matriz métrica x dimensão do PRD; combinação incompatível é 422 em `queryDashboardMetric`, C2) e os tipos de gráfico permitidos. **Não existe dimensão de cliente, motoboy, endereço nem bairro** (C-DSH-04, teste da lista fechada). Métricas de acesso trazem `availability: requires_flag` até a coleta ligar. Os ids de `MetricId` e `DimensionId` são enums do contrato, gerados do registro do servidor (um teste compara os dois). Limites em `limits`. Resposta pequena e cacheável por perfil (`Cache-Control: private, max-age=300`).
+ * @summary Catálogo fechado de métricas e dimensões (WB-356 C1, C2, C3, C7)
+ */
+export const getDashboardCatalog = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getDashboardCatalogResponse> => {
+
+  return apiFetch<getDashboardCatalogResponse>(getGetDashboardCatalogUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type queryDashboardMetricResponse200 = {
+  data: MetricResult
+  status: 200
+}
+
+export type queryDashboardMetricResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type queryDashboardMetricResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type queryDashboardMetricResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type queryDashboardMetricResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type queryDashboardMetricResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type queryDashboardMetricResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type queryDashboardMetricResponseSuccess = (queryDashboardMetricResponse200) & {
+  headers: Headers;
+};
+export type queryDashboardMetricResponseError = (queryDashboardMetricResponse400 | queryDashboardMetricResponse401 | queryDashboardMetricResponse403 | queryDashboardMetricResponse422 | queryDashboardMetricResponse429 | queryDashboardMetricResponse503) & {
+  headers: Headers;
+};
+
+export type queryDashboardMetricResponse = (queryDashboardMetricResponseSuccess | queryDashboardMetricResponseError)
+
+export const getQueryDashboardMetricUrl = () => {
+
+
+
+
+  return `/v1/admin/dashboard/query`
+}
+
+/**
+ * **Sem SQL livre** (DEC-091): o corpo é `{metricId, dimensionIds[], filters[{dimensionId, op: eq|in, values}], period, compare}`; ids vêm dos enums, o SQL sai SÓ do registro do servidor e os valores vão como parâmetro (C-DSH-01; `sql.raw` com entrada é barrado por lint no módulo). Id desconhecido, dimensão incompatível, filtro fora da lista ou `__proto__`: 422 `QUERY_NOT_ALLOWED` e **zero consultas executadas** (C5, C6). A permissão por sensibilidade é checada ANTES de ler o cache (403 `METRIC_FORBIDDEN`, C-DSH-02, C8); a chave do cache traz métrica e parâmetros normalizados, nunca o perfil nem dado pessoal. **Limites no servidor (C-DSH-03, C9):** período até 400 dias (401: 422 `PERIOD_TOO_LONG`, "Período máximo de 400 dias"), 2 dimensões, 5 filtros, 5.000 pontos, 10 categorias mais "Outros"; **30 consultas por minuto e 2 simultâneas por usuário** (a 31ª: 429 `DASHBOARD_RATE_LIMITED` com `Retry-After`); transação somente leitura, `statement_timeout` de 5 s, **pool separado de 2 conexões**, só sobre agregados diários (nunca `orders`); consulta cancelada: 503 `QUERY_TOO_HEAVY` ("Muito pesado: reduza o período ou o filtro"). **Frescor e amostra (C11):** `generatedAt` (atualizado_em: última atualização dos agregados, não a hora da resposta), `cached` (em_cache: cache de 5 min por métrica e parâmetros) e, por célula, `n` (amostra) e `suppressed`. Baixa amostra (DEC-108): taxa, ticket médio e comparação pedem 20 pedidos; mediana e p90 pedem 5; abaixo disso `lowSample: true` e SEM percentual de variação. Métrica de acesso: célula com menos de 5 sessões vem `suppressed: true`, sem valor e sem `n`. Período sem dado: `rows: []` (a tela mostra "Sem dados no período", nunca zero enganoso). Fuso America/Sao_Paulo, semana começa na segunda. Métrica de contagem distinta (`active_customers`, `repeat_30d`) só aceita os períodos pré-calculados (dia, 7 ou 30 dias terminando em um dia fechado; mês-calendário): outro período é 422 `PERIOD_NOT_SUPPORTED`.
+ * @summary Consultar uma métrica do catálogo (WB-356 C5 a C11)
+ */
+export const queryDashboardMetric = async (metricQuery: MetricQuery, options?: Parameters<typeof apiFetch>[1]): Promise<queryDashboardMetricResponse> => {
+
+  return apiFetch<queryDashboardMetricResponse>(getQueryDashboardMetricUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(metricQuery)
+  }
+);}
+
+
+
+export type listDashboardsResponse200 = {
+  data: DashboardPage
+  status: 200
+}
+
+export type listDashboardsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listDashboardsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listDashboardsResponseSuccess = (listDashboardsResponse200) & {
+  headers: Headers;
+};
+export type listDashboardsResponseError = (listDashboardsResponse401 | listDashboardsResponse403) & {
+  headers: Headers;
+};
+
+export type listDashboardsResponse = (listDashboardsResponseSuccess | listDashboardsResponseError)
+
+export const getListDashboardsUrl = (params?: ListDashboardsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/dashboards?${stringifiedParams}` : `/v1/admin/dashboards`
+}
+
+/**
+ * Os painéis prontos (Visão geral, Vendas, Lojas, Entrega, Cupons e, com a coleta de acessos, Acessos) pertencem ao sistema: **duplicáveis, nenhum editável** (`editable: false`). Painéis do usuário são **privados** (`owner_admin_id = :me`, C-DSH-05): nunca aparecem os de outro admin. Widget de métrica que o perfil não pode ver vem com `blocked: true` e **NÃO é consultado** (zero chamadas ao banco para ele; WB-357 C8; o PRD prevalece sobre a spec de tela, DEC-137): a tela mostra "Sem permissão" sem valor. O catálogo (`getDashboardCatalog`), ao contrário, não lista a métrica proibida. Até 6 prontos e 20 do usuário; paginado por convenção (a lista cabe numa página).
+ * @summary Painéis prontos e os meus (WB-357 C6)
+ */
+export const listDashboards = async (params?: ListDashboardsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listDashboardsResponse> => {
+
+  return apiFetch<listDashboardsResponse>(getListDashboardsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getDashboardResponse200 = {
+  data: Dashboard
+  status: 200
+}
+
+export type getDashboardResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getDashboardResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getDashboardResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getDashboardResponseSuccess = (getDashboardResponse200) & {
+  headers: Headers;
+};
+export type getDashboardResponseError = (getDashboardResponse401 | getDashboardResponse403 | getDashboardResponse404) & {
+  headers: Headers;
+};
+
+export type getDashboardResponse = (getDashboardResponseSuccess | getDashboardResponseError)
+
+export const getGetDashboardUrl = (dashboardId: string,) => {
+
+
+
+
+  return `/v1/admin/dashboards/${dashboardId}`
+}
+
+/**
+ * Devolve a definição (widgets, filtros globais padrão: período, cidade, loja, categoria, modo, campanha); **os dados vêm de `queryDashboardMetric`, um widget por chamada** (widgets carregam independentes: um lento não trava o painel). Painel de outro admin: 404 (nunca 403, C-DSH-05).
+ * @summary Abrir um painel (WB-357 C1 a C5)
+ */
+export const getDashboard = async (dashboardId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getDashboardResponse> => {
+
+  return apiFetch<getDashboardResponse>(getGetDashboardUrl(dashboardId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type duplicateDashboardResponse201 = {
+  data: Dashboard
+  status: 201
+}
+
+export type duplicateDashboardResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type duplicateDashboardResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type duplicateDashboardResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type duplicateDashboardResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type duplicateDashboardResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type duplicateDashboardResponseSuccess = (duplicateDashboardResponse201) & {
+  headers: Headers;
+};
+export type duplicateDashboardResponseError = (duplicateDashboardResponse400 | duplicateDashboardResponse401 | duplicateDashboardResponse403 | duplicateDashboardResponse404 | duplicateDashboardResponse422) & {
+  headers: Headers;
+};
+
+export type duplicateDashboardResponse = (duplicateDashboardResponseSuccess | duplicateDashboardResponseError)
+
+export const getDuplicateDashboardUrl = (dashboardId: string,) => {
+
+
+
+
+  return `/v1/admin/dashboards/${dashboardId}/duplicate`
+}
+
+/**
+ * Cria uma cópia EDITÁVEL e privada do painel pronto ou do próprio (o original fica intacto). Widgets bloqueados para o perfil não vão para a cópia. Painel de outro admin: 404. Limite de 20 painéis por usuário (422 `DASHBOARD_LIMIT`, "Limite de 20 painéis"); nome até 80 caracteres, exibido como texto e escapado no CSV (C-DSH-06). Criar, renomear, reordenar, excluir widgets e "Enviar cópia" são do construtor (R3, WB-358) e não estão neste contrato.
+ * @summary Duplicar para editar (WB-357 C4; WB-358 C6 na R3)
+ */
+export const duplicateDashboard = async (dashboardId: string,
+    duplicateDashboardRequest?: DuplicateDashboardRequest, options?: Parameters<typeof apiFetch>[1]): Promise<duplicateDashboardResponse> => {
+
+  return apiFetch<duplicateDashboardResponse>(getDuplicateDashboardUrl(dashboardId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(duplicateDashboardRequest)
+  }
+);}
+
+
+
+export type getAdminAnalyticsFunnelResponse200 = {
+  data: AnalyticsFunnel
+  status: 200
+}
+
+export type getAdminAnalyticsFunnelResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getAdminAnalyticsFunnelResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminAnalyticsFunnelResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminAnalyticsFunnelResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type getAdminAnalyticsFunnelResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getAdminAnalyticsFunnelResponseSuccess = (getAdminAnalyticsFunnelResponse200) & {
+  headers: Headers;
+};
+export type getAdminAnalyticsFunnelResponseError = (getAdminAnalyticsFunnelResponse400 | getAdminAnalyticsFunnelResponse401 | getAdminAnalyticsFunnelResponse403 | getAdminAnalyticsFunnelResponse409 | getAdminAnalyticsFunnelResponse429) & {
+  headers: Headers;
+};
+
+export type getAdminAnalyticsFunnelResponse = (getAdminAnalyticsFunnelResponseSuccess | getAdminAnalyticsFunnelResponseError)
+
+export const getGetAdminAnalyticsFunnelUrl = (params?: GetAdminAnalyticsFunnelParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/analytics/funnel?${stringifiedParams}` : `/v1/admin/analytics/funnel`
+}
+
+/**
+ * Etapas: visita à loja, abriu produto, sacola, início do checkout, pedido pago, cada uma com a conversão da etapa anterior (não só a final). Lê só o agregado diário (nunca o bruto, C-ANA-04); célula com menos de 5 sessões vem `suppressed: true` sem valor nem `n` (C-ANA-05); suporte 403 (C6); sem dado: 200 com `empty: true` ("Ainda sem dados: o app precisa ser atualizado", C7). Períodos fechados terminando ontem (7, 30, 90). `profileOnly` é a parcela de visitas que NÃO abriu produto (C2). DEPENDE da R1.4: a etapa `checkout_started` exige o evento novo (`CheckoutStartedEvent`) e a coluna `profile_only_sessions` no agregado (ADR-019 pendência 5).
+ * @summary Funil geral e por cidade (WB-362 C3, C5, C6, C7)
+ */
+export const getAdminAnalyticsFunnel = async (params?: GetAdminAnalyticsFunnelParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminAnalyticsFunnelResponse> => {
+
+  return apiFetch<getAdminAnalyticsFunnelResponse>(getGetAdminAnalyticsFunnelUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getAdminAnalyticsInterestResponse200 = {
+  data: AnalyticsInterestReport
+  status: 200
+}
+
+export type getAdminAnalyticsInterestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminAnalyticsInterestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminAnalyticsInterestResponseSuccess = (getAdminAnalyticsInterestResponse200) & {
+  headers: Headers;
+};
+export type getAdminAnalyticsInterestResponseError = (getAdminAnalyticsInterestResponse401 | getAdminAnalyticsInterestResponse403) & {
+  headers: Headers;
+};
+
+export type getAdminAnalyticsInterestResponse = (getAdminAnalyticsInterestResponseSuccess | getAdminAnalyticsInterestResponseError)
+
+export const getGetAdminAnalyticsInterestUrl = () => {
+
+
+
+
+  return `/v1/admin/analytics-interest`
+}
+
+/**
+ * Quantas lojas tocaram em "Quero testar" (`clicked`) e quantas escolheram cada faixa (`bands`), incluindo "Não pagaria por isso". Só contagens (da resposta VIGENTE de cada loja; o critério de matar a HIP-A1 do PRD, WB-367 C7, lê estes números absolutos) e o texto curto opcional das últimas 50 respostas (`notes`, até 200 caracteres, sem identificar loja nem pessoa: o texto pede "Não escreva dados de clientes"). Não mostra o valor como preço decidido: as faixas são exemplos (DEC-093, HIP-A1). Retenção de 12 meses.
+ * @summary Interesse na porta falsa do módulo Análises (WB-367 C3)
+ */
+export const getAdminAnalyticsInterest = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getAdminAnalyticsInterestResponse> => {
+
+  return apiFetch<getAdminAnalyticsInterestResponse>(getGetAdminAnalyticsInterestUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type recordAnalyticsInterestResponse204 = {
+  data: void
+  status: 204
+}
+
+export type recordAnalyticsInterestResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type recordAnalyticsInterestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type recordAnalyticsInterestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type recordAnalyticsInterestResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type recordAnalyticsInterestResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type recordAnalyticsInterestResponseSuccess = (recordAnalyticsInterestResponse204) & {
+  headers: Headers;
+};
+export type recordAnalyticsInterestResponseError = (recordAnalyticsInterestResponse400 | recordAnalyticsInterestResponse401 | recordAnalyticsInterestResponse403 | recordAnalyticsInterestResponse404 | recordAnalyticsInterestResponse429) & {
+  headers: Headers;
+};
+
+export type recordAnalyticsInterestResponse = (recordAnalyticsInterestResponseSuccess | recordAnalyticsInterestResponseError)
+
+export const getRecordAnalyticsInterestUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/analytics-interest`
+}
+
+/**
+ * Permissão da loja `analises` (o dono ou o funcionário com essa permissão, nova entre as atribuíveis; WB-367 C6; funcionário sem ela: 403, não-membro 404). Cada loja tem UMA resposta vigente, a última (pode mudar de ideia); as anteriores ficam num log (`analytics_interest_events`) para o admin. `answer: clicked` registra o toque (`analytics_interest_clicked`); `answered` com `priceBand` grava a resposta. Faixas de exemplo: `up_to_19`, `20_to_39`, `40_to_79`, `80_plus` e `would_not_pay`. `note` opcional até 200 caracteres (texto puro, controle removido). A resposta NÃO promete data nem recurso (C4) e não diz que será cobrado o valor escolhido. Limite de 20 por hora por loja (429). `Idempotency-Key` opcional (R9): repetir a MESMA chave não duplica a contagem, e "lojas que clicaram" conta lojas distintas.
+ * @summary Porta falsa: "Quero testar" e a faixa de preço (WB-367 C1, C2, C4)
+ */
+export const recordAnalyticsInterest = async (storeId: string,
+    recordAnalyticsInterestRequest: RecordAnalyticsInterestRequest, options?: Parameters<typeof apiFetch>[1]): Promise<recordAnalyticsInterestResponse> => {
+
+  return apiFetch<recordAnalyticsInterestResponse>(getRecordAnalyticsInterestUrl(storeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(recordAnalyticsInterestRequest)
+  }
+);}
+
+
+
+export type lookupProductBarcodeResponse200 = {
+  data: BarcodeLookup
+  status: 200
+}
+
+export type lookupProductBarcodeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type lookupProductBarcodeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type lookupProductBarcodeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type lookupProductBarcodeResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type lookupProductBarcodeResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type lookupProductBarcodeResponseSuccess = (lookupProductBarcodeResponse200) & {
+  headers: Headers;
+};
+export type lookupProductBarcodeResponseError = (lookupProductBarcodeResponse401 | lookupProductBarcodeResponse403 | lookupProductBarcodeResponse404 | lookupProductBarcodeResponse422 | lookupProductBarcodeResponse429) & {
+  headers: Headers;
+};
+
+export type lookupProductBarcodeResponse = (lookupProductBarcodeResponseSuccess | lookupProductBarcodeResponseError)
+
+export const getLookupProductBarcodeUrl = (storeId: string,
+    barcode: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/barcodes/${barcode}`
+}
+
+/**
+ * Permissão da loja `catalog`. `inStore` só olha `product_barcodes.store_id = :storeId da rota` (a consulta nunca revela código de outra loja, SEC-227). O servidor confere o **dígito verificador** (EAN-8, UPC-A de 12, EAN-13 e GTIN-14; inválido: 422 `BARCODE_INVALID`, "Código inválido: confira os números") e responde: `inStore` (produto e variação da PRÓPRIA loja com esse código: "Você já tem este produto", com `productId` para "Abrir" e "Aumentar estoque", único por loja) e `reference` (nome, marca e categoria do **catálogo de referência próprio**, dado factual moderado: sem foto e sem descrição; sugestão editável). Código desconhecido: ambos nulos e o cadastro segue normal com o código guardado (C6). **Nenhuma chamada de rede sai do sistema**: a base externa é a flag `ean_base_externa`, desligada, e nenhum adaptador existe (C7, F9). Limite de 60 consultas por hora por loja (a 61ª: 429, C9). Resposta sem cache e sem o corpo do produto.
+ * @summary Conferir código de barras na loja e na base de referência (WB-373 C3 a C7, C9)
+ */
+export const lookupProductBarcode = async (storeId: string,
+    barcode: string, options?: Parameters<typeof apiFetch>[1]): Promise<lookupProductBarcodeResponse> => {
+
+  return apiFetch<lookupProductBarcodeResponse>(getLookupProductBarcodeUrl(storeId,barcode),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getPromotionEligibilityResponse200 = {
+  data: PromotionEligibility
+  status: 200
+}
+
+export type getPromotionEligibilityResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPromotionEligibilityResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getPromotionEligibilityResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getPromotionEligibilityResponseSuccess = (getPromotionEligibilityResponse200) & {
+  headers: Headers;
+};
+export type getPromotionEligibilityResponseError = (getPromotionEligibilityResponse401 | getPromotionEligibilityResponse403 | getPromotionEligibilityResponse404) & {
+  headers: Headers;
+};
+
+export type getPromotionEligibilityResponse = (getPromotionEligibilityResponseSuccess | getPromotionEligibilityResponseError)
+
+export const getGetPromotionEligibilityUrl = (storeId: string,
+    productId: string,
+    params?: GetPromotionEligibilityParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/products/${productId}/promotion-eligibility?${stringifiedParams}` : `/v1/stores/${storeId}/products/${productId}/promotion-eligibility`
+}
+
+/**
+ * Permissão da loja `catalog`. `productId` e `variantId` são buscados pela loja da rota (mesmo helper `getOwned*` do catálogo): produto ou variação de outra loja responde 404 (SEC-227). O preço "de" e o percentual só aparecem ao cliente se o preço "de" foi **praticado de fato por 30 dias seguidos nos últimos 60** (RN-C8, `[HIPÓTESE; J23]`), sem promoção cobrindo o período; senão a vitrine mostra só o preço atual. Aqui o lojista vê ANTES de publicar a promoção: `eligible: false` com `reasonCode: NO_REFERENCE_HISTORY` e o texto "Seu desconto só aparece depois de 30 dias de preço anterior." e `eligibleFrom` (data em que passa a valer); `eligible: true` com o preço de referência e desde quando. A promoção PODE ser salva sem selo (vale o preço atual); o servidor é quem decide o selo na vitrine (`originalPrice` e `discountPercent` de `ProductCard`, `BrowseProduct` e `ProductVariant` vêm nulos quando não comprovado; antes vinham sempre que havia promoção). Histórico em `product_price_history` (preço, data, autor); anterior à v1.1 não existe: ninguém comprova o selo nos primeiros 30 dias.
+ * @summary O selo "de/por" aparece para este produto? (WB-348 C1, C3)
+ */
+export const getPromotionEligibility = async (storeId: string,
+    productId: string,
+    params?: GetPromotionEligibilityParams, options?: Parameters<typeof apiFetch>[1]): Promise<getPromotionEligibilityResponse> => {
+
+  return apiFetch<getPromotionEligibilityResponse>(getGetPromotionEligibilityUrl(storeId,productId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listStoreCampaignInvitesResponse200 = {
+  data: CampaignInvitePage
+  status: 200
+}
+
+export type listStoreCampaignInvitesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreCampaignInvitesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreCampaignInvitesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreCampaignInvitesResponseSuccess = (listStoreCampaignInvitesResponse200) & {
+  headers: Headers;
+};
+export type listStoreCampaignInvitesResponseError = (listStoreCampaignInvitesResponse401 | listStoreCampaignInvitesResponse403 | listStoreCampaignInvitesResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreCampaignInvitesResponse = (listStoreCampaignInvitesResponseSuccess | listStoreCampaignInvitesResponseError)
+
+export const getListStoreCampaignInvitesUrl = (storeId: string,
+    params?: ListStoreCampaignInvitesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/campaign-invites?${stringifiedParams}` : `/v1/stores/${storeId}/campaign-invites`
+}
+
+/**
+ * Permissão da loja `coupons` (dono ou funcionário com a permissão; **funcionário sem ela: 403 e o item nem aparece no app**, C6; não-membro: 404; admin com "Ver como": 403, a rota não está na lista fechada). Cada convite traz a parte da loja em % e em R$ por pedido de exemplo, "você recebe R$ X (sem o cupom: R$ Y)" calculado no servidor com a comissão da loja (a visão do lojista pode ver o líquido dele; `x-view-as` NÃO vale aqui), validade (7 dias sem aceite tácito), o teto mensal sugerido (R$ 150,00) e o **texto do aceite com versão e hash** que a loja confirmará. Estados: `pending`, `accepted`, `declined`, `left`, `expired`. Paginado.
+ * @summary Convites de campanha da loja (WB-343 C2, C6, C7)
+ */
+export const listStoreCampaignInvites = async (storeId: string,
+    params?: ListStoreCampaignInvitesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreCampaignInvitesResponse> => {
+
+  return apiFetch<listStoreCampaignInvitesResponse>(getListStoreCampaignInvitesUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type acceptCampaignInviteResponse200 = {
+  data: CampaignInvite
+  status: 200
+}
+
+export type acceptCampaignInviteResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type acceptCampaignInviteResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type acceptCampaignInviteResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type acceptCampaignInviteResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type acceptCampaignInviteResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type acceptCampaignInviteResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type acceptCampaignInviteResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type acceptCampaignInviteResponseSuccess = (acceptCampaignInviteResponse200) & {
+  headers: Headers;
+};
+export type acceptCampaignInviteResponseError = (acceptCampaignInviteResponse400 | acceptCampaignInviteResponse401 | acceptCampaignInviteResponse403 | acceptCampaignInviteResponse404 | acceptCampaignInviteResponse409 | acceptCampaignInviteResponse410 | acceptCampaignInviteResponse422) & {
+  headers: Headers;
+};
+
+export type acceptCampaignInviteResponse = (acceptCampaignInviteResponseSuccess | acceptCampaignInviteResponseError)
+
+export const getAcceptCampaignInviteUrl = (storeId: string,
+    enrollmentId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/campaign-invites/${enrollmentId}/accept`
+}
+
+/**
+ * Permissão da loja `coupons`; **a loja vem da rota e da membership, nunca do corpo** (C-CUP-07): admin (qualquer perfil, inclusive por "Ver como"), funcionário sem `coupons` e membro de outra loja recebem 403 ou 404 e NADA é gravado. **Posse (SEC-227):** o convite é buscado por `id = :enrollmentId AND store_id = :storeId da rota`; `enrollmentId` de OUTRA loja responde 404 (igual a inexistente) e nada é gravado; o banco também recusa (chave única `(id, store_id, campaign_id)` e FK composta em `campaign_acceptances`). Corpo: `termsVersion` e `termsHash` do texto mostrado, `monthlyCapCents` (teto da loja, R$ 1,00 ou mais) e `confirm: true` (a confirmação "Você paga 40% de cada desconto, até R$ 150,00 por mês"). Versão ou hash diferentes dos vigentes: 409 `TERMS_VERSION_MISMATCH` com os atuais (o lojista relê). Grava, em `campaign_acceptances` (append-only): usuário, hora, versão, hash, teto e a parte da loja do momento (C3). Convite vencido: 410 `INVITE_EXPIRED`; já respondido: 409 `INVITE_NOT_PENDING`. Campanha encerrada: 409 `CAMPAIGN_STATE_INVALID`. Sem aceite NÃO há desconto naquela loja (C1). `Idempotency-Key` obrigatória (aceite em 3G não duplica).
+ * @summary Aceitar o custo da campanha com teto próprio (WB-343 C1, C3, C8)
+ */
+export const acceptCampaignInvite = async (storeId: string,
+    enrollmentId: string,
+    acceptCampaignInviteRequest: AcceptCampaignInviteRequest, options?: Parameters<typeof apiFetch>[1]): Promise<acceptCampaignInviteResponse> => {
+
+  return apiFetch<acceptCampaignInviteResponse>(getAcceptCampaignInviteUrl(storeId,enrollmentId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(acceptCampaignInviteRequest)
+  }
+);}
+
+
+
+export type declineCampaignInviteResponse200 = {
+  data: CampaignInvite
+  status: 200
+}
+
+export type declineCampaignInviteResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type declineCampaignInviteResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type declineCampaignInviteResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type declineCampaignInviteResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type declineCampaignInviteResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type declineCampaignInviteResponseSuccess = (declineCampaignInviteResponse200) & {
+  headers: Headers;
+};
+export type declineCampaignInviteResponseError = (declineCampaignInviteResponse401 | declineCampaignInviteResponse403 | declineCampaignInviteResponse404 | declineCampaignInviteResponse409 | declineCampaignInviteResponse410) & {
+  headers: Headers;
+};
+
+export type declineCampaignInviteResponse = (declineCampaignInviteResponseSuccess | declineCampaignInviteResponseError)
+
+export const getDeclineCampaignInviteUrl = (storeId: string,
+    enrollmentId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/campaign-invites/${enrollmentId}/decline`
+}
+
+/**
+ * Mesmas regras de acesso do aceite, inclusive a posse (SEC-227): o convite é buscado por `id = :enrollmentId AND store_id = :storeId da rota`; convite de outra loja: 404 e nada gravado. Grava a recusa em `campaign_acceptances` (`action: decline`). Idempotente; `Idempotency-Key` opcional (R9). A campanha não desconta nesta loja.
+ * @summary Recusar o convite
+ */
+export const declineCampaignInvite = async (storeId: string,
+    enrollmentId: string, options?: Parameters<typeof apiFetch>[1]): Promise<declineCampaignInviteResponse> => {
+
+  return apiFetch<declineCampaignInviteResponse>(getDeclineCampaignInviteUrl(storeId,enrollmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type leaveCampaignResponse200 = {
+  data: CampaignInvite
+  status: 200
+}
+
+export type leaveCampaignResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type leaveCampaignResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type leaveCampaignResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type leaveCampaignResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type leaveCampaignResponseSuccess = (leaveCampaignResponse200) & {
+  headers: Headers;
+};
+export type leaveCampaignResponseError = (leaveCampaignResponse401 | leaveCampaignResponse403 | leaveCampaignResponse404 | leaveCampaignResponse409) & {
+  headers: Headers;
+};
+
+export type leaveCampaignResponse = (leaveCampaignResponseSuccess | leaveCampaignResponseError)
+
+export const getLeaveCampaignUrl = (storeId: string,
+    campaignId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/campaigns/${campaignId}/leave`
+}
+
+/**
+ * Mesmas regras de acesso do aceite. Vale para pedidos NOVOS: a criação do pedido reconfere o aceite sob a trava; pedidos já criados mantêm o desconto e as reservas (C4). Grava `action: leave`. Idempotente; `Idempotency-Key` opcional (R9). A adesão é buscada por `(campaign_id, store_id da rota)`: campanha em que a loja da rota não tem adesão: 404 (SEC-227). Saída não é multa nem pendência.
+ * @summary Sair da campanha a qualquer momento (WB-343 C4)
+ */
+export const leaveCampaign = async (storeId: string,
+    campaignId: string, options?: Parameters<typeof apiFetch>[1]): Promise<leaveCampaignResponse> => {
+
+  return apiFetch<leaveCampaignResponse>(getLeaveCampaignUrl(storeId,campaignId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type listStoreCouponsResponse200 = {
+  data: StoreCouponPage
+  status: 200
+}
+
+export type listStoreCouponsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreCouponsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreCouponsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreCouponsResponseSuccess = (listStoreCouponsResponse200) & {
+  headers: Headers;
+};
+export type listStoreCouponsResponseError = (listStoreCouponsResponse401 | listStoreCouponsResponse403 | listStoreCouponsResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreCouponsResponse = (listStoreCouponsResponseSuccess | listStoreCouponsResponseError)
+
+export const getListStoreCouponsUrl = (storeId: string,
+    params?: ListStoreCouponsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/coupons?${stringifiedParams}` : `/v1/stores/${storeId}/coupons`
+}
+
+/**
+ * Permissão da loja `coupons` (funcionário sem ela: 403, C3). Só os cupons da própria loja (`campaigns.owner = store AND owner_store_id = :storeId da rota`, `loja_pct` 100). Cada um traz usos, quanto já gastou no mês contra o teto mensal e `pausedBy` (`merchant`, `admin`, `system`). Paginado.
+ * @summary Cupons próprios da loja (WB-346)
+ */
+export const listStoreCoupons = async (storeId: string,
+    params?: ListStoreCouponsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreCouponsResponse> => {
+
+  return apiFetch<listStoreCouponsResponse>(getListStoreCouponsUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createStoreCouponResponse201 = {
+  data: StoreCoupon
+  status: 201
+}
+
+export type createStoreCouponResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type createStoreCouponResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createStoreCouponResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createStoreCouponResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createStoreCouponResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createStoreCouponResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type createStoreCouponResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createStoreCouponResponseSuccess = (createStoreCouponResponse201) & {
+  headers: Headers;
+};
+export type createStoreCouponResponseError = (createStoreCouponResponse400 | createStoreCouponResponse401 | createStoreCouponResponse403 | createStoreCouponResponse404 | createStoreCouponResponse409 | createStoreCouponResponse422 | createStoreCouponResponse429) & {
+  headers: Headers;
+};
+
+export type createStoreCouponResponse = (createStoreCouponResponseSuccess | createStoreCouponResponseError)
+
+export const getCreateStoreCouponUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/coupons`
+}
+
+/**
+ * Permissão da loja `coupons`; **a loja vem da rota e da membership**, nunca do corpo; admin NÃO cria por aqui (C-CUP-07). Percentual ou valor fixo, pedido mínimo, validade, usos totais e por cliente e **teto mensal em R$ obrigatório** (C1). O cupom vale só na própria loja e não gera desconto da Webag (`storeSharePct` 100, C4); o desconto sai da parte da loja (reduz a base da comissão, RN-10). **Teto de percentual** `cupom_loja_pct_max` (padrão 30, só o super admin muda, DEC-103 D-03): percentual acima: 422 `STORE_COUPON_PERCENT_ABOVE_MAX` com `maxPct` ("O desconto máximo da loja é 30%", C7); valor fixo exige pedido mínimo >= valor / (teto/100), arredondado para cima ao centavo (R$ 20,00 exige R$ 66,67): senão 422 `STORE_COUPON_MIN_ORDER_TOO_LOW` com `requiredMinOrderCents`. A criação equivale a aceite implícito (o criador é a loja, com teto): grava em `campaign_acceptances`. O código é do lojista (4 a 20, único; 409 `COUPON_CODE_TAKEN`); cupom `private` tem código gerado. Nasce `active` (sem custo da Webag e sem orçamento da Webag). Com a flag `campanha_parte_da_loja` desligada (J27: o cupom da loja é parte da loja): 409 `STORE_SHARE_DISABLED`. `Idempotency-Key` obrigatória.
+ * @summary Criar cupom próprio (absorve WB-073; WB-346 C1, C4, C7)
+ */
+export const createStoreCoupon = async (storeId: string,
+    storeCouponCreate: StoreCouponCreate, options?: Parameters<typeof apiFetch>[1]): Promise<createStoreCouponResponse> => {
+
+  return apiFetch<createStoreCouponResponse>(getCreateStoreCouponUrl(storeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(storeCouponCreate)
+  }
+);}
+
+
+
+export type previewStoreCouponResponse200 = {
+  data: StoreCouponPreview
+  status: 200
+}
+
+export type previewStoreCouponResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type previewStoreCouponResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type previewStoreCouponResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type previewStoreCouponResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type previewStoreCouponResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type previewStoreCouponResponseSuccess = (previewStoreCouponResponse200) & {
+  headers: Headers;
+};
+export type previewStoreCouponResponseError = (previewStoreCouponResponse400 | previewStoreCouponResponse401 | previewStoreCouponResponse403 | previewStoreCouponResponse404 | previewStoreCouponResponse422) & {
+  headers: Headers;
+};
+
+export type previewStoreCouponResponse = (previewStoreCouponResponseSuccess | previewStoreCouponResponseError)
+
+export const getPreviewStoreCouponUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/coupons/preview`
+}
+
+/**
+ * Não grava. Mesma conta do pedido (RN-10): num pedido de R$ 80,00 "você recebe R$ 60,49 (sem o cupom: R$ 67,21)". Exige a permissão `coupons` e devolve o líquido da PRÓPRIA loja (por isso fora do "Ver como").
+ * @summary Prévia "Você recebe R$ X por pedido de R$ Y" (WB-346 C2)
+ */
+export const previewStoreCoupon = async (storeId: string,
+    storeCouponPreviewRequest: StoreCouponPreviewRequest, options?: Parameters<typeof apiFetch>[1]): Promise<previewStoreCouponResponse> => {
+
+  return apiFetch<previewStoreCouponResponse>(getPreviewStoreCouponUrl(storeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(storeCouponPreviewRequest)
+  }
+);}
+
+
+
+export type updateStoreCouponResponse200 = {
+  data: StoreCoupon
+  status: 200
+}
+
+export type updateStoreCouponResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updateStoreCouponResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateStoreCouponResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateStoreCouponResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateStoreCouponResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type updateStoreCouponResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type updateStoreCouponResponseSuccess = (updateStoreCouponResponse200) & {
+  headers: Headers;
+};
+export type updateStoreCouponResponseError = (updateStoreCouponResponse400 | updateStoreCouponResponse401 | updateStoreCouponResponse403 | updateStoreCouponResponse404 | updateStoreCouponResponse409 | updateStoreCouponResponse422) & {
+  headers: Headers;
+};
+
+export type updateStoreCouponResponse = (updateStoreCouponResponseSuccess | updateStoreCouponResponseError)
+
+export const getUpdateStoreCouponUrl = (storeId: string,
+    couponId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/coupons/${couponId}`
+}
+
+/**
+ * Permissão `coupons`. **Posse (SEC-227):** o cupom é buscado por `campaigns.owner_store_id = :storeId da rota` (nunca só por id): cupom de outra loja, ou de campanha da Webag, responde 404 e nada é gravado. `active: false` pausa na hora; `active: true` retoma, exceto se `pausedBy: admin` (409 `PAUSED_BY_ADMIN`, C6) ou se o teto mensal acabou (a retomada só vale no mês seguinte ou com teto maior). **Exceção escrita à imutabilidade da campanha ativa (ADR-019 D3, R8), só para `owner: store`:** antes do 1º uso (`uses = 0`) pode mudar valor, mínimo, validade e usos; **depois do 1º uso só pausa, retoma, encerra e sobe o teto mensal** (409 `COUPON_IN_USE`); subir o teto atualiza a linha do mês corrente de `campaign_store_months` sob a trava da campanha (senão o contador antigo continua mandando). `Idempotency-Key` opcional (R9): a mesma chave devolve o resultado guardado, não 409 `CAMPAIGN_VERSION_CONFLICT`. O teto mensal atingido pausa o cupom sozinho (`pausedBy: system`) e avisa o lojista (C5). Os tetos de % e de mínimo da criação valem na edição. `expectedVersion` obrigatório.
+ * @summary Pausar, retomar ou ajustar cupom próprio (WB-346 C5, C6)
+ */
+export const updateStoreCoupon = async (storeId: string,
+    couponId: string,
+    storeCouponPatch: StoreCouponPatch, options?: Parameters<typeof apiFetch>[1]): Promise<updateStoreCouponResponse> => {
+
+  return apiFetch<updateStoreCouponResponse>(getUpdateStoreCouponUrl(storeId,couponId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(storeCouponPatch)
+  }
+);}
+
+
+
+export type listCartCouponOffersResponse200 = {
+  data: CouponOfferList
+  status: 200
+}
+
+export type listCartCouponOffersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCartCouponOffersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCartCouponOffersResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listCartCouponOffersResponseSuccess = (listCartCouponOffersResponse200) & {
+  headers: Headers;
+};
+export type listCartCouponOffersResponseError = (listCartCouponOffersResponse401 | listCartCouponOffersResponse403 | listCartCouponOffersResponse429) & {
+  headers: Headers;
+};
+
+export type listCartCouponOffersResponse = (listCartCouponOffersResponseSuccess | listCartCouponOffersResponseError)
+
+export const getListCartCouponOffersUrl = (params?: ListCartCouponOffersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/cart/coupon-offers?${stringifiedParams}` : `/v1/cart/coupon-offers`
+}
+
+/**
+ * "Cupons para este pedido" (BottomSheet da sacola). Lista **só cupons públicos** (`codeVisibility: public`) aplicáveis AGORA ou aplicáveis com "Faltam R$ X" (`shortfall`); **nunca** lista cupom segmentado ou privado, de outro público ("primeira compra" só aparece a quem não tem pedido pago), de campanha sem aceite da loja ou esgotado (C7). Cada oferta traz valor, condição, validade (o dia final vale até 23:59 em America/Sao_Paulo, C9), a origem em texto (`webag`, `store`, `webag_and_store`, `delivery_webag`) e as restrições em lista fechada, para a tela montar o texto sem o servidor mandar frase. O `code` só vai nas ofertas públicas. Tudo calculado no servidor com a sacola e o endereço da conta (mesmos parâmetros de `getCart`); não revela qual identificador antifraude casou. Até 20 ofertas, sem cursor. Limite de 60 chamadas em 10 min por conta (429).
+ * @summary Cupons para este pedido: a vitrine da sacola (WB-347 C2, C7, C9)
+ */
+export const listCartCouponOffers = async (params?: ListCartCouponOffersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listCartCouponOffersResponse> => {
+
+  return apiFetch<listCartCouponOffersResponse>(getListCartCouponOffersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getAppVersionResponse200 = {
+  data: AppVersionStatus
+  status: 200
+}
+
+export type getAppVersionResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getAppVersionResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getAppVersionResponseSuccess = (getAppVersionResponse200) & {
+  headers: Headers;
+};
+export type getAppVersionResponseError = (getAppVersionResponse400 | getAppVersionResponse429) & {
+  headers: Headers;
+};
+
+export type getAppVersionResponse = (getAppVersionResponseSuccess | getAppVersionResponseError)
+
+export const getGetAppVersionUrl = (params: GetAppVersionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/config/app-version?${stringifiedParams}` : `/v1/config/app-version`
+}
+
+/**
+ * O app chama ao abrir. Com `updateRequired` mostra "Atualize o app" com `downloadUrl`. Sem configuração, tudo nulo/falso. Cache de 60 s.
+ * @summary Versão mínima do app (WB-406 C5, público)
+ */
+export const getAppVersion = async (params: GetAppVersionParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAppVersionResponse> => {
+
+  return apiFetch<getAppVersionResponse>(getGetAppVersionUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listAppReleasesResponse200 = {
+  data: AppReleaseList
+  status: 200
+}
+
+export type listAppReleasesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listAppReleasesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listAppReleasesResponseSuccess = (listAppReleasesResponse200) & {
+  headers: Headers;
+};
+export type listAppReleasesResponseError = (listAppReleasesResponse401 | listAppReleasesResponse403) & {
+  headers: Headers;
+};
+
+export type listAppReleasesResponse = (listAppReleasesResponseSuccess | listAppReleasesResponseError)
+
+export const getListAppReleasesUrl = () => {
+
+
+
+
+  return `/v1/admin/app-version`
+}
+
+/**
+ * @summary Versões do app por plataforma (admin)
+ */
+export const listAppReleases = async ( options?: Parameters<typeof apiFetch>[1]): Promise<listAppReleasesResponse> => {
+
+  return apiFetch<listAppReleasesResponse>(getListAppReleasesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setAppReleaseResponse200 = {
+  data: AppRelease
+  status: 200
+}
+
+export type setAppReleaseResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setAppReleaseResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setAppReleaseResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setAppReleaseResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type setAppReleaseResponseSuccess = (setAppReleaseResponse200) & {
+  headers: Headers;
+};
+export type setAppReleaseResponseError = (setAppReleaseResponse400 | setAppReleaseResponse401 | setAppReleaseResponse403 | setAppReleaseResponse404) & {
+  headers: Headers;
+};
+
+export type setAppReleaseResponse = (setAppReleaseResponseSuccess | setAppReleaseResponseError)
+
+export const getSetAppReleaseUrl = (platform: 'android' | 'ios',) => {
+
+
+
+
+  return `/v1/admin/app-version/${platform}`
+}
+
+/**
+ * 400 se `minVersion` for maior que `latestVersion` ou o link não for https dentro de um dos prefixos de URL de `APP_DOWNLOAD_HOSTS` (SEC-242; padrão: a página e o teste interno da Play do pacote `br.com.webag.app`; TestFlight e App Store entram pela configuração do servidor; sem porta nem usuário, caminho por segmento inteiro). O link é gravado normalizado. Exige 2º fator recente: 403 `REAUTH_REQUIRED` (o painel chama `POST /v1/auth/reauth` e repete).
+ * @summary Define versão mínima, última e link (super admin, auditado)
+ */
+export const setAppRelease = async (platform: 'android' | 'ios',
+    setAppReleaseRequest: SetAppReleaseRequest, options?: Parameters<typeof apiFetch>[1]): Promise<setAppReleaseResponse> => {
+
+  return apiFetch<setAppReleaseResponse>(getSetAppReleaseUrl(platform),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setAppReleaseRequest)
+  }
+);}
+
+
+
+export type getPaymentModeResponse200 = {
+  data: PaymentModeView
+  status: 200
+}
+
+export type getPaymentModeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPaymentModeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getPaymentModeResponseSuccess = (getPaymentModeResponse200) & {
+  headers: Headers;
+};
+export type getPaymentModeResponseError = (getPaymentModeResponse401 | getPaymentModeResponse403) & {
+  headers: Headers;
+};
+
+export type getPaymentModeResponse = (getPaymentModeResponseSuccess | getPaymentModeResponseError)
+
+export const getGetPaymentModeUrl = () => {
+
+
+
+
+  return `/v1/admin/payment-mode`
+}
+
+/**
+ * Para mudar, `PUT /v1/admin/feature-flags/pagamento_no_app` (super admin com 2º fator, `reason` obrigatório; `confirm: true` se há lojas sem conta). Sem provedor configurado: 409 `PAYMENT_PROVIDER_NOT_CONFIGURED`.
+ * @summary Modo de pagamento efetivo e o que muda se ligar (WB-401 C5)
+ */
+export const getPaymentMode = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getPaymentModeResponse> => {
+
+  return apiFetch<getPaymentModeResponse>(getGetPaymentModeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setStoreLocationResponse200 = {
+  data: StoreLocation
+  status: 200
+}
+
+export type setStoreLocationResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setStoreLocationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setStoreLocationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setStoreLocationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type setStoreLocationResponse422 = {
+  data: void
+  status: 422
+}
+
+export type setStoreLocationResponseSuccess = (setStoreLocationResponse200) & {
+  headers: Headers;
+};
+export type setStoreLocationResponseError = (setStoreLocationResponse400 | setStoreLocationResponse401 | setStoreLocationResponse403 | setStoreLocationResponse404 | setStoreLocationResponse422) & {
+  headers: Headers;
+};
+
+export type setStoreLocationResponse = (setStoreLocationResponseSuccess | setStoreLocationResponseError)
+
+export const getSetStoreLocationUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/stores/${storeId}/location`
+}
+
+/**
+ * Sem geocodificador pago: o admin informa latitude e longitude. 422 `POINT_OUT_OF_REGION` fora da região atendida; 422 `STORE_ADDRESS_MISSING` sem endereço salvo.
+ * @summary Coordenada da loja informada pelo admin (WB-421 C2, auditado)
+ */
+export const setStoreLocation = async (storeId: string,
+    setStoreLocationRequest: SetStoreLocationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<setStoreLocationResponse> => {
+
+  return apiFetch<setStoreLocationResponse>(getSetStoreLocationUrl(storeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setStoreLocationRequest)
+  }
+);}
+
+
+
+export type listBlockedCustomersResponse200 = {
+  data: BlockedCustomerPage
+  status: 200
+}
+
+export type listBlockedCustomersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listBlockedCustomersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listBlockedCustomersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listBlockedCustomersResponseSuccess = (listBlockedCustomersResponse200) & {
+  headers: Headers;
+};
+export type listBlockedCustomersResponseError = (listBlockedCustomersResponse400 | listBlockedCustomersResponse401 | listBlockedCustomersResponse403) & {
+  headers: Headers;
+};
+
+export type listBlockedCustomersResponse = (listBlockedCustomersResponseSuccess | listBlockedCustomersResponseError)
+
+export const getListBlockedCustomersUrl = (params?: ListBlockedCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/direct-orders/blocked?${stringifiedParams}` : `/v1/admin/direct-orders/blocked`
+}
+
+/**
+ * v1.2: quem atingiu `nao_comparecimento_bloqueio` faltas em 30 dias em ao menos uma loja (a mesma regra do checkout), a falta mais recente primeiro. Nome e e-mail mascarados. O detalhe e o desbloqueio ficam em `/v1/admin/users/{userId}/direct-orders`.
+ * @summary Clientes bloqueados no modo direto (por loja)
+ */
+export const listBlockedCustomers = async (params?: ListBlockedCustomersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBlockedCustomersResponse> => {
+
+  return apiFetch<listBlockedCustomersResponse>(getListBlockedCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listUnblockedCustomersResponse200 = {
+  data: UnblockedCustomerPage
+  status: 200
+}
+
+export type listUnblockedCustomersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listUnblockedCustomersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listUnblockedCustomersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listUnblockedCustomersResponseSuccess = (listUnblockedCustomersResponse200) & {
+  headers: Headers;
+};
+export type listUnblockedCustomersResponseError = (listUnblockedCustomersResponse400 | listUnblockedCustomersResponse401 | listUnblockedCustomersResponse403) & {
+  headers: Headers;
+};
+
+export type listUnblockedCustomersResponse = (listUnblockedCustomersResponseSuccess | listUnblockedCustomersResponseError)
+
+export const getListUnblockedCustomersUrl = (params?: ListUnblockedCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/direct-orders/unblocked?${stringifiedParams}` : `/v1/admin/direct-orders/unblocked`
+}
+
+/**
+ * DEC-165: um item por desbloqueio (de qualquer autor), o mais recente primeiro, para os mesmos perfis da lista de bloqueados. Nome e e-mail do cliente mascarados; `reason` é o motivo digitado pelo admin.
+ * @summary Desbloqueios de clientes no modo direto (histórico)
+ */
+export const listUnblockedCustomers = async (params?: ListUnblockedCustomersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listUnblockedCustomersResponse> => {
+
+  return apiFetch<listUnblockedCustomersResponse>(getListUnblockedCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getDirectOrderStandingResponse200 = {
+  data: DirectOrderStanding
+  status: 200
+}
+
+export type getDirectOrderStandingResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getDirectOrderStandingResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getDirectOrderStandingResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getDirectOrderStandingResponseSuccess = (getDirectOrderStandingResponse200) & {
+  headers: Headers;
+};
+export type getDirectOrderStandingResponseError = (getDirectOrderStandingResponse401 | getDirectOrderStandingResponse403 | getDirectOrderStandingResponse404) & {
+  headers: Headers;
+};
+
+export type getDirectOrderStandingResponse = (getDirectOrderStandingResponseSuccess | getDirectOrderStandingResponseError)
+
+export const getGetDirectOrderStandingUrl = (userId: string,) => {
+
+
+
+
+  return `/v1/admin/users/${userId}/direct-orders`
+}
+
+/**
+ * @summary Não comparecimentos e bloqueio do cliente no modo direto (WB-404)
+ */
+export const getDirectOrderStanding = async (userId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getDirectOrderStandingResponse> => {
+
+  return apiFetch<getDirectOrderStandingResponse>(getGetDirectOrderStandingUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type unblockDirectOrdersResponse200 = {
+  data: DirectOrderStanding
+  status: 200
+}
+
+export type unblockDirectOrdersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type unblockDirectOrdersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type unblockDirectOrdersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type unblockDirectOrdersResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type unblockDirectOrdersResponseSuccess = (unblockDirectOrdersResponse200) & {
+  headers: Headers;
+};
+export type unblockDirectOrdersResponseError = (unblockDirectOrdersResponse400 | unblockDirectOrdersResponse401 | unblockDirectOrdersResponse403 | unblockDirectOrdersResponse404) & {
+  headers: Headers;
+};
+
+export type unblockDirectOrdersResponse = (unblockDirectOrdersResponseSuccess | unblockDirectOrdersResponseError)
+
+export const getUnblockDirectOrdersUrl = (userId: string,) => {
+
+
+
+
+  return `/v1/admin/users/${userId}/direct-orders/unblock`
+}
+
+/**
+ * @summary Desfaz os não comparecimentos e libera o cliente (motivo auditado)
+ */
+export const unblockDirectOrders = async (userId: string,
+    unblockDirectOrdersRequest: UnblockDirectOrdersRequest, options?: Parameters<typeof apiFetch>[1]): Promise<unblockDirectOrdersResponse> => {
+
+  return apiFetch<unblockDirectOrdersResponse>(getUnblockDirectOrdersUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(unblockDirectOrdersRequest)
+  }
+);}
+
+
+
+export type getAdminCommissionReportResponse200 = {
+  data: AdminCommissionReport
+  status: 200
+}
+
+export type getAdminCommissionReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getAdminCommissionReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminCommissionReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminCommissionReportResponseSuccess = (getAdminCommissionReportResponse200) & {
+  headers: Headers;
+};
+export type getAdminCommissionReportResponseError = (getAdminCommissionReportResponse400 | getAdminCommissionReportResponse401 | getAdminCommissionReportResponse403) & {
+  headers: Headers;
+};
+
+export type getAdminCommissionReportResponse = (getAdminCommissionReportResponseSuccess | getAdminCommissionReportResponseError)
+
+export const getGetAdminCommissionReportUrl = (params: GetAdminCommissionReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/finance/commissions?${stringifiedParams}` : `/v1/admin/finance/commissions`
+}
+
+/**
+ * Só pedidos ENTREGUES, pela data do pedido (Brasília), período de até 366 dias. A simulada desconta as devoluções. Nenhum total soma as duas.
+ * @summary Comissão por loja: simulada e real, separadas (WB-417 C3)
+ */
+export const getAdminCommissionReport = async (params: GetAdminCommissionReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminCommissionReportResponse> => {
+
+  return apiFetch<getAdminCommissionReportResponse>(getGetAdminCommissionReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type requestNoShowReviewResponse200 = {
+  data: Order
+  status: 200
+}
+
+export type requestNoShowReviewResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type requestNoShowReviewResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type requestNoShowReviewResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type requestNoShowReviewResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type requestNoShowReviewResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type requestNoShowReviewResponseSuccess = (requestNoShowReviewResponse200) & {
+  headers: Headers;
+};
+export type requestNoShowReviewResponseError = (requestNoShowReviewResponse400 | requestNoShowReviewResponse401 | requestNoShowReviewResponse404 | requestNoShowReviewResponse409 | requestNoShowReviewResponse429) & {
+  headers: Headers;
+};
+
+export type requestNoShowReviewResponse = (requestNoShowReviewResponseSuccess | requestNoShowReviewResponseError)
+
+export const getRequestNoShowReviewUrl = (orderId: string,) => {
+
+
+
+
+  return `/v1/orders/${orderId}/no-show-review`
+}
+
+/**
+ * Só o dono do pedido. Abre alerta para a operação; repetir não duplica. 409 `NO_SHOW_NOT_FOUND` sem falta em aberto. Limite de 10 por hora.
+ * @summary Cliente pede revisão da falta registrada (SEC-235, LGPD art. 20)
+ */
+export const requestNoShowReview = async (orderId: string,
+    requestNoShowReviewBody: RequestNoShowReviewBody, options?: Parameters<typeof apiFetch>[1]): Promise<requestNoShowReviewResponse> => {
+
+  return apiFetch<requestNoShowReviewResponse>(getRequestNoShowReviewUrl(orderId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(requestNoShowReviewBody)
+  }
+);}
+
+
+
+export type listTestGuestsResponse200 = {
+  data: TestGuestPage
+  status: 200
+}
+
+export type listTestGuestsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listTestGuestsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listTestGuestsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listTestGuestsResponseSuccess = (listTestGuestsResponse200) & {
+  headers: Headers;
+};
+export type listTestGuestsResponseError = (listTestGuestsResponse400 | listTestGuestsResponse401 | listTestGuestsResponse403) & {
+  headers: Headers;
+};
+
+export type listTestGuestsResponse = (listTestGuestsResponseSuccess | listTestGuestsResponseError)
+
+export const getListTestGuestsUrl = (params?: ListTestGuestsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/test-guests?${stringifiedParams}` : `/v1/admin/test-guests`
+}
+
+/**
+ * Ligada pela flag `teste_fechado` (padrão ligada). Mais recentes primeiro.
+ * @summary Lista de convidados do teste fechado (SEC-234)
+ */
+export const listTestGuests = async (params?: ListTestGuestsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listTestGuestsResponse> => {
+
+  return apiFetch<listTestGuestsResponse>(getListTestGuestsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type addTestGuestResponse201 = {
+  data: TestGuest
+  status: 201
+}
+
+export type addTestGuestResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type addTestGuestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type addTestGuestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type addTestGuestResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type addTestGuestResponseSuccess = (addTestGuestResponse201) & {
+  headers: Headers;
+};
+export type addTestGuestResponseError = (addTestGuestResponse400 | addTestGuestResponse401 | addTestGuestResponse403 | addTestGuestResponse409) & {
+  headers: Headers;
+};
+
+export type addTestGuestResponse = (addTestGuestResponseSuccess | addTestGuestResponseError)
+
+export const getAddTestGuestUrl = () => {
+
+
+
+
+  return `/v1/admin/test-guests`
+}
+
+/**
+ * O convite vale só por e-mail CONFIRMADO (SEC-241, DEC-164): `email` é obrigatório e o celular é só anotação. Uma linha vale para UMA conta (a primeira que confirmar o e-mail). E-mail comparado sem maiúsculas, sem o apelido `+x` e, no Gmail, sem pontos. 409 `GUEST_ALREADY_INVITED` (e-mail ou celular já na lista).
+ * @summary Adiciona um convidado (por e-mail)
+ */
+export const addTestGuest = async (addTestGuestRequest: AddTestGuestRequest, options?: Parameters<typeof apiFetch>[1]): Promise<addTestGuestResponse> => {
+
+  return apiFetch<addTestGuestResponse>(getAddTestGuestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addTestGuestRequest)
+  }
+);}
+
+
+
+export type removeTestGuestResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeTestGuestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeTestGuestResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeTestGuestResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeTestGuestResponseSuccess = (removeTestGuestResponse204) & {
+  headers: Headers;
+};
+export type removeTestGuestResponseError = (removeTestGuestResponse401 | removeTestGuestResponse403 | removeTestGuestResponse404) & {
+  headers: Headers;
+};
+
+export type removeTestGuestResponse = (removeTestGuestResponseSuccess | removeTestGuestResponseError)
+
+export const getRemoveTestGuestUrl = (guestId: string,) => {
+
+
+
+
+  return `/v1/admin/test-guests/${guestId}`
+}
+
+/**
+ * @summary Tira da lista (a conta deixa de poder fazer pedido enquanto o teste for fechado)
+ */
+export const removeTestGuest = async (guestId: string, options?: Parameters<typeof apiFetch>[1]): Promise<removeTestGuestResponse> => {
+
+  return apiFetch<removeTestGuestResponse>(getRemoveTestGuestUrl(guestId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type removeStoreNoticeResponse200 = {
+  data: ContentReportOutcome
+  status: 200
+}
+
+export type removeStoreNoticeResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type removeStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeStoreNoticeResponseSuccess = (removeStoreNoticeResponse200) & {
+  headers: Headers;
+};
+export type removeStoreNoticeResponseError = (removeStoreNoticeResponse400 | removeStoreNoticeResponse401 | removeStoreNoticeResponse403 | removeStoreNoticeResponse404) & {
+  headers: Headers;
+};
+
+export type removeStoreNoticeResponse = (removeStoreNoticeResponseSuccess | removeStoreNoticeResponseError)
+
+export const getRemoveStoreNoticeUrl = (targetId: string,) => {
+
+
+
+
+  return `/v1/admin/content-reports/store_notice/${targetId}/remove`
+}
+
+/**
+ * `moderation:write`. Some do app na hora (envio agendado é cancelado), a loja vê o motivo no histórico e recebe e-mail; `disableSends: true` desliga os avisos no celular da loja e exige também `store-notices:write` (só super admin, DEC-162): sem ela, 403 e nada é removido. Auditado.
+ * @summary Remover a novidade de uma loja (WB-416), com ou sem denúncia
+ */
+export const removeStoreNotice = async (targetId: string,
+    removeStoreNoticeBody: RemoveStoreNoticeBody, options?: Parameters<typeof apiFetch>[1]): Promise<removeStoreNoticeResponse> => {
+
+  return apiFetch<removeStoreNoticeResponse>(getRemoveStoreNoticeUrl(targetId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(removeStoreNoticeBody)
+  }
+);}
+
+
+
+export type listMyStoreFollowsResponse200 = {
+  data: FollowedStorePage
+  status: 200
+}
+
+export type listMyStoreFollowsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listMyStoreFollowsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listMyStoreFollowsResponseSuccess = (listMyStoreFollowsResponse200) & {
+  headers: Headers;
+};
+export type listMyStoreFollowsResponseError = (listMyStoreFollowsResponse400 | listMyStoreFollowsResponse401) & {
+  headers: Headers;
+};
+
+export type listMyStoreFollowsResponse = (listMyStoreFollowsResponseSuccess | listMyStoreFollowsResponseError)
+
+export const getListMyStoreFollowsUrl = (params?: ListMyStoreFollowsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/me/follows?${stringifiedParams}` : `/v1/me/follows`
+}
+
+/**
+ * @summary Lojas cujas novidades o cliente recebe (WB-413)
+ */
+export const listMyStoreFollows = async (params?: ListMyStoreFollowsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listMyStoreFollowsResponse> => {
+
+  return apiFetch<listMyStoreFollowsResponse>(getListMyStoreFollowsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreFollowResponse200 = {
+  data: StoreFollowState
+  status: 200
+}
+
+export type getStoreFollowResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreFollowResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreFollowResponseSuccess = (getStoreFollowResponse200) & {
+  headers: Headers;
+};
+export type getStoreFollowResponseError = (getStoreFollowResponse401 | getStoreFollowResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreFollowResponse = (getStoreFollowResponseSuccess | getStoreFollowResponseError)
+
+export const getGetStoreFollowUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * O app mostra `consentText` antes de ligar e devolve `consentVersion` no PUT.
+ * @summary Estado da chave de novidades e o texto do consentimento
+ */
+export const getStoreFollow = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreFollowResponse> => {
+
+  return apiFetch<getStoreFollowResponse>(getGetStoreFollowUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type followStoreResponse200 = {
+  data: StoreFollowState
+  status: 200
+}
+
+export type followStoreResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type followStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type followStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type followStoreResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type followStoreResponseSuccess = (followStoreResponse200) & {
+  headers: Headers;
+};
+export type followStoreResponseError = (followStoreResponse400 | followStoreResponse401 | followStoreResponse404 | followStoreResponse409) & {
+  headers: Headers;
+};
+
+export type followStoreResponse = (followStoreResponseSuccess | followStoreResponseError)
+
+export const getFollowStoreUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * Desligado por padrão e separado do favorito. A loja passa a ver o primeiro nome e o bairro do cliente. 409 `CONSENT_OUTDATED` se `acceptedTextVersion` não for a atual; 404 para loja indisponível. O app pede a permissão de push nesse momento.
+ * @summary Ativar novidades e promoções da loja (opt-in, LGPD)
+ */
+export const followStore = async (storeId: string,
+    followStoreRequest: FollowStoreRequest, options?: Parameters<typeof apiFetch>[1]): Promise<followStoreResponse> => {
+
+  return apiFetch<followStoreResponse>(getFollowStoreUrl(storeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(followStoreRequest)
+  }
+);}
+
+
+
+export type unfollowStoreResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unfollowStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type unfollowStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type unfollowStoreResponseSuccess = (unfollowStoreResponse204) & {
+  headers: Headers;
+};
+export type unfollowStoreResponseError = (unfollowStoreResponse401 | unfollowStoreResponse404) & {
+  headers: Headers;
+};
+
+export type unfollowStoreResponse = (unfollowStoreResponseSuccess | unfollowStoreResponseError)
+
+export const getUnfollowStoreUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/me/stores/${storeId}/follow`
+}
+
+/**
+ * @summary Desativar (vale inclusive para aviso já agendado)
+ */
+export const unfollowStore = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<unfollowStoreResponse> => {
+
+  return apiFetch<unfollowStoreResponse>(getUnfollowStoreUrl(storeId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type listStoreNoticesPublicResponse200 = {
+  data: PublicStoreNoticeList
+  status: 200
+}
+
+export type listStoreNoticesPublicResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreNoticesPublicResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listStoreNoticesPublicResponseSuccess = (listStoreNoticesPublicResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticesPublicResponseError = (listStoreNoticesPublicResponse404 | listStoreNoticesPublicResponse429) & {
+  headers: Headers;
+};
+
+export type listStoreNoticesPublicResponse = (listStoreNoticesPublicResponseSuccess | listStoreNoticesPublicResponseError)
+
+export const getListStoreNoticesPublicUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/browse/stores/${storeId}/notices`
+}
+
+/**
+ * @summary Novidades no ar na página da loja (7 dias)
+ */
+export const listStoreNoticesPublic = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticesPublicResponse> => {
+
+  return apiFetch<listStoreNoticesPublicResponse>(getListStoreNoticesPublicUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticePublicResponse200 = {
+  data: PublicStoreNotice
+  status: 200
+}
+
+export type getStoreNoticePublicResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticePublicResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type getStoreNoticePublicResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getStoreNoticePublicResponseSuccess = (getStoreNoticePublicResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticePublicResponseError = (getStoreNoticePublicResponse404 | getStoreNoticePublicResponse410 | getStoreNoticePublicResponse429) & {
+  headers: Headers;
+};
+
+export type getStoreNoticePublicResponse = (getStoreNoticePublicResponseSuccess | getStoreNoticePublicResponseError)
+
+export const getGetStoreNoticePublicUrl = (noticeId: string,) => {
+
+
+
+
+  return `/v1/browse/notices/${noticeId}`
+}
+
+/**
+ * Push: `data = { type: 'store_notice', storeId, noticeId }`. 410 `NOTICE_REMOVED` se foi apagado, removido ou venceu.
+ * @summary Um aviso (destino do toque no push)
+ */
+export const getStoreNoticePublic = async (noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticePublicResponse> => {
+
+  return apiFetch<getStoreNoticePublicResponse>(getGetStoreNoticePublicUrl(noticeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeQuotaResponse200 = {
+  data: NoticeQuota
+  status: 200
+}
+
+export type getStoreNoticeQuotaResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeQuotaResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeQuotaResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticeQuotaResponseSuccess = (getStoreNoticeQuotaResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeQuotaResponseError = (getStoreNoticeQuotaResponse401 | getStoreNoticeQuotaResponse403 | getStoreNoticeQuotaResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeQuotaResponse = (getStoreNoticeQuotaResponseSuccess | getStoreNoticeQuotaResponseError)
+
+export const getGetStoreNoticeQuotaUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notice-quota`
+}
+
+/**
+ * Só o dono (403 para funcionário, 404 para outra loja). Os contadores são os do dia em que um envio feito agora sairia (`referenceDay`: hoje, ou amanhã depois das 20h).
+ * @summary Contadores de avisos da loja (restam X de A no dia, semana e mês)
+ */
+export const getStoreNoticeQuota = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeQuotaResponse> => {
+
+  return apiFetch<getStoreNoticeQuotaResponse>(getGetStoreNoticeQuotaUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listStoreFollowersResponse200 = {
+  data: StoreFollowerPage
+  status: 200
+}
+
+export type listStoreFollowersResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreFollowersResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreFollowersResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreFollowersResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreFollowersResponseSuccess = (listStoreFollowersResponse200) & {
+  headers: Headers;
+};
+export type listStoreFollowersResponseError = (listStoreFollowersResponse400 | listStoreFollowersResponse401 | listStoreFollowersResponse403 | listStoreFollowersResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreFollowersResponse = (listStoreFollowersResponseSuccess | listStoreFollowersResponseError)
+
+export const getListStoreFollowersUrl = (storeId: string,
+    params?: ListStoreFollowersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/followers?${stringifiedParams}` : `/v1/stores/${storeId}/followers`
+}
+
+/**
+ * Só o dono. Nenhum sobrenome, contato, endereço ou identificador de conta. Sem exportação.
+ * @summary Quem ativou os avisos: só primeiro nome e bairro (WB-418)
+ */
+export const listStoreFollowers = async (storeId: string,
+    params?: ListStoreFollowersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreFollowersResponse> => {
+
+  return apiFetch<listStoreFollowersResponse>(getListStoreFollowersUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listStoreNoticesResponse200 = {
+  data: StoreNoticePage
+  status: 200
+}
+
+export type listStoreNoticesResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreNoticesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreNoticesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreNoticesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listStoreNoticesResponseSuccess = (listStoreNoticesResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticesResponseError = (listStoreNoticesResponse400 | listStoreNoticesResponse401 | listStoreNoticesResponse403 | listStoreNoticesResponse404) & {
+  headers: Headers;
+};
+
+export type listStoreNoticesResponse = (listStoreNoticesResponseSuccess | listStoreNoticesResponseError)
+
+export const getListStoreNoticesUrl = (storeId: string,
+    params?: ListStoreNoticesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/stores/${storeId}/notices?${stringifiedParams}` : `/v1/stores/${storeId}/notices`
+}
+
+/**
+ * @summary Histórico de avisos da loja, inclusive apagados
+ */
+export const listStoreNotices = async (storeId: string,
+    params?: ListStoreNoticesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticesResponse> => {
+
+  return apiFetch<listStoreNoticesResponse>(getListStoreNoticesUrl(storeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type publishStoreNoticeResponse201 = {
+  data: StoreNotice
+  status: 201
+}
+
+export type publishStoreNoticeResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type publishStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type publishStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type publishStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type publishStoreNoticeResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type publishStoreNoticeResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type publishStoreNoticeResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type publishStoreNoticeResponseSuccess = (publishStoreNoticeResponse201) & {
+  headers: Headers;
+};
+export type publishStoreNoticeResponseError = (publishStoreNoticeResponse400 | publishStoreNoticeResponse401 | publishStoreNoticeResponse403 | publishStoreNoticeResponse404 | publishStoreNoticeResponse409 | publishStoreNoticeResponse422 | publishStoreNoticeResponse429) & {
+  headers: Headers;
+};
+
+export type publishStoreNoticeResponse = (publishStoreNoticeResponseSuccess | publishStoreNoticeResponseError)
+
+export const getPublishStoreNoticeUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices`
+}
+
+/**
+ * Só o dono; `Idempotency-Key` obrigatória. `channel: push` avisa os seguidores: 1 envio = 1 unidade no dia, na semana e no mês, dentro da janela 9h-20h (fora dela `status: scheduled`). `channel: page` só publica na página e não consome. Sem seguidor, `push` vira publicação na página (`page_only`, não conta).
+ * Erros (nada é consumido): 400 `text` (vazio, mais de 120, link ou telefone); 409 `NOTICE_PUSH_DISABLED` (desligado pelo admin ou limite zero), `NOTICE_LIMIT_REACHED` (com `exhausted` e `releasesAt`), `STORE_NOT_ACTIVE`, `IDEMPOTENCY_KEY_REUSED`; 422 `OFFER_TERMS_REQUIRED` no 1º aviso sem `acceptOfferTerms: true`, `MEDIA_NOT_USABLE`; 429 (20 publicações por dia).
+ * @summary Publicar e, se escolhido, enviar aos seguidores (WB-414)
+ */
+export const publishStoreNotice = async (storeId: string,
+    publishNoticeRequest: PublishNoticeRequest, options?: Parameters<typeof apiFetch>[1]): Promise<publishStoreNoticeResponse> => {
+
+  return apiFetch<publishStoreNoticeResponse>(getPublishStoreNoticeUrl(storeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(publishNoticeRequest)
+  }
+);}
+
+
+
+export type cancelStoreNoticeResponse200 = {
+  data: StoreNotice
+  status: 200
+}
+
+export type cancelStoreNoticeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type cancelStoreNoticeResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type cancelStoreNoticeResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type cancelStoreNoticeResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type cancelStoreNoticeResponseSuccess = (cancelStoreNoticeResponse200) & {
+  headers: Headers;
+};
+export type cancelStoreNoticeResponseError = (cancelStoreNoticeResponse401 | cancelStoreNoticeResponse403 | cancelStoreNoticeResponse404 | cancelStoreNoticeResponse409) & {
+  headers: Headers;
+};
+
+export type cancelStoreNoticeResponse = (cancelStoreNoticeResponseSuccess | cancelStoreNoticeResponseError)
+
+export const getCancelStoreNoticeUrl = (storeId: string,
+    noticeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices/${noticeId}/cancel`
+}
+
+/**
+ * 409 `NOTICE_NOT_CANCELLABLE` se já saiu. Idempotente.
+ * @summary Cancelar envio agendado (devolve o limite)
+ */
+export const cancelStoreNotice = async (storeId: string,
+    noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<cancelStoreNoticeResponse> => {
+
+  return apiFetch<cancelStoreNoticeResponse>(getCancelStoreNoticeUrl(storeId,noticeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type removeStoreNoticeByStoreResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeStoreNoticeByStoreResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type removeStoreNoticeByStoreResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type removeStoreNoticeByStoreResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type removeStoreNoticeByStoreResponseSuccess = (removeStoreNoticeByStoreResponse204) & {
+  headers: Headers;
+};
+export type removeStoreNoticeByStoreResponseError = (removeStoreNoticeByStoreResponse401 | removeStoreNoticeByStoreResponse403 | removeStoreNoticeByStoreResponse404) & {
+  headers: Headers;
+};
+
+export type removeStoreNoticeByStoreResponse = (removeStoreNoticeByStoreResponseSuccess | removeStoreNoticeByStoreResponseError)
+
+export const getRemoveStoreNoticeByStoreUrl = (storeId: string,
+    noticeId: string,) => {
+
+
+
+
+  return `/v1/stores/${storeId}/notices/${noticeId}`
+}
+
+/**
+ * @summary Apagar da loja (o histórico fica; enviado continua contando)
+ */
+export const removeStoreNoticeByStore = async (storeId: string,
+    noticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<removeStoreNoticeByStoreResponse> => {
+
+  return apiFetch<removeStoreNoticeByStoreResponse>(getRemoveStoreNoticeByStoreUrl(storeId,noticeId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeDefaultsResponse200 = {
+  data: NoticeDefaults
+  status: 200
+}
+
+export type getStoreNoticeDefaultsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeDefaultsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeDefaultsResponseSuccess = (getStoreNoticeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeDefaultsResponseError = (getStoreNoticeDefaultsResponse401 | getStoreNoticeDefaultsResponse403) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeDefaultsResponse = (getStoreNoticeDefaultsResponseSuccess | getStoreNoticeDefaultsResponseError)
+
+export const getGetStoreNoticeDefaultsUrl = () => {
+
+
+
+
+  return `/v1/admin/store-notices/defaults`
+}
+
+/**
+ * @summary Padrão para lojas novas, teto por cliente e histórico
+ */
+export const getStoreNoticeDefaults = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeDefaultsResponse> => {
+
+  return apiFetch<getStoreNoticeDefaultsResponse>(getGetStoreNoticeDefaultsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type setStoreNoticeDefaultsResponse200 = {
+  data: NoticeDefaults
+  status: 200
+}
+
+export type setStoreNoticeDefaultsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type setStoreNoticeDefaultsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setStoreNoticeDefaultsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setStoreNoticeDefaultsResponseSuccess = (setStoreNoticeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type setStoreNoticeDefaultsResponseError = (setStoreNoticeDefaultsResponse400 | setStoreNoticeDefaultsResponse401 | setStoreNoticeDefaultsResponse403) & {
+  headers: Headers;
+};
+
+export type setStoreNoticeDefaultsResponse = (setStoreNoticeDefaultsResponseSuccess | setStoreNoticeDefaultsResponseError)
+
+export const getSetStoreNoticeDefaultsUrl = () => {
+
+
+
+
+  return `/v1/admin/store-notices/defaults`
+}
+
+/**
+ * 400 se dia > semana ou semana > mês. Auditado.
+ * @summary Mudar o padrão (as lojas atuais não mudam)
+ */
+export const setStoreNoticeDefaults = async (noticeLimitValues: NoticeLimitValues, options?: Parameters<typeof apiFetch>[1]): Promise<setStoreNoticeDefaultsResponse> => {
+
+  return apiFetch<setStoreNoticeDefaultsResponse>(getSetStoreNoticeDefaultsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(noticeLimitValues)
+  }
+);}
+
+
+
+export type listStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeList
+  status: 200
+}
+
+export type listStoreNoticeSettingsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listStoreNoticeSettingsResponseSuccess = (listStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type listStoreNoticeSettingsResponseError = (listStoreNoticeSettingsResponse400 | listStoreNoticeSettingsResponse401 | listStoreNoticeSettingsResponse403) & {
+  headers: Headers;
+};
+
+export type listStoreNoticeSettingsResponse = (listStoreNoticeSettingsResponseSuccess | listStoreNoticeSettingsResponseError)
+
+export const getListStoreNoticeSettingsUrl = (params?: ListStoreNoticeSettingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/store-notices/stores?${stringifiedParams}` : `/v1/admin/store-notices/stores`
+}
+
+/**
+ * Lojas aprovadas e suspensas, por nome.
+ * @summary Notificações das lojas: situação, uso, limites e inscritos (DEC-149)
+ */
+export const listStoreNoticeSettings = async (params?: ListStoreNoticeSettingsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listStoreNoticeSettingsResponse> => {
+
+  return apiFetch<listStoreNoticeSettingsResponse>(getListStoreNoticeSettingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeDetail
+  status: 200
+}
+
+export type getStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getStoreNoticeSettingsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getStoreNoticeSettingsResponseSuccess = (getStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type getStoreNoticeSettingsResponseError = (getStoreNoticeSettingsResponse401 | getStoreNoticeSettingsResponse403 | getStoreNoticeSettingsResponse404) & {
+  headers: Headers;
+};
+
+export type getStoreNoticeSettingsResponse = (getStoreNoticeSettingsResponseSuccess | getStoreNoticeSettingsResponseError)
+
+export const getGetStoreNoticeSettingsUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/store-notices/stores/${storeId}`
+}
+
+/**
+ * @summary Detalhe da loja: limites, uso, envios e alterações
+ */
+export const getStoreNoticeSettings = async (storeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getStoreNoticeSettingsResponse> => {
+
+  return apiFetch<getStoreNoticeSettingsResponse>(getGetStoreNoticeSettingsUrl(storeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateStoreNoticeSettingsResponse200 = {
+  data: AdminStoreNoticeDetail
+  status: 200
+}
+
+export type updateStoreNoticeSettingsResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updateStoreNoticeSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateStoreNoticeSettingsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateStoreNoticeSettingsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateStoreNoticeSettingsResponseSuccess = (updateStoreNoticeSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateStoreNoticeSettingsResponseError = (updateStoreNoticeSettingsResponse400 | updateStoreNoticeSettingsResponse401 | updateStoreNoticeSettingsResponse403 | updateStoreNoticeSettingsResponse404) & {
+  headers: Headers;
+};
+
+export type updateStoreNoticeSettingsResponse = (updateStoreNoticeSettingsResponseSuccess | updateStoreNoticeSettingsResponseError)
+
+export const getUpdateStoreNoticeSettingsUrl = (storeId: string,) => {
+
+
+
+
+  return `/v1/admin/store-notices/stores/${storeId}`
+}
+
+/**
+ * Vale na hora. Inteiros de 0 a 999; dia <= semana <= mês (400 aponta o campo). Desligar bloqueia só o push.
+ * @summary Ligar, desligar e mudar limites (só super admin, auditado)
+ */
+export const updateStoreNoticeSettings = async (storeId: string,
+    updateStoreNoticeSettingsBody: UpdateStoreNoticeSettingsBody, options?: Parameters<typeof apiFetch>[1]): Promise<updateStoreNoticeSettingsResponse> => {
+
+  return apiFetch<updateStoreNoticeSettingsResponse>(getUpdateStoreNoticeSettingsUrl(storeId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateStoreNoticeSettingsBody)
+  }
+);}
+
+
+
+export type getPromoPageResponse200 = {
+  data: PromoPage
+  status: 200
+}
+
+export type getPromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getPromoPageResponse410 = {
+  data: GoneResponse
+  status: 410
+}
+
+export type getPromoPageResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getPromoPageResponseSuccess = (getPromoPageResponse200) & {
+  headers: Headers;
+};
+export type getPromoPageResponseError = (getPromoPageResponse404 | getPromoPageResponse410 | getPromoPageResponse429) & {
+  headers: Headers;
+};
+
+export type getPromoPageResponse = (getPromoPageResponseSuccess | getPromoPageResponseError)
+
+export const getGetPromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/promo-pages/${pageId}`
+}
+
+/**
+ * Só itens disponíveis agora, na ordem do admin. 410 `PROMO_ENDED` ("Essa promoção acabou") fora do período, desativada ou sem item disponível.
+ * @summary Página de promoção (WB-412), preço vigente
+ */
+export const getPromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getPromoPageResponse> => {
+
+  return apiFetch<getPromoPageResponse>(getGetPromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listPromoPagesResponse200 = {
+  data: AdminPromoPageList
+  status: 200
+}
+
+export type listPromoPagesResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type listPromoPagesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPromoPagesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listPromoPagesResponseSuccess = (listPromoPagesResponse200) & {
+  headers: Headers;
+};
+export type listPromoPagesResponseError = (listPromoPagesResponse400 | listPromoPagesResponse401 | listPromoPagesResponse403) & {
+  headers: Headers;
+};
+
+export type listPromoPagesResponse = (listPromoPagesResponseSuccess | listPromoPagesResponseError)
+
+export const getListPromoPagesUrl = (params?: ListPromoPagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/promo-pages?${stringifiedParams}` : `/v1/admin/promo-pages`
+}
+
+/**
+ * @summary Páginas de promoção
+ */
+export const listPromoPages = async (params?: ListPromoPagesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPromoPagesResponse> => {
+
+  return apiFetch<listPromoPagesResponse>(getListPromoPagesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createPromoPageResponse201 = {
+  data: AdminPromoPage
+  status: 201
+}
+
+export type createPromoPageResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type createPromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createPromoPageResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type createPromoPageResponseSuccess = (createPromoPageResponse201) & {
+  headers: Headers;
+};
+export type createPromoPageResponseError = (createPromoPageResponse400 | createPromoPageResponse401 | createPromoPageResponse403 | createPromoPageResponse422) & {
+  headers: Headers;
+};
+
+export type createPromoPageResponse = (createPromoPageResponseSuccess | createPromoPageResponseError)
+
+export const getCreatePromoPageUrl = () => {
+
+
+
+
+  return `/v1/admin/promo-pages`
+}
+
+/**
+ * A imagem é um upload `banner` (2:1). 400 sem título ou item, fim antes do início ou item inexistente. Auditado.
+ * @summary Criar página (até 20 lojas e 50 produtos)
+ */
+export const createPromoPage = async (createPromoPageRequest: CreatePromoPageRequest, options?: Parameters<typeof apiFetch>[1]): Promise<createPromoPageResponse> => {
+
+  return apiFetch<createPromoPageResponse>(getCreatePromoPageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createPromoPageRequest)
+  }
+);}
+
+
+
+export type getAdminPromoPageResponse200 = {
+  data: AdminPromoPage
+  status: 200
+}
+
+export type getAdminPromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAdminPromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAdminPromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getAdminPromoPageResponseSuccess = (getAdminPromoPageResponse200) & {
+  headers: Headers;
+};
+export type getAdminPromoPageResponseError = (getAdminPromoPageResponse401 | getAdminPromoPageResponse403 | getAdminPromoPageResponse404) & {
+  headers: Headers;
+};
+
+export type getAdminPromoPageResponse = (getAdminPromoPageResponseSuccess | getAdminPromoPageResponseError)
+
+export const getGetAdminPromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Uma página, com a disponibilidade de cada item
+ */
+export const getAdminPromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getAdminPromoPageResponse> => {
+
+  return apiFetch<getAdminPromoPageResponse>(getGetAdminPromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updatePromoPageResponse200 = {
+  data: AdminPromoPage
+  status: 200
+}
+
+export type updatePromoPageResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type updatePromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updatePromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updatePromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updatePromoPageResponse422 = {
+  data: UnprocessableResponse
+  status: 422
+}
+
+export type updatePromoPageResponseSuccess = (updatePromoPageResponse200) & {
+  headers: Headers;
+};
+export type updatePromoPageResponseError = (updatePromoPageResponse400 | updatePromoPageResponse401 | updatePromoPageResponse403 | updatePromoPageResponse404 | updatePromoPageResponse422) & {
+  headers: Headers;
+};
+
+export type updatePromoPageResponse = (updatePromoPageResponseSuccess | updatePromoPageResponseError)
+
+export const getUpdatePromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Editar a página (`items` substitui a lista)
+ */
+export const updatePromoPage = async (pageId: string,
+    updatePromoPageRequest: UpdatePromoPageRequest, options?: Parameters<typeof apiFetch>[1]): Promise<updatePromoPageResponse> => {
+
+  return apiFetch<updatePromoPageResponse>(getUpdatePromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updatePromoPageRequest)
+  }
+);}
+
+
+
+export type deletePromoPageResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePromoPageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePromoPageResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type deletePromoPageResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type deletePromoPageResponseSuccess = (deletePromoPageResponse204) & {
+  headers: Headers;
+};
+export type deletePromoPageResponseError = (deletePromoPageResponse401 | deletePromoPageResponse403 | deletePromoPageResponse404) & {
+  headers: Headers;
+};
+
+export type deletePromoPageResponse = (deletePromoPageResponseSuccess | deletePromoPageResponseError)
+
+export const getDeletePromoPageUrl = (pageId: string,) => {
+
+
+
+
+  return `/v1/admin/promo-pages/${pageId}`
+}
+
+/**
+ * @summary Excluir (banners que apontavam para ela saem do carrossel)
+ */
+export const deletePromoPage = async (pageId: string, options?: Parameters<typeof apiFetch>[1]): Promise<deletePromoPageResponse> => {
+
+  return apiFetch<deletePromoPageResponse>(getDeletePromoPageUrl(pageId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getTestSummaryReportResponse200 = {
+  data: TestSummaryReport
+  status: 200
+}
+
+export type getTestSummaryReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type getTestSummaryReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getTestSummaryReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getTestSummaryReportResponseSuccess = (getTestSummaryReportResponse200) & {
+  headers: Headers;
+};
+export type getTestSummaryReportResponseError = (getTestSummaryReportResponse400 | getTestSummaryReportResponse401 | getTestSummaryReportResponse403) & {
+  headers: Headers;
+};
+
+export type getTestSummaryReportResponse = (getTestSummaryReportResponseSuccess | getTestSummaryReportResponseError)
+
+export const getGetTestSummaryReportUrl = (params: GetTestSummaryReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/reports/test-summary?${stringifiedParams}` : `/v1/admin/reports/test-summary`
+}
+
+/**
+ * Pedidos criados no período (Brasília, até 366 dias). Comissão simulada só de pedidos entregues, já descontadas as devoluções.
+ * @summary Números do teste por loja (WB-405), sem dado pessoal de cliente
+ */
+export const getTestSummaryReport = async (params: GetTestSummaryReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<getTestSummaryReportResponse> => {
+
+  return apiFetch<getTestSummaryReportResponse>(getGetTestSummaryReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type exportTestSummaryReportResponse200 = {
+  data: string
+  status: 200
+}
+
+export type exportTestSummaryReportResponse400 = {
+  data: ValidationErrorResponse
+  status: 400
+}
+
+export type exportTestSummaryReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type exportTestSummaryReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type exportTestSummaryReportResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type exportTestSummaryReportResponseSuccess = (exportTestSummaryReportResponse200) & {
+  headers: Headers;
+};
+export type exportTestSummaryReportResponseError = (exportTestSummaryReportResponse400 | exportTestSummaryReportResponse401 | exportTestSummaryReportResponse403 | exportTestSummaryReportResponse429) & {
+  headers: Headers;
+};
+
+export type exportTestSummaryReportResponse = (exportTestSummaryReportResponseSuccess | exportTestSummaryReportResponseError)
+
+export const getExportTestSummaryReportUrl = (params: ExportTestSummaryReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/admin/reports/test-summary.csv?${stringifiedParams}` : `/v1/admin/reports/test-summary.csv`
+}
+
+/**
+ * @summary CSV dos números do teste (auditado, sem dado pessoal)
+ */
+export const exportTestSummaryReport = async (params: ExportTestSummaryReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<exportTestSummaryReportResponse> => {
+
+  return apiFetch<exportTestSummaryReportResponse>(getExportTestSummaryReportUrl(params),
   {
     ...options,
     method: 'GET'

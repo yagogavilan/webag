@@ -152,6 +152,8 @@ export class AdminStoresService {
     try {
       const { store } = await this.decide(storeId, admin, 'in_review', 'approved', ctx, async (tx, before) => {
         await this.assertDocumentsReviewed(tx, before, admin);
+        // DEC-157: sem coordenada a loja não aparece em busca nenhuma; aprovação bloqueada até confirmar o ponto.
+        if (before.lat === null || before.lng === null) throw errors.conflict('STORE_LOCATION_MISSING', 'Loja sem localização', 'Confirme a latitude e a longitude da loja antes de aprovar.');
         return { approvedAt: before.approvedAt ?? new Date(), suspendedAt: null, suspensionReason: null };
       });
       await this.notify(store, 'approved');
@@ -216,6 +218,20 @@ export class AdminStoresService {
     const { store } = await this.decide(storeId, admin, 'suspended', 'approved', ctx, () => Promise.resolve({ suspendedAt: null, suspensionReason: null }));
     await this.notify(store, 'reactivated');
     return store;
+  }
+
+  /** WB-421 C2: o admin informa o ponto da loja (sem geocodificador pago), com motivo auditado e conferência de região. */
+  async setLocation(storeId: string, input: { lat: number; lng: number; reason: string }, ctx: RequestContext): Promise<{ storeId: string; lat: number; lng: number }> {
+    await this.storesService.assertInRegion(input, 'lat');
+    await this.db.transaction(async (tx) => {
+      const [before] = await tx.select().from(stores).where(eq(stores.id, storeId)).for('no key update');
+      if (!before) throw errors.notFound('Loja não encontrada.');
+      if (!before.addressCep) throw errors.unprocessable('STORE_ADDRESS_MISSING', 'Loja sem endereço', { detail: 'A loja precisa salvar o endereço antes do ponto.' });
+      await tx.update(stores).set({ lat: input.lat, lng: input.lng, locationSource: 'admin', version: sql`${stores.version} + 1`, updatedAt: new Date() }).where(eq(stores.id, storeId));
+      await this.audit.record(tx, ctx, { action: 'store.location_set', targetType: 'store', targetId: storeId, storeId, reason: input.reason, before: { lat: before.lat, lng: before.lng, source: before.locationSource }, after: { lat: input.lat, lng: input.lng, source: 'admin' } });
+    });
+    await this.storefront.storeChanged(storeId);
+    return { storeId, lat: input.lat, lng: input.lng };
   }
 
   /** Alteração de nome/documento pendente (R-23): aprova ou descarta; a loja continuou vendendo com os dados antigos. */

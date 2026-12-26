@@ -67,6 +67,8 @@ export interface MerchantStore {
   address: StoreAddress | null;
   documents: StoreDocument[];
   payout: { status: PayoutStatus; maskedAccount: string | null; simulated: boolean };
+  /** v1.2 (ADR-021): teste sem pagamento no app. Sem conta de recebimento, entrega pela loja e comissão simulada. */
+  direct?: boolean;
   submittedAt: string | null;
   decisionReason: string | null;
   corrections: Correction[];
@@ -155,6 +157,7 @@ interface ApiStore {
   role?: 'owner' | 'staff';
   /** Hoje só o dono recebe a lista; quando a API devolver a do funcionário, o painel passa a usá-la. */
   permissions?: string[];
+  paymentAccountRequired?: boolean;
   /** Comissão efetiva da loja (%), quando a API a devolve. Pendência de contrato: sem ela o "Você recebe" fica indisponível. */
   commissionPct?: number | null;
   providerFeePct?: { pix: number; card: number } | null;
@@ -163,6 +166,7 @@ interface ApiStore {
 interface ApiOnboarding {
   missing: { field: string; message: string }[];
   paymentAccount: unknown;
+  paymentAccountRequired?: boolean;
 }
 interface ApiPaymentView {
   connected: boolean;
@@ -210,6 +214,7 @@ async function loadStore(): Promise<MerchantStore | null> {
   ]);
   const view = { ...store, ...(full ?? {}) };
   const payout: MerchantStore['payout'] = payment?.connected ? { status: payment.status === 'under_review' ? 'under_review' : 'connected', maskedAccount: payment.holderDocumentMasked ? `Titular ${payment.holderDocumentMasked}` : null, simulated: payment.provider === 'fake' } : { status: 'not_connected', maskedAccount: null, simulated: false };
+  const direct = (view.paymentAccountRequired ?? onboarding?.paymentAccountRequired) === false;
   const missing = onboarding?.missing ?? [];
   const lastDocs = (documents?.data ?? []).filter((doc) => doc.current && DOCUMENT_KINDS.includes(doc.kind));
   return {
@@ -218,8 +223,10 @@ async function loadStore(): Promise<MerchantStore | null> {
     role: owner ? 'owner' : 'staff',
     permissions: store.permissions ?? [],
     commissionPct: store.commissionPct ?? null,
-    providerFeePct: store.providerFeePct ?? null,
-    step: stepsDone(missing, payout.status === 'connected', true),
+    // Sem pagamento no app não há tarifa de provedor.
+    providerFeePct: direct ? null : (store.providerFeePct ?? null),
+    direct,
+    step: stepsDone(missing, direct || payout.status === 'connected', true),
     legalType: view.documentType,
     document: view.document,
     legalName: view.legalName,
@@ -285,7 +292,7 @@ export const merchantApi = {
     return loadStore();
   },
   cep: (cep: string) => apiRequest<CepResult>('lojista', `cep/${cep}`),
-  createUpload: (body: { storeId: string; purpose: 'store_document' | 'store_logo' | 'store_cover' | 'product_image'; contentType: string; sizeBytes: number }) =>
+  createUpload: (body: { storeId: string; purpose: 'store_document' | 'store_logo' | 'store_cover' | 'product_image' | 'store_notice'; contentType: string; sizeBytes: number }) =>
     apiRequest<{ id: string; upload: { url: string; fields: Record<string, string> } }>('lojista', 'uploads', { method: 'POST', body }).then((created): UploadPolicy => ({ uploadId: created.id, url: created.upload.url, fields: created.upload.fields })),
   completeUpload: (uploadId: string) => apiRequest<{ id: string; status: string; urls: Record<string, string> | null; rejectionReason: string | null }>('lojista', `uploads/${uploadId}/complete`, { method: 'POST' }),
   attachDocument: (storeId: string, kind: DocumentKind, uploadId: string) => apiRequest<void>('lojista', `stores/${storeId}/documents`, { method: 'POST', body: { kind, uploadId } }),

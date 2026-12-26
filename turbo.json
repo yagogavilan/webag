@@ -43,6 +43,7 @@
         "E2E_DEPS",
         "DATABASE_URL",
         "REDIS_URL",
+        "REQUIRE_DB_ROLES",
         "CI"
       ]
     },

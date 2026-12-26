@@ -84,6 +84,7 @@ export function storeHandlers(store: MerchantStore | null): Handler[] {
     decisionReason: store.decisionReason,
     createdAt: store.updatedAt,
     settings: { hours: store.hasHours ? [{ weekday: 1, intervals: [{ start: '09:00', end: '18:00' }] }] : [] },
+    ...(store.direct ? { paymentAccountRequired: false } : {}),
   };
   const base = `/api/proxy/lojista/stores`;
   return [

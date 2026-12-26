@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Order } from '@webag/shared';
-import { askOrderCancel, cancelMyOrder, cancelOrderForDelay, fetchOrders, type OrderScope } from '../../api/orders-api';
+import { askNoShowReview, askOrderCancel, cancelMyOrder, cancelOrderForDelay, fetchOrders, type OrderScope } from '../../api/orders-api';
 import { useSession } from '../../api/session';
 import { orderKey } from '../checkout/hooks';
 
@@ -54,5 +54,14 @@ export function useCancelForDelay(orderId: string) {
       client.setQueryData(orderKey(orderId), order);
       void client.invalidateQueries({ queryKey: ['orders', 'list'] });
     },
+  });
+}
+
+/** Pedir revisão da falta registrada. O servidor devolve o pedido atualizado (com `reviewRequestedAt`). */
+export function useNoShowReview(orderId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (message?: string) => askNoShowReview(orderId, message),
+    onSuccess: (order: Order) => client.setQueryData(orderKey(orderId), order),
   });
 }

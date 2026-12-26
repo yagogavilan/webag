@@ -1,17 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../platform/auth/decorators.js';
 import { DRIZZLE, type Db, type Tx } from '../../platform/database/database.module.js';
 import { AppError, errors } from '../../platform/http/app-error.js';
 import { decodeCursor, encodeCursor, parseLimit, timestampCursorBefore, timestampOrderDesc, type Page } from '../../platform/http/pagination.js';
 import { REDIS } from '../../platform/redis/redis.module.js';
+import { ParametersService } from '../admin/index.js';
 import { users } from '../identity/db/schema.js';
 import { couriers, DeliveriesService } from '../logistics/index.js';
 import { etaOfOrder, readyByAtOf } from './domain/eta-view.js';
 import { orderCancelRequests, orderEvents, orderItems, orders } from './db/schema.js';
 import { nextStatuses, type OrderStatus } from './domain/state.js';
 import type { OrderEvent } from './order-events.bus.js';
+import { directResultCents, orderCommissionPct, simulatedCommissionCents } from '../finance/index.js';
 import { OrdersService, type OrderRow } from './orders.service.js';
 
 const PICKUP_CODE_MAX_FAILS = 5;
@@ -29,8 +31,8 @@ type Money = { amount: number; currency: 'BRL' };
 const money = (amount: number): Money => ({ amount, currency: 'BRL' });
 
 /** Ações da loja por estado (RN-07/RN-08): é o que o painel mostra como botões. */
-export function storeActions(order: Pick<OrderRow, 'status' | 'mode'>, deliveryStatus: string | null = null): StoreAction[] {
-  const next = new Set(nextStatuses(order.status, 'store', order.mode));
+export function storeActions(order: Pick<OrderRow, 'status' | 'mode'> & Partial<Pick<OrderRow, 'deliveryBy'>>, deliveryStatus: string | null = null): StoreAction[] {
+  const next = new Set(nextStatuses(order.status, 'store', order.mode, order.deliveryBy));
   // WB-229 C6: "voltar para separação" só enquanto a corrida está sem motoboy.
   if (order.status === 'ready_for_collection' && deliveryStatus !== null && deliveryStatus !== 'ready_for_collection') next.delete('in_preparation');
   const actions: StoreAction[] = [];
@@ -63,6 +65,7 @@ export class StoreOrdersService {
     private readonly orders: OrdersService,
     private readonly deliveries: DeliveriesService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly params: ParametersService,
   ) {}
 
   /**
@@ -82,7 +85,7 @@ export class StoreOrdersService {
     const count = await this.redis.incr(key).catch(() => 0);
     if (count === 1) await this.redis.expire(key, PICKUP_CODE_LOCK_SECONDS).catch(() => undefined);
     if (count >= PICKUP_CODE_MAX_FAILS) await this.orders.raiseAlert('pickup_code_locked', { orderId });
-    throw errors.unprocessable('PICKUP_CODE_INVALID', 'Código de retirada inválido', { detail: 'Confira o código de 4 dígitos com o cliente.' });
+    throw errors.unprocessable('PICKUP_CODE_INVALID', 'Código inválido', { detail: 'Confira o código de 4 dígitos que aparece no app do cliente.' });
   }
 
   // =================================================================== leitura
@@ -128,6 +131,8 @@ export class StoreOrdersService {
         number: order.number,
         status: order.status,
         mode: order.mode,
+        settlement: order.settlement,
+        deliveryBy: order.deliveryBy,
         createdAt: order.createdAt.toISOString(),
         paidAt: order.paidAt?.toISOString() ?? null,
         acceptDeadlineAt: order.status === 'received' ? (order.acceptDeadlineAt?.toISOString() ?? null) : null,
@@ -137,6 +142,9 @@ export class StoreOrdersService {
         itemCount: rows.reduce((n, i) => n + i.quantity, 0),
         firstItemName: rows[0]?.name ?? '',
         total: showValues ? money(order.totalCents) : null,
+        /** DEC-160: comissão do pedido (no direto, a simulada que sobrou das devoluções); nula sem `sales_values`. */
+        commission: showValues ? money(order.settlement === 'direct' ? simulatedCommissionCents(order) : order.commissionCents) : null,
+        commissionSimulated: order.settlement === 'direct',
         // Na visão do admin (WB-352) o visualizador não age: sempre vazio.
         allowedActions: mode === 'view_as' ? [] : storeActions(order),
       };
@@ -173,6 +181,8 @@ export class StoreOrdersService {
         number: order.number,
         status: order.status,
         mode: order.mode,
+        settlement: order.settlement,
+        deliveryBy: order.deliveryBy,
         createdAt: order.createdAt.toISOString(),
         paidAt: order.paidAt?.toISOString() ?? null,
         acceptedAt: order.acceptedAt?.toISOString() ?? null,
@@ -195,6 +205,8 @@ export class StoreOrdersService {
       number: order.number,
       status: order.status,
       mode: order.mode,
+      settlement: order.settlement,
+      deliveryBy: order.deliveryBy,
       createdAt: order.createdAt.toISOString(),
       paidAt: order.paidAt?.toISOString() ?? null,
       acceptedAt: order.acceptedAt?.toISOString() ?? null,
@@ -203,14 +215,15 @@ export class StoreOrdersService {
       readyByAt: readyByAtOf(order),
       /** BUG-015: pedido de cancelamento do cliente (em separação) e a decisão; nulo se nunca houve. */
       cancelRequest,
-      customer: { firstName: firstName(customer?.name), phone: active && order.mode === 'delivery' ? (customer?.phone ?? null) : null },
+      // Sem pagamento no app, o telefone vem também na retirada: é como a loja confirma que o pedido é de verdade (WB-400 C3).
+      customer: { firstName: firstName(customer?.name), phone: active && (order.mode === 'delivery' || order.settlement === 'direct') ? (customer?.phone ?? null) : null },
       items: items.map((i) => ({ name: i.name, attributes: i.attributes, image: { urls: i.image }, quantity: i.quantity, unitPrice: showValues ? money(i.unitPriceCents) : null, lineTotal: showValues ? money(i.lineTotalCents) : null })),
       // DEC-072 (HIP-036 não vale; RN-14): o endereço do cliente só chega à loja com o pedido ATIVO; depois de concluído ou cancelado vai vazio.
       delivery: order.mode === 'delivery' && order.address ? { address: active ? order.address : {}, etaMinMinutes: order.etaMinMinutes, etaMaxMinutes: order.etaMaxMinutes, eta: etaOfOrder(order) } : null,
       // O código de retirada NUNCA é mostrado à loja: é o cliente quem o informa no balcão.
       pickup: order.mode === 'pickup' && order.pickup ? order.pickup : null,
       values: showValues
-        ? { subtotal: money(order.subtotalCents), delivery: money(order.deliveryFeeCents), storeDiscount: money(order.storeCouponCents), total: money(order.totalCents), commission: money(order.commissionCents), netBeforeProviderFee: money(finance.merchantNetBeforeProviderFeeCents ?? 0) }
+        ? { subtotal: money(order.subtotalCents), delivery: money(order.deliveryFeeCents), storeDiscount: money(order.storeCouponCents), total: money(order.totalCents), commission: money(order.commissionCents), netBeforeProviderFee: money(finance.merchantNetBeforeProviderFeeCents ?? 0), commissionPct: orderCommissionPct(items.map((i) => i.commissionPctBp), order.commissionCents, order.subtotalCents - order.storeCouponCents), commissionSimulated: order.settlement === 'direct', ...(order.settlement === 'direct' ? { commissionReturned: money(order.commissionReturnedCents), refunded: money(order.directRefundedCents), storeResult: money(directResultCents(order)) } : {}) }
         : null,
       couponCode: order.couponCode,
       timeline: events.map((e) => ({ status: e.toStatus, at: e.at.toISOString(), actor: e.actor, reason: e.reason })),
@@ -233,6 +246,8 @@ export class StoreOrdersService {
     return {
       number: order.number,
       mode: order.mode,
+      settlement: order.settlement,
+      deliveryBy: order.deliveryBy,
       createdAt: order.createdAt.toISOString(),
       customerFirstName: firstName(customer?.name),
       // DEC-072: sem pedido ativo a comanda não leva o endereço.
@@ -268,7 +283,7 @@ export class StoreOrdersService {
     });
   }
 
-  async advance(storeId: string, orderId: string, userId: string, to: 'in_preparation' | 'ready_for_collection' | 'ready_for_pickup' | 'delivered', pickupCode?: string, extra: { volumes?: number | undefined; note?: string | undefined } = {}): Promise<void> {
+  async advance(storeId: string, orderId: string, userId: string, to: 'in_preparation' | 'ready_for_collection' | 'ready_for_pickup' | 'out_for_delivery' | 'delivered', pickupCode?: string, extra: { volumes?: number | undefined; note?: string | undefined } = {}): Promise<void> {
     let ready: OrderRow | null = null;
     await this.act(storeId, orderId, userId, async (tx, order) => {
       if (to === 'ready_for_collection') {
@@ -283,8 +298,8 @@ export class StoreOrdersService {
         if (delivery && delivery.status !== 'ready_for_collection') throw errors.conflict('DELIVERY_ALREADY_ASSIGNED', 'Já há motoboy a caminho', 'Já há motoboy atribuído. Peça à Webag para desfazer.');
         if (delivery) await this.deliveries.cancelForOrderInTx(tx, order.id, 'Loja voltou o pedido para a separação', { id: userId, role: 'store' }, { ip: null, userAgent: null, requestId: null, deviceId: null, principal: null });
       }
-      if (to === 'delivered' && order.mode === 'pickup' && order.status !== 'delivered') {
-        // Retirada se conclui com o código que o CLIENTE informa no balcão (RN-07, SEC-067).
+      if (to === 'delivered' && (order.mode === 'pickup' || order.deliveryBy === 'store') && order.status !== 'delivered') {
+        // Retirada (e entrega da própria loja) se conclui com o código que o CLIENTE informa (RN-07, SEC-067, WB-402 C4).
         await this.assertPickupCode(order.id, order.pickupCode, pickupCode);
       }
       return { event: await this.orders.advance(tx, order, to, 'store', userId) };
@@ -317,12 +332,26 @@ export class StoreOrdersService {
     });
   }
 
-  async cancel(storeId: string, orderId: string, userId: string, reason: string): Promise<void> {
+  async cancel(storeId: string, orderId: string, userId: string, reason: string, customerAbsent = false): Promise<void> {
     await this.act(storeId, orderId, userId, async (tx, order) => {
       if (order.status === 'cancelled' && order.cancelledBy === 'store') return { event: null };
-      const { event, refund } = await this.orders.closeOrder(tx, order, 'cancelled', 'store', reason, userId);
+      // WB-402 C5 / RN-T09: "não havia ninguém" só numa entrega da loja que já saiu (o cliente não pode levar falta por outra coisa).
+      if (customerAbsent && !(order.deliveryBy === 'store' && order.status === 'out_for_delivery')) throw errors.conflict('CUSTOMER_ABSENT_NOT_APPLICABLE', 'Não dá para registrar cliente ausente agora', 'Só vale na entrega da própria loja, depois de "saiu para entrega".');
+      if (customerAbsent) await this.assertAbsenceAllowed(tx, order);
+      const { event, refund } = await this.orders.closeOrder(tx, order, 'cancelled', 'store', reason, userId, customerAbsent ? { noShow: 'nobody_home' } : {});
       return { event, refund };
     });
+  }
+
+  /** SEC-235: "cliente ausente" só depois de um tempo mínimo de entrega em curso e nunca depois de o cliente avisar que não recebeu. */
+  private async assertAbsenceAllowed(tx: Tx, order: OrderRow): Promise<void> {
+    if (order.notReceivedAt) throw errors.conflict('CUSTOMER_ABSENT_NOT_APPLICABLE', 'Não dá para registrar cliente ausente agora', 'O cliente avisou que não recebeu. Fale com o suporte.');
+    const minutes = await this.params.getNumber('cliente_ausente_espera_min');
+    const [left] = await tx.select({ at: orderEvents.at }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'out_for_delivery'))).orderBy(desc(orderEvents.id)).limit(1);
+    const availableAt = new Date((left?.at ?? new Date()).getTime() + minutes * 60_000);
+    if (availableAt.getTime() > Date.now()) {
+      throw errors.conflict('CUSTOMER_ABSENT_TOO_EARLY', 'Ainda é cedo para registrar cliente ausente', `Só é possível ${minutes} minutos depois de "saiu para entrega".`, { availableAt: availableAt.toISOString() });
+    }
   }
 }
 

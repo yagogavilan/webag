@@ -8,6 +8,7 @@ import type { Env } from '../../platform/config/env.js';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
 import { decodeCursor, encodeCursor, parseLimit, type Page } from '../../platform/http/pagination.js';
 import { categories } from '../admin/db/schema.js';
+import { FeatureFlagsService } from '../admin/index.js';
 import { likeEscape, ProductFeedService, type OfferRow, type ProductCard, type ProductSort } from './product-feed.service.js';
 import { StoreFeedService, type DiscoveryMode, type FeedStore } from './store-feed.service.js';
 import { type GeoPoint, pointKey } from './geo.js';
@@ -50,18 +51,28 @@ export const presentProductCard = (product: ProductCard) => ({
 export interface StoreSearchFilters {
   q?: string | undefined;
   categoryId?: string | undefined;
+  categoryIds?: string[] | undefined;
+  /** DEC-160: critérios de PRODUTO: a loja entra se tiver ao menos um produto que atenda a todos. */
+  minPriceCents?: number | undefined;
+  maxPriceCents?: number | undefined;
+  promoOnly?: boolean | undefined;
+  minDiscountPct?: number | undefined;
   maxDistanceKm?: number | undefined;
   freeShipping?: boolean | undefined;
   minRating?: number | undefined;
   acceptsExchange?: boolean | undefined;
-  sort: 'relevance' | 'distance' | 'rating' | 'fee' | 'eta';
+  openNow?: boolean | undefined;
+  sort: 'relevance' | 'distance' | 'rating' | 'fee' | 'eta' | 'discount';
   cursor?: string | undefined;
   limit?: unknown;
 }
 
 export interface ProductSearchFilters {
+  promoOnly?: boolean | undefined;
+  minDiscountPct?: number | undefined;
   q?: string | undefined;
   categoryId?: string | undefined;
+  categoryIds?: string[] | undefined;
   minPriceCents?: number | undefined;
   maxPriceCents?: number | undefined;
   maxDistanceKm?: number | undefined;
@@ -82,6 +93,7 @@ export class DiscoveryService {
     private readonly stores: StoreFeedService,
     private readonly products: ProductFeedService,
     private readonly config: ConfigService<Env, true>,
+    private readonly flags: FeatureFlagsService,
     storefront: StorefrontCacheService,
   ) {
     // DEC-113: apagar (não vencer) as listas por loja. Só produto retirado/alterado as invalida: loja suspensa/pausada/cidade desativada NÃO precisa, porque a home só
@@ -104,7 +116,8 @@ export class DiscoveryService {
 
   /** Seções da home. Seção sem item vem vazia e o app a oculta (WB-012 C4); `empty` = nenhuma loja visível. */
   async home(point: GeoPoint, mode: DiscoveryMode) {
-    return this.cache.wrap('home', `${mode}:${pointKey(point)}`, HOME_TTL_SECONDS, async () => {
+    const inApp = await this.flags.paymentInApp();
+    return this.cache.wrap('home', `${mode}:${inApp ? 'app' : 'direct'}:${pointKey(point)}`, HOME_TTL_SECONDS, async () => {
       const feed = await this.stores.at(point, mode);
       const now = new Date();
       const nearby = [...feed].sort((a, b) => StoreFeedService.byRelevance(a, b)).slice(0, SECTION_SIZE);
@@ -205,29 +218,40 @@ export class DiscoveryService {
     return [...new Set(rows.flatMap((row) => (row.parentId ? [row.id, row.parentId] : [row.id])))];
   }
 
-  /** A categoria e as filhas ativas (filtrar por "Moda" inclui "Calçados"). */
-  private async categoryScope(categoryId: string): Promise<string[]> {
-    const rows = await this.db.select({ id: categories.id }).from(categories).where(and(eq(categories.active, true), or(eq(categories.id, categoryId), eq(categories.parentId, categoryId))));
+  /** As categorias pedidas (`categoryId` e/ou `categoryIds`, em OU) e as filhas ativas (filtrar por "Moda" inclui "Calçados"); nulo sem filtro. */
+  private async categoryScope(filters: { categoryId?: string | undefined; categoryIds?: string[] | undefined }): Promise<string[] | null> {
+    const ids = [...new Set([...(filters.categoryId ? [filters.categoryId] : []), ...(filters.categoryIds ?? [])])];
+    if (ids.length === 0) return null;
+    const rows = await this.db.select({ id: categories.id }).from(categories).where(and(eq(categories.active, true), or(inArray(categories.id, ids), inArray(categories.parentId, ids))));
     return rows.map((row) => row.id);
   }
 
   /** Filtros comuns de loja (WB-014): distância, entrega grátis, avaliação, aceita troca e categoria (E entre todos). */
-  private async eligible(point: GeoPoint, filters: { categoryId?: string | undefined; maxDistanceKm?: number | undefined; freeShipping?: boolean | undefined; minRating?: number | undefined; acceptsExchange?: boolean | undefined }): Promise<FeedStore[]> {
+  private async eligible(point: GeoPoint, filters: { categoryId?: string | undefined; maxDistanceKm?: number | undefined; freeShipping?: boolean | undefined; minRating?: number | undefined; acceptsExchange?: boolean | undefined; openNow?: boolean | undefined }): Promise<FeedStore[]> {
     let feed = await this.stores.at(point, 'delivery');
     if (filters.maxDistanceKm !== undefined) feed = feed.filter((store) => store.distanceM <= filters.maxDistanceKm! * 1000);
     if (filters.freeShipping) feed = feed.filter((store) => store.feeCents === 0);
     if (filters.minRating !== undefined) feed = feed.filter((store) => store.ratingAverage !== null && store.ratingAverage >= filters.minRating!);
     if (filters.acceptsExchange) feed = feed.filter((store) => store.acceptsExchange);
+    if (filters.openNow) feed = feed.filter((store) => store.open);
     return feed;
   }
 
-  async searchStores(point: GeoPoint, filters: StoreSearchFilters): Promise<Page<ReturnType<typeof presentStoreCard>>> {
+  async searchStores(point: GeoPoint, filters: StoreSearchFilters): Promise<Page<ReturnType<typeof presentStoreCard> & { maxDiscountPct?: number }>> {
     const limit = parseLimit(filters.limit);
     const offset = decodeCursor<{ o: number }>(filters.cursor)?.o ?? 0;
     let feed = await this.eligible(point, filters);
-    if (filters.categoryId) {
-      const scope = new Set(await this.categoryScope(filters.categoryId));
+    const categoryIds = await this.categoryScope(filters);
+    if (categoryIds) {
+      const scope = new Set(categoryIds);
       feed = feed.filter((store) => store.categoryIds.some((id) => scope.has(id)));
+    }
+    const byProduct = filters.minPriceCents !== undefined || filters.maxPriceCents !== undefined || filters.promoOnly === true || filters.minDiscountPct !== undefined;
+    let discounts: Map<string, number> | null = null;
+    if (byProduct || filters.sort === 'discount') {
+      // Com categoria, o produto que atende preço/desconto tem de ser dela.
+      discounts = await this.products.matchingStores(feed.map((store) => store.id), { categoryIds: byProduct && categoryIds ? categoryIds : undefined, minPriceCents: filters.minPriceCents, maxPriceCents: filters.maxPriceCents, promoOnly: filters.promoOnly || filters.minDiscountPct !== undefined, minDiscountPct: filters.minDiscountPct });
+      if (byProduct) feed = feed.filter((store) => discounts!.has(store.id));
     }
     const text = filters.q?.trim();
     const scores = new Map<string, number>();
@@ -246,20 +270,22 @@ export class DiscoveryService {
       rating: (a, b) => (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0) || a.distanceM - b.distanceM,
       fee: (a, b) => (a.feeCents ?? 0) - (b.feeCents ?? 0) || a.distanceM - b.distanceM,
       eta: (a, b) => a.etaMinMinutes + a.etaMaxMinutes - (b.etaMinMinutes + b.etaMaxMinutes) || a.distanceM - b.distanceM || a.name.localeCompare(b.name),
+      discount: (a, b) => (discounts?.get(b.id) ?? 0) - (discounts?.get(a.id) ?? 0) || a.distanceM - b.distanceM || a.name.localeCompare(b.name),
     };
     const sorted = feed.sort(order[filters.sort]);
     const page = sorted.slice(offset, offset + limit);
-    return { data: page.map(presentStoreCard), nextCursor: offset + limit < sorted.length ? encodeCursor({ o: offset + limit }) : null };
+    const card = (store: FeedStore) => ({ ...presentStoreCard(store), ...(discounts ? { maxDiscountPct: discounts.get(store.id) ?? 0 } : {}) });
+    return { data: page.map(card), nextCursor: offset + limit < sorted.length ? encodeCursor({ o: offset + limit }) : null };
   }
 
   async searchProducts(point: GeoPoint, filters: ProductSearchFilters): Promise<Page<ReturnType<typeof presentProductCard>>> {
     const limit = parseLimit(filters.limit);
     const offset = decodeCursor<{ o: number }>(filters.cursor)?.o ?? 0;
     const feed = await this.eligible(point, filters);
-    const categoryIds = filters.categoryId ? await this.categoryScope(filters.categoryId) : undefined;
+    const categoryIds = (await this.categoryScope(filters)) ?? undefined;
     if (categoryIds && categoryIds.length === 0) return { data: [], nextCursor: null };
     // Busca uma a mais: sobra indica próxima página sem COUNT.
-    const rows = await this.products.query(feed, { q: filters.q, categoryIds, minPriceCents: filters.minPriceCents, maxPriceCents: filters.maxPriceCents, sort: filters.sort, offset, limit: limit + 1 });
+    const rows = await this.products.query(feed, { q: filters.q, categoryIds, minPriceCents: filters.minPriceCents, maxPriceCents: filters.maxPriceCents, promoOnly: filters.promoOnly || filters.minDiscountPct !== undefined, minDiscountPct: filters.minDiscountPct, sort: filters.sort, offset, limit: limit + 1 });
     return { data: rows.slice(0, limit).map(presentProductCard), nextCursor: rows.length > limit ? encodeCursor({ o: offset + limit }) : null };
   }
 

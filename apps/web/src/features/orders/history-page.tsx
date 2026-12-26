@@ -11,12 +11,13 @@ import { useMerchant } from '@/features/lojista/store-context';
 import { ApiError } from '@/lib/api/errors';
 import { ordersApi, ordersKeys, type OrderStatus, type StoreOrderSummary } from '@/lib/api/orders';
 import { formatCents, formatDateTime } from '@/lib/format';
+import { isDirect } from '@/lib/orders/status';
 import { asRoute } from '@/lib/routes';
 import { ltid } from '@/lib/testid';
 import { useOnline } from '@/lib/use-online';
 import { OrdersSubnav } from './orders-chrome';
 import { OrdersGate } from './orders-gate';
-import { OrderStatusBadge } from './status-badge';
+import { OrderStatusBadge, TestOrderBadge } from './status-badge';
 import s from './orders.module.css';
 
 const T = (id: string) => ltid('history', id);
@@ -160,6 +161,7 @@ function Row({ order }: { order: StoreOrderSummary }) {
         </span>
         <span className={s.meta}>
           <OrderStatusBadge status={order.status} />
+          {isDirect(order) ? <TestOrderBadge /> : null}
           <span className="wb-text-body">{order.customerFirstName}</span>
         </span>
         <span className="wb-text-body">

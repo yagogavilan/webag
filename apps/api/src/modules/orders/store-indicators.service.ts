@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { DRIZZLE, type Db } from '../../platform/database/database.module.js';
+import { FeatureFlagsService } from '../admin/index.js';
 import { CANCELLATION_STATUSES, NON_GMV_STATUSES } from './domain/metrics.js';
 import { orders } from './db/schema.js';
 
@@ -26,7 +27,10 @@ export interface RecentPaidOrder {
  */
 @Injectable()
 export class StoreIndicatorsService {
-  constructor(@Inject(DRIZZLE) private readonly db: Db) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Db,
+    private readonly flags: FeatureFlagsService,
+  ) {}
 
   /** Janela pela data do PAGAMENTO (`paid_at >= since`), não pela criação do pedido. */
   async indicators(storeId: string, since: Date): Promise<StoreIndicators> {
@@ -37,7 +41,8 @@ export class StoreIndicatorsService {
         cancelled: sql<number>`count(*) filter (where ${inArray(orders.status, [...CANCELLATION_STATUSES])})::int`,
       })
       .from(orders)
-      .where(and(eq(orders.storeId, storeId), gte(orders.paidAt, since)));
+      // DEC-161: nunca mistura venda do teste (`direct`) com real; vale a do modo de pagamento de agora.
+      .where(and(eq(orders.storeId, storeId), eq(orders.settlement, await this.flags.currentSettlement()), gte(orders.paidAt, since)));
     return { orders: Number(row?.orders ?? 0), gmvCents: Number(row?.gmv ?? 0), cancelled: Number(row?.cancelled ?? 0) };
   }
 

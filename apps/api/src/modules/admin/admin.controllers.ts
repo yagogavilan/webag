@@ -54,7 +54,7 @@ const reasonSchema = z.string().trim().min(5, 'Informe o motivo (mínimo 5 carac
 const expectedUpdatedAt = z.iso.datetime().nullable().optional();
 const parameterUpdateSchema = z.strictObject({ value: z.union([z.number(), z.string().max(40)]), reason: reasonSchema, expectedUpdatedAt });
 const parameterResetSchema = z.strictObject({ reason: reasonSchema, expectedUpdatedAt });
-const flagSchema = z.strictObject({ enabled: z.boolean(), reason: reasonSchema.optional() });
+const flagSchema = z.strictObject({ enabled: z.boolean(), reason: reasonSchema.optional(), confirm: z.boolean().optional() });
 /** WB-121: `message` e `expectedBackAt` só valem ao ligar; ao desligar são ignorados. */
 const maintenanceSchema = z.strictObject({
   enabled: z.boolean(),
@@ -233,7 +233,7 @@ export class ConfigController {
   @AdminOnly('flags:write')
   @Put('admin/feature-flags/:key')
   setFlag(@Param('key') key: string, @Body(new ZodPipe(flagSchema)) body: z.infer<typeof flagSchema>, @Ctx() ctx: RequestContext) {
-    return this.flags.set(key, body.enabled, ctx, body.reason);
+    return this.flags.set(key, body.enabled, ctx, body.reason, body.confirm === true);
   }
 
   /** WB-121: público, para o app e a web mostrarem "Voltamos já" antes de o cliente montar o pedido. Guardado por até 15 s. */

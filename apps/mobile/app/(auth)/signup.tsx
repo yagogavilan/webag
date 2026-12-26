@@ -75,6 +75,11 @@ export default function SignupScreen() {
         setFocus('password');
         return;
       }
+      // Teste fechado (SEC-234): nada foi criado; o que foi digitado fica na tela
+      if (error.code === 'NOT_INVITED') {
+        setBanner(t('signup.notInvited'));
+        return;
+      }
       if (error.code === 'TERMS_OUTDATED') {
         setBanner(t('signup.termsOutdated'));
         return;

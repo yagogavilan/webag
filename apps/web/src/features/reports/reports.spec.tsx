@@ -59,6 +59,24 @@ describe('ReportsPage (RL1)', () => {
     expect(call.url.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('pedido de teste não entregue não mostra comissão: "Ainda não conta" ou "Não conta" (DEC-169)', async () => {
+    const order = (id: string, status: string) => ({ id, number: id, store: { id: 's', name: 'Loja Azul' }, status, mode: 'delivery', total: money(5990), commission: money(600), commissionSimulated: true, paidAt: '2026-11-18T13:00:00Z', deliveredAt: null, cancelledBy: null, cancelReason: null });
+    vi.stubGlobal('fetch', base((url) => (url.pathname.endsWith('/reports/orders') ? json(page([order('a', 'accepted'), order('c', 'cancelled'), order('d', 'delivered')])) : undefined)).impl);
+    renderPanel(<ReportsPage />);
+    await userEvent.click(await screen.findByTestId('admin.relatorios.see-orders-link'));
+    const open = await screen.findByTestId('admin.relatorios.order-a');
+    expect(open).toHaveTextContent('Ainda não conta');
+    expect(open).toHaveTextContent('Passa a contar quando o pedido for entregue.');
+    expect(open).not.toHaveTextContent('6,00');
+    const cancelled = screen.getByTestId('admin.relatorios.order-c');
+    expect(cancelled).toHaveTextContent('Não conta');
+    expect(cancelled).toHaveTextContent('Pedido recusado ou cancelado.');
+    expect(cancelled).not.toHaveTextContent('6,00');
+    const delivered = screen.getByTestId('admin.relatorios.order-d');
+    expect(delivered).toHaveTextContent('6,00');
+    expect(delivered).not.toHaveTextContent('não conta');
+  });
+
   it('exportar baixa o CSV pelo BFF; arquivo grande explica o que fazer', async () => {
     const saved = vi.fn();
     URL.createObjectURL = vi.fn(() => 'blob:x');
