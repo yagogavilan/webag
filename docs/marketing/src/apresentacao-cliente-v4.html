@@ -9,7 +9,7 @@
 <!--
   APRESENTAÇÃO DO CLIENTE, v4. Textos e ordem: docs/marketing/roteiro-apresentacoes-v4.md §5 (C1 a C8).
   Motor: v4.js. No PDF (DEC-177) cada passo vira uma página, com anel e link no elemento tocado.
-  Flags e contato: config.json (testeFechado, ctaLojaQueQuer, instagram).
+  Flags e contato: config.json (ctaLojaQueQuer, instagram, instagramConfirmado).
 -->
 </head>
 <body>
@@ -37,7 +37,7 @@
 <section class="slide lima" id="c3" data-sim="c3">
   <div class="side">
     <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
-    <h2>Os maiores descontos, num toque.</h2>
+    <h2>Veja primeiro o maior desconto.</h2>
     <p class="sub">Do maior para o menor.</p>
   </div>
 </section>
@@ -79,11 +79,11 @@
 <section class="slide noite" id="c8">
   <div class="col">
     <h2 class="tt" data-if="!ctaLojaQueQuer">Saiba quando abre.</h2>
-    <p class="sub" data-if="!ctaLojaQueQuer">Siga <span class="mk" data-cfg="instagram">@webag</span> no Instagram.</p>
+    <p class="sub" data-if="!ctaLojaQueQuer ig">Siga <span class="mk" data-cfg="instagram">@webag</span> no Instagram.</p>
     <h2 class="tt" data-if="ctaLojaQueQuer">Qual loja você quer ver aqui?</h2>
-    <p class="sub" data-if="ctaLojaQueQuer">Mande o nome para <span class="mk" data-cfg="instagram">@webag</span>.</p>
-    <p class="sub" data-if="testeFechado" style="font-size:48px">Antes, um teste fechado. Nele, nada é cobrado.</p>
-    <p class="sub" style="font-size:44px">Em breve · Francisco Morato e região. Tem uma loja? Mostre isto ao dono.</p>
+    <p class="sub" data-if="ctaLojaQueQuer ig">Mande o nome para <span class="mk" data-cfg="instagram">@webag</span>.</p>
+    <p class="sub" data-if="!ig">Peça seu convite a quem te mostrou isto.</p>
+    <p class="sub" style="font-size:44px">Em breve · Francisco Morato e região. Conhece uma loja que devia estar aqui? Mostre para o dono.</p>
   </div>
   <span class="photo half" data-img="ctx-celular-na-mao.jpg" data-c="#6A1580" data-alt="Mãos usando um celular"></span>
   <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"></div>
@@ -95,8 +95,8 @@
 <script>
 WebagV4.start({
   c2: { device: 'phone', screens: 'app', steps: [
-    { s: 'home', st: { banner: 0 }, c: 'Abriu, já tem destaque.', t: 'banner', g: 'swipe', f: ['addr'] },
-    { s: 'home', st: { banner: 1 }, c: 'Passe para o lado.', t: 'banner', g: 'swipe', f: ['addr'] },
+    { s: 'home', st: { banner: 0 }, c: 'Abriu, já tem destaque.', t: 'slide', g: 'swipe', f: ['addr'] },
+    { s: 'home', st: { banner: 1 }, c: 'Passe para o lado.', t: 'slide', g: 'swipe', f: ['addr'] },
     { s: 'home', st: { banner: 2 }, c: 'Campanhas das lojas.', t: 'cats', f: ['banner'] },
     { s: 'home', c: 'Tudo à vista, sem arrastar.', f: ['cats', 'cuts'] }
   ] },

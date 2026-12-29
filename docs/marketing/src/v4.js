@@ -9,7 +9,7 @@
   /* ===================== 1. dados ===================== */
   var DIR = 'assets-v4/';
   /* padrões iguais ao config.json (abrindo por file:// não dá para ler o arquivo) */
-  var CFG = { nome: 'Yago', whatsapp: '', instagram: '@webag', qrWhatsapp: '', flags: { mostrarComissao: true, testeFechado: true, ctaLojaQueQuer: false } };
+  var CFG = { nome: 'Yago', whatsapp: '', instagram: '@webag', qrWhatsapp: '', flags: { mostrarComissao: true, testeFechado: true, ctaLojaQueQuer: false, instagramConfirmado: false } };
   var ITEM = 'Vestido floral';
   var BELLA = [
     { n: ITEM, p: 70, o: 100, img: 'prod-bella-moda-1.jpg', q: 5 },
@@ -28,7 +28,7 @@
     { img: 'loja-lar-e-cia.jpg', t: 'Casa arrumada' },
     { img: 'loja-patas-e-cia.jpg', t: 'Para o seu pet' }
   ];
-  var NOTICE = 'Chegaram vestidos novos, do P ao G.';
+  var NOTICE = 'Chegaram vestidos novos. Venha ver.';
 
   /* ===================== utilidades ===================== */
   var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -131,7 +131,7 @@
         '<div class="hero"><div class="hero-bg"></div><div class="hero-top">' + sym('#fff', '#C02EF0') + '<div class="addr" data-t="addr">' + ic('pin', 'pin') + '<span>Rua Exemplo, 100</span>' + ic('chev') + '</div><span class="ib ink">' + ic('bag') + '</span></div>' +
         '<div class="srch">' + ic('search') + 'Buscar produtos e lojas</div></div>' +
         '<div class="bwin" data-t="banner"><div class="btrack" style="transform:translateX(' + (-328 * b) + 'px)"' + (pb !== b ? ' data-from="translateX(' + (-328 * pb) + 'px)"' : '') + '>' +
-        BANNERS.map(function (x) { return '<div class="bcard">' + ph(x.img, '#6A1580') + '<em>' + x.t + '</em></div>'; }).join('') + '</div></div>' +
+        BANNERS.map(function (x, i) { return '<div class="bcard"' + (i === b ? ' data-t="slide"' : '') + '>' + ph(x.img, '#6A1580') + '<em>' + x.t + '</em></div>'; }).join('') + '</div></div>' +
         '<div class="dots" data-t="dots">' + BANNERS.map(function (x, i) { return '<i class="' + (i === b ? 'on' : '') + '"></i>'; }).join('') + ic('pause') + '</div>' +
         '<div class="cats" data-t="cats">' + CATS.map(function (c, i) { return '<span class="cat' + (i === 0 ? ' ink' : '') + '"><i>' + art(c[1], c[2]) + '</i>' + c[0] + '</span>'; }).join('') + '</div>' +
         '<div class="cuts" data-t="cuts"><span>' + ic('sliders') + 'Filtros</span><span data-t="sc-discounts">' + ic('ticket') + 'Maiores descontos</span><span>' + ic('down') + 'Menor preço</span><span>' + ic('heart') + 'Favoritas</span></div>' +
@@ -429,6 +429,7 @@
     this.manual = false;
     this.playing = !REDUCE;
     this.onchange = function () {};
+    this.onend = function () {};
     slide.classList.add('sim', 'sim-' + def.device);
 
     var side = slide.querySelector('.side');
@@ -464,7 +465,11 @@
       var i = self.i, step = self.steps[i];
       self.manual = true;
       self.clear();
-      if (i >= self.steps.length - 1) { self.go(0); return; }
+      if (i >= self.steps.length - 1) {
+        /* último passo com alvo destacado: o toque nele segue para o próximo slide, como no PDF */
+        if (step.t && e.target.closest('[data-t="' + step.t + '"]')) self.onend(); else self.go(0);
+        return;
+      }
       var target = step.t && self.layer.querySelector('[data-t="' + step.t + '"]');
       if (!visible(target) || e.target.closest('[data-t="' + step.t + '"]')) { self.go(i + 1); return; }
       self.ui();
@@ -679,7 +684,11 @@
       if (document.fullscreenElement) document.exitFullscreen(); else root.requestFullscreen();
     });
     document.body.appendChild(nav);
-    this.sims.forEach(function (sim) { if (sim) sim.onchange = function () { if (self.sims[self.cur] === sim) self.ui(); }; });
+    this.sims.forEach(function (sim) {
+      if (!sim) return;
+      sim.onchange = function () { if (self.sims[self.cur] === sim) self.ui(); };
+      sim.onend = function () { if (self.sims[self.cur] === sim) self.show(self.cur + 1); };
+    });
 
     document.addEventListener('keydown', function (e) {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -784,21 +793,34 @@
     if (location.protocol === 'file:' || typeof fetch !== 'function') return Promise.resolve(null);
     return fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   }
+  /* link do WhatsApp com a mensagem pronta; número com DDD e sem 55 ganha o 55 */
+  function waLink() {
+    var d = String(CFG.whatsapp).replace(/\D/g, '');
+    if (!d) return '';
+    return 'https://wa.me/' + (d.length <= 11 ? '55' : '') + d + '?text=' + encodeURIComponent('quero testar');
+  }
   function applyConfig(c) {
     if (c) {
-      ['nome', 'whatsapp', 'instagram', 'qrWhatsapp'].forEach(function (k) { if (c[k]) CFG[k] = c[k]; });
+      /* instagram vazio no config apaga o padrão */
+      ['nome', 'whatsapp', 'instagram', 'qrWhatsapp'].forEach(function (k) { if (c[k] || (k === 'instagram' && c[k] === '')) CFG[k] = c[k]; });
       Object.keys(CFG.flags).forEach(function (k) { if (c.flags && c.flags[k] !== undefined) CFG.flags[k] = !!c.flags[k]; });
     }
+    var cond = { qr: !!CFG.qrWhatsapp, ig: !!CFG.instagram && CFG.flags.instagramConfirmado };
+    /* data-if aceita mais de uma condição separada por espaço (todas precisam valer) */
     all('[data-if]').forEach(function (n) {
-      var f = n.getAttribute('data-if'), neg = f.charAt(0) === '!';
-      if (neg) f = f.slice(1);
-      var ok = f === 'qr' ? !!CFG.qrWhatsapp : !!CFG.flags[f];
-      if (ok === neg && n.parentNode) n.parentNode.removeChild(n);
+      var ok = n.getAttribute('data-if').split(' ').every(function (f) {
+        var neg = f.charAt(0) === '!';
+        if (neg) f = f.slice(1);
+        return (f in cond ? cond[f] : !!CFG.flags[f]) !== neg;
+      });
+      if (!ok && n.parentNode) n.parentNode.removeChild(n);
     });
     all('[data-cfg]').forEach(function (n) {
       var v = CFG[n.getAttribute('data-cfg')];
       if (v) { n.textContent = v; n.classList.remove('line'); }
     });
+    var wa = waLink();
+    if (wa) all('a[data-wa]').forEach(function (a) { a.href = wa; });
     all('img[data-qr]').forEach(function (img) { img.src = CFG.qrWhatsapp; });
   }
 

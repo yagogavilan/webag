@@ -25,7 +25,7 @@ Troca de 4 capas em 2026-12-29 (conecta-cell, patas-e-cia, lar-e-cia, flor-de-li
 | `loja-conecta-cell.jpg` | Parede de capinhas e acessórios em loja pequena (Türkiye; recortada, sombras clareadas) | https://www.pexels.com/photo/golden-retriever-in-front-of-a-turkish-phone-shop-37976004/ | zeynepshoots | Pexels License |
 | `loja-flor-de-lis.jpg` | Parede de esmaltes em loja ou salão pequeno (recortada; sem balcão) | https://www.pexels.com/photo/colorful-display-of-nail-polish-bottles-39253581/ | Gabrielly Lemos | Pexels License |
 | `loja-pequeno-mundo.jpg` | Prateleiras de pelúcias | https://unsplash.com/photos/pYv65Fd4JW0 | Pallavi Gondane | Unsplash License |
-| `prod-bella-moda-1.jpg` | Vestido floral | https://www.pexels.com/photo/red-floral-dress-on-a-hanger-19895983/ | Marcelo Verfe | Pexels License |
+| `prod-bella-moda-1.jpg` | Vestido floral; editada (marca removida) | https://www.pexels.com/photo/red-floral-dress-on-a-hanger-19895983/ | Marcelo Verfe | Pexels License |
 | `prod-bella-moda-2.jpg` | Blusas de botão | https://unsplash.com/photos/hT1R6Z5pY5I | M. Ghufanil Muta Ali | Unsplash License |
 | `prod-bella-moda-3.jpg` | Calça jeans | https://unsplash.com/photos/9yoXrG6Er_g | TuanAnh Blue | Unsplash License |
 | `prod-bella-moda-4.jpg` | Bolsa de couro | https://unsplash.com/photos/XwjrPFW7xw0 | Ugluk Potroshitel | Unsplash License |
@@ -53,7 +53,7 @@ Troca de 4 capas em 2026-12-29 (conecta-cell, patas-e-cia, lar-e-cia, flor-de-li
 | `prod-pequeno-mundo-2.jpg` | Bonecas de pano | https://unsplash.com/photos/92bwSf5NecY | Mavi Atlas | Unsplash License |
 | `prod-pequeno-mundo-3.jpg` | Quebra-cabeça | https://unsplash.com/photos/EwVWnl4Z4Wo | Alan Aprilio | Unsplash License |
 | `prod-pequeno-mundo-4.jpg` | Urso de pelúcia | https://unsplash.com/photos/75IgLbgqRls | Carter Baran | Unsplash License |
-| `ctx-celular-na-mao.jpg` | Mãos usando celular (sem rosto) | https://unsplash.com/photos/cr-Gh5A_9Nc | Kelli McClintock | Unsplash License |
+| `ctx-celular-na-mao.jpg` | Mãos usando celular (sem rosto); editada (marca removida) | https://unsplash.com/photos/cr-Gh5A_9Nc | Kelli McClintock | Unsplash License |
 | `ctx-separando-pedido.jpg` | Mãos embalando um pedido | https://www.pexels.com/photo/close-up-of-person-packing-an-order-into-a-cardboard-box-7857523/ | Kampus Production | Pexels License |
 | `ctx-sacolas.jpg` | Mão com sacolas | https://unsplash.com/photos/mS_QzcElEAo | Iuliia Pilipeichenko | Unsplash License |
 | `ctx-dona-na-loja.jpg` | Mulher embalando roupa na loja (rosto visível) | https://www.pexels.com/photo/woman-in-gray-dress-shirt-wrapping-the-plaid-shirt-7289742/ | Kampus Production | Pexels License |
