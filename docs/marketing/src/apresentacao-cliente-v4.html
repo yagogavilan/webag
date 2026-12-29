@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR" data-ready="0">
+<head>
+<meta charset="utf-8">
+<title>Webag para clientes (v4)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="marketing-slides" content="0">
+<link rel="stylesheet" href="v4.css">
+<!--
+  APRESENTAÇÃO DO CLIENTE, v4. Textos e ordem: docs/marketing/roteiro-apresentacoes-v4.md §5 (C1 a C8).
+  Motor: v4.js. No PDF (DEC-177) cada passo vira uma página, com anel e link no elemento tocado.
+  Flags e contato: config.json (testeFechado, ctaLojaQueQuer, instagram).
+-->
+</head>
+<body>
+<main class="deck">
+
+<section class="slide noite" id="c1">
+  <div class="col">
+    <h1 class="tt">Foi até a loja e não tinha o seu tamanho?</h1>
+    <p class="sub">Veja antes de pedir.</p>
+    <div class="sizes" aria-label="Tamanhos P e M disponíveis, G esgotado"><span>P</span><span>M</span><span class="no">G</span></div>
+  </div>
+  <span class="photo half" data-img="loja-bella-moda.jpg" data-c="#6A1580" data-alt="Interior de uma loja de roupas (ilustrativo)"></span>
+  <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"><b class="soon">Em breve</b></div>
+  <div class="foot r"><span class="seal">Lojas e produtos ilustrativos</span></div>
+</section>
+
+<section class="slide roxo" id="c2" data-sim="c2">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Roupa, tênis, panela e ração num app só.</h2>
+    <p class="sub">Destaques e categorias na primeira tela.</p>
+  </div>
+</section>
+
+<section class="slide lima" id="c3" data-sim="c3">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Os maiores descontos, num toque.</h2>
+    <p class="sub">Do maior para o menor.</p>
+  </div>
+</section>
+
+<section class="slide noite" id="c4" data-sim="c4">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Gostou da loja? Salve e ative as novidades.</h2>
+    <p class="sub">Você escolhe se quer aviso.</p>
+  </div>
+</section>
+
+<section class="slide" id="c5" data-sim="c5">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Veja o tamanho e faça o pedido.</h2>
+    <p class="sub">Tamanho esgotado fica riscado.</p>
+  </div>
+</section>
+
+<section class="slide roxo" id="c6" data-sim="c6">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Acompanhe até a entrega.</h2>
+    <p class="sub">Quatro etapas, do pedido à sua mão.</p>
+  </div>
+</section>
+
+<section class="slide" id="c7">
+  <div class="col">
+    <h2 class="tt">A loja entrega ou você retira.</h2>
+    <p class="sub">Depende do que cada loja oferece.</p>
+  </div>
+  <span class="photo half" data-img="ctx-sacolas.jpg" data-c="#2F4A6B" data-alt="Mão segurando sacolas de compras"></span>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+  <div class="foot r"><span class="seal">Imagem ilustrativa</span></div>
+</section>
+
+<section class="slide noite" id="c8">
+  <div class="col">
+    <h2 class="tt" data-if="!ctaLojaQueQuer">Saiba quando abre.</h2>
+    <p class="sub" data-if="!ctaLojaQueQuer">Siga <span class="mk" data-cfg="instagram">@webag</span> no Instagram.</p>
+    <h2 class="tt" data-if="ctaLojaQueQuer">Qual loja você quer ver aqui?</h2>
+    <p class="sub" data-if="ctaLojaQueQuer">Mande o nome para <span class="mk" data-cfg="instagram">@webag</span>.</p>
+    <p class="sub" data-if="testeFechado" style="font-size:48px">Antes, um teste fechado. Nele, nada é cobrado.</p>
+    <p class="sub" style="font-size:44px">Em breve · Francisco Morato e região. Tem uma loja? Mostre isto ao dono.</p>
+  </div>
+  <span class="photo half" data-img="ctx-celular-na-mao.jpg" data-c="#6A1580" data-alt="Mãos usando um celular"></span>
+  <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"></div>
+  <div class="foot r"><span class="seal">Imagem ilustrativa</span></div>
+</section>
+
+</main>
+<script src="v4.js"></script>
+<script>
+WebagV4.start({
+  c2: { device: 'phone', screens: 'app', steps: [
+    { s: 'home', st: { banner: 0 }, c: 'Abriu, já tem destaque.', t: 'banner', g: 'swipe', f: ['addr'] },
+    { s: 'home', st: { banner: 1 }, c: 'Passe para o lado.', t: 'banner', g: 'swipe', f: ['addr'] },
+    { s: 'home', st: { banner: 2 }, c: 'Campanhas das lojas.', t: 'cats', f: ['banner'] },
+    { s: 'home', c: 'Tudo à vista, sem arrastar.', f: ['cats', 'cuts'] }
+  ] },
+  c3: { device: 'phone', screens: 'app', steps: [
+    { s: 'home', st: { banner: 0 }, c: 'Um toque.', t: 'sc-discounts', f: ['cats'] },
+    { s: 'results', c: 'Exemplo de ofertas.', t: 'row-0', f: ['rows'] },
+    { s: 'product', st: { size: null }, c: 'Toque na loja.', t: 'store-link', f: ['stage'] }
+  ] },
+  c4: { device: 'phone', screens: 'app', steps: [
+    { s: 'store', c: 'Entrou na loja.', t: 'fav' },
+    { s: 'store', st: { fav: true }, toast: 'Loja salva nos favoritos.', c: 'Favoritada.', t: 'follow', f: ['followbox', 'toast'], w: 3600 },
+    { s: 'store', st: { follow: true }, toast: 'Pronto. Você vai receber as novidades da Bella Moda Ateliê.', c: 'Novidades ligadas.', t: 'followbox', f: ['toast'], w: 3600 },
+    { s: 'store', st: { news: true }, c: 'O recado da loja, na loja.', f: ['followbox', 'news'] }
+  ] },
+  c5: { device: 'phone', screens: 'app', steps: [
+    { s: 'product', st: { size: null }, c: 'Escolha o seu.', t: 'size-M', f: ['vars'] },
+    { s: 'product', st: { size: 'M' }, c: 'Vai para a sacola.', t: 'add', f: ['vars'] },
+    { s: 'cart', c: 'Sua sacola.', t: 'review', f: ['line'] },
+    { s: 'review', c: 'Confira e peça.', t: 'place', f: ['sum'], w: 3600 },
+    { s: 'confirmed', c: 'Pedido feito.', t: 'track', f: ['done'] }
+  ] },
+  c6: { device: 'phone', screens: 'app', steps: [
+    { s: 'order', st: { stage: 1 }, c: 'A loja aceitou.', f: ['ohead', 'tl'] },
+    { s: 'order', st: { stage: 2 }, c: 'Separando.', f: ['ohead', 'tl'] },
+    { s: 'order', st: { stage: 3 }, c: 'A caminho.', f: ['ohead', 'tl'] },
+    { s: 'order', st: { stage: 4 }, c: 'Chegou.', f: ['ohead', 'tl'] }
+  ] }
+});
+</script>
+</body>
+</html>

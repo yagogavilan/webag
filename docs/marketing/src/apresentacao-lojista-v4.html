@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR" data-ready="0">
+<head>
+<meta charset="utf-8">
+<title>Webag para lojistas (v4)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="marketing-slides" content="0">
+<link rel="stylesheet" href="v4.css">
+<!--
+  APRESENTAÇÃO DO LOJISTA, v4. Textos e ordem: docs/marketing/roteiro-apresentacoes-v4.md §3 (L1 a L12).
+  Motor: v4.js. No PDF (DEC-177) cada passo vira uma página, com anel e link no elemento tocado.
+  Flags e contato: config.json (mostrarComissao, testeFechado, nome, whatsapp, qrWhatsapp, instagram).
+  Versão de porta (3 minutos): L1, L5, L6, L8, L12.
+-->
+</head>
+<body>
+<main class="deck">
+
+<!-- L1, página 1: a conversa -->
+<section class="slide" id="l1">
+  <div class="col">
+    <h1 class="tt" style="width:860px">Quantas mensagens para vender um vestido?</h1>
+    <p class="sub">No Webag, o pedido chega pronto.</p>
+    <p class="cap" style="color:var(--n600)">Cena de exemplo.</p>
+  </div>
+  <div class="chat">
+    <p>Tem no M?</p>
+    <p>Tem foto?</p>
+    <p>Quanto é?</p>
+    <p>Entrega?</p>
+    <p class="me">Onde você mora?</p>
+    <p class="me">Vou ver e te falo</p>
+    <a class="bigbtn" href="#l1b">Ver como fica</a>
+  </div>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+</section>
+
+<!-- L1, página 2: o pedido -->
+<section class="slide" id="l1b">
+  <div class="col">
+    <h2 class="tt" style="width:860px">Quantas mensagens para vender um vestido?</h2>
+    <p class="sub">No Webag, o pedido chega pronto.</p>
+    <p class="cap">Item, tamanho e total, sem conversa.</p>
+    <span class="seal">Lojas e produtos ilustrativos</span>
+  </div>
+  <div class="ordercard">
+    <h3>Pedido novo</h3>
+    <div class="pic"><span data-img="prod-bella-moda-1.jpg" data-c="#6A1580" data-alt="Vestido floral"></span></div>
+    <p>1 item · Vestido floral M</p>
+    <p>R$ 75,00 · Entrega pela loja</p>
+  </div>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+</section>
+
+<section class="slide roxo mock" id="l2">
+  <div class="col">
+    <h2 class="tt">Sua loja no celular do cliente.</h2>
+    <p class="sub">Com foto, preço e tamanho.</p>
+    <p class="cap">É assim que o cliente vê.</p>
+    <span class="seal">Lojas e produtos ilustrativos</span>
+  </div>
+  <div data-mock="app:store" data-st='{"mini":true}'></div>
+  <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"><b class="soon">Em breve</b></div>
+</section>
+
+<section class="slide" id="l3">
+  <div class="col wide">
+    <h2 class="tt">Sua loja cabe aqui.</h2>
+    <p class="sub">Moda, calçado, casa, pet, celular, beleza e brinquedo.</p>
+  </div>
+  <div class="shops">
+    <div class="shop"><div class="pic"><span data-img="loja-bella-moda.jpg" data-c="#6A1580"></span></div><b>Bella Moda Ateliê</b><span>Moda</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-passo-certo.jpg" data-c="#2F4A6B"></span></div><b>Passo Certo Calçados</b><span>Calçados</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-lar-e-cia.jpg" data-c="#26231F"></span></div><b>Lar &amp; Cia Utilidades</b><span>Casa</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-patas-e-cia.jpg" data-c="#8A3B22"></span></div><b>Patas &amp; Cia Pet Shop</b><span>Pet</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-conecta-cell.jpg" data-c="#4A6630"></span></div><b>Conecta Cell Acessórios</b><span>Eletrônicos</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-flor-de-lis.jpg" data-c="#6A1580"></span></div><b>Flor de Lis Cosméticos</b><span>Beleza</span></div>
+    <div class="shop"><div class="pic"><span data-img="loja-pequeno-mundo.jpg" data-c="#2F4A6B"></span></div><b>Pequeno Mundo Brinquedos</b><span>Brinquedos</span></div>
+  </div>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+  <div class="foot r"><span class="seal">Lojas e produtos ilustrativos</span></div>
+</section>
+
+<section class="slide noite" id="l4" data-sim="l4">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Sua lista do WhatsApp vira sua loja.</h2>
+    <p class="sub">Cole os preços, tire as fotos, publique. Depois da loja aprovada.</p>
+  </div>
+</section>
+
+<section class="slide lima" id="l5" data-sim="l5">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>O pedido chega no painel.</h2>
+    <p class="sub">No celular ou no computador, com o painel aberto.</p>
+  </div>
+</section>
+
+<section class="slide noite" id="l6" data-sim="l6">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Um toque e o cliente acompanha.</h2>
+    <p class="sub">Aceite, separe, saia para entregar.</p>
+  </div>
+</section>
+
+<section class="slide" id="l7">
+  <div class="col">
+    <h2 class="tt">Você entrega, ou o cliente retira.</h2>
+    <p class="sub">Quem escolhe se entrega é a loja.</p>
+  </div>
+  <span class="photo half" data-img="ctx-sacolas.jpg" data-c="#2F4A6B" data-alt="Mão segurando sacolas de compras"></span>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+  <div class="foot r"><span class="seal">Imagem ilustrativa</span></div>
+</section>
+
+<section class="slide roxo" id="l8" data-sim="l8">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Chegou novidade? Avise quem pediu.</h2>
+    <p class="sub">Só recebe quem ativou. O envio tem limite e é liberado pelo Webag.</p>
+  </div>
+</section>
+
+<section class="slide" id="l9" data-sim="l9">
+  <div class="side">
+    <p class="tags"><span class="seal">Lojas e produtos ilustrativos</span><span class="soon">Em breve</span></p>
+    <h2>Vendas e comissão, pedido a pedido.</h2>
+    <p class="sub">Durante o teste, nada é cobrado.</p>
+  </div>
+</section>
+
+<section class="slide noite" id="l10">
+  <div class="col wide">
+    <h2 class="tt">Antes que você pergunte.</h2>
+  </div>
+  <div class="blocks">
+    <div class="block"><h3>Quanto custa?</h3>
+      <p data-if="mostrarComissao">Comissão de 10% sobre os produtos. Durante o teste, nada é cobrado.</p>
+      <p data-if="!mostrarComissao">Tem comissão por pedido. O Yago mostra a conta.</p>
+    </div>
+    <div class="block"><h3>Preciso entregar?</h3><p>Não. Dá para ficar só com retirada.</p></div>
+    <div class="block"><h3>Dá trabalho cadastrar?</h3><p>Cole a lista e tire as fotos.</p></div>
+    <div class="block"><h3>Como sei que chegou pedido?</h3><p>O painel avisa enquanto está aberto.</p></div>
+  </div>
+  <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"><b class="soon">Em breve</b></div>
+</section>
+
+<section class="slide lima" id="l11" data-if="testeFechado">
+  <div class="col">
+    <h2 class="tt">Primeiro, um teste fechado.</h2>
+    <p class="sub">Poucas lojas, clientes convidados e nada cobrado. Você diz o que travou.</p>
+  </div>
+  <span class="photo half" data-img="ctx-dona-na-loja.jpg" data-c="#26231F" data-alt="Pessoa embalando uma roupa em uma loja (foto ilustrativa)"></span>
+  <div class="foot"><img src="assets/webag-logo.svg" alt="Webag"><b class="soon">Em breve</b></div>
+  <div class="foot r"><span class="seal">Imagem ilustrativa</span></div>
+</section>
+
+<section class="slide roxo" id="l12">
+  <div class="col wide">
+    <h2 class="tt" data-if="testeFechado">Coloque sua loja no teste.</h2>
+    <h2 class="tt" data-if="!testeFechado">Coloque sua loja no Webag.</h2>
+    <p class="sub">Mande “quero testar” para o <span data-cfg="nome">Yago</span>.</p>
+    <p class="sub">WhatsApp: <span class="line" data-cfg="whatsapp"></span></p>
+    <p class="sub">Instagram: <span class="mk" data-cfg="instagram">@webag</span></p>
+    <img class="qr" data-if="qr" data-qr alt="QR code do WhatsApp">
+  </div>
+  <div class="foot"><img src="assets/webag-logo-branca.svg" alt="Webag"><b class="soon">Em breve · Francisco Morato e região</b></div>
+</section>
+
+</main>
+<script src="v4.js"></script>
+<script>
+WebagV4.start({
+  l4: { device: 'phone', screens: 'painel', steps: [
+    { s: 'paste', c: 'Cole a lista que você já manda.', t: 'read', f: ['list'], w: 3600 },
+    { s: 'review', c: 'Confira antes de criar.', t: 'create', f: ['summary'] },
+    { s: 'photos', c: 'Uma foto para cada produto.', t: 'publish', f: ['count'] },
+    { s: 'products', c: 'Pronto, está na loja.', f: ['count', 'rows'] }
+  ] },
+  l5: { device: 'tablet', screens: 'painel', steps: [
+    { s: 'orders', st: { order: null }, c: 'Painel aberto.', f: ['grp', 'empty'] },
+    { s: 'orders', st: { order: 'novo' }, c: 'Chegou. Itens e total à vista.', f: ['grp', 'card'] }
+  ] },
+  l6: { device: 'tablet', screens: 'painel', steps: [
+    { s: 'orders', st: { order: 'novo' }, c: 'Você aceita ou recusa.', t: 'accept', f: ['card'] },
+    { s: 'orders', st: { order: 'accepted' }, toast: 'Pedido aceito.', c: 'Separe o produto.', t: 'prepare', f: ['grp', 'card', 'toast'] },
+    { s: 'orders', st: { order: 'preparing' }, c: 'Avise que saiu.', t: 'dispatch', f: ['grp', 'card'] },
+    { s: 'orders', st: { order: 'out' }, c: 'Na porta, confirme a entrega.', t: 'complete', f: ['grp', 'card'] },
+    { s: 'orders', dialog: 'code', c: 'O cliente fala o código dele.', t: 'confirm-code', f: ['dlg'] },
+    { s: 'orders', st: { order: 'delivered' }, c: 'Pedido concluído.', f: ['tabs', 'card'] }
+  ] },
+  l8: { device: 'tablet', screens: 'painel', steps: [
+    { s: 'news', st: { filled: false }, c: 'Sua loja, seus avisos.', t: 'text', f: ['meters'] },
+    { s: 'news', st: { filled: true }, c: 'Escreva como no Status.', t: 'send', f: ['preview'], w: 4200 },
+    { s: 'news', dialog: 'send', c: 'Conte 1 envio do limite.', t: 'confirm-send', f: ['dlg'] },
+    { s: 'sent', c: 'Enviado.', t: 'tab-followers', f: ['sent'] },
+    { s: 'followers', c: 'Sem telefone nem e-mail.', f: ['total', 'fol'] }
+  ] },
+  l9: { device: 'tablet', screens: 'painel', steps: [
+    { s: 'finance', c: 'A conta aberta, linha por linha.', t: 'tab-statement', f: ['dl'], w: 4200 },
+    { s: 'statement', c: 'Cada pedido tem a sua linha.', f: ['line'] }
+  ] }
+});
+</script>
+</body>
+</html>
